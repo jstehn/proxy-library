@@ -1,6 +1,6 @@
 import { count, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Actor, AdminActor } from "@/modules/accounts";
-import { newestDayPrices, type DbExecutor } from "@/shared/db";
+import { newestDayPrices, textArray, type DbExecutor } from "@/shared/db";
 import { parseSearch } from "@/shared/card-search";
 import { FOIL_IN_CATALOG, searchCondition } from "@/modules/catalog/cards/queries/search-sql";
 import { Cents } from "@/shared/kernel";
@@ -209,11 +209,18 @@ export async function searchPrintings(
   const pageSize = Math.min(SEARCH_PAGE_SIZE, Math.max(1, search.pageSize ?? SEARCH_PAGE_SIZE));
   const offset = (Math.max(1, search.page) - 1) * pageSize;
 
+  const filteredCte = sql`filtered as (
+    select p.id, p.oracle_id, p.name, p.set_code, p.collector_number, p.mana_value
+      from printings p
+      join card_sets s on s.code = p.set_code and s.is_enabled
+     where ${where}
+  ),`;
   const pricesCte = needsPrices
     ? sql`newest_prices as (
-        select printing_id, min(usd_cents) as min_cents, max(usd_cents) as max_cents
-          from ${newestDayPrices()}
-         group by printing_id
+        select ps.printing_id, min(ps.usd_cents) as min_cents, max(ps.usd_cents) as max_cents
+          from ${newestDayPrices()} ps
+         where ps.printing_id in (select id from filtered)
+         group by ps.printing_id
       ),`
     : sql``;
   const priceJoin = needsPrices ? sql`left join newest_prices np on np.printing_id = p.id` : sql``;
@@ -224,16 +231,12 @@ export async function searchPrintings(
   const matching = search.oneRowPerCard
     ? sql`select distinct on (p.oracle_id)
                  p.id, p.name, p.set_code, p.collector_number, p.mana_value${maxCentsColumn}
-            from printings p
-            join card_sets s on s.code = p.set_code and s.is_enabled
+            from filtered p
             ${priceJoin}
-           where ${where}
            order by p.oracle_id, np.min_cents asc nulls last, p.id`
     : sql`select p.id, p.name, p.set_code, p.collector_number, p.mana_value${maxCentsColumn}
-            from printings p
-            join card_sets s on s.code = p.set_code and s.is_enabled
-            ${priceJoin}
-           where ${where}`;
+            from filtered p
+            ${priceJoin}`;
 
   const totalQuery = search.oneRowPerCard
     ? sql`select count(distinct p.oracle_id)::int as total
@@ -247,7 +250,7 @@ export async function searchPrintings(
 
   const [rows, totals] = await Promise.all([
     db.execute<{ id: string }>(sql`
-      with ${pricesCte} matching as (${matching})
+      with ${filteredCte} ${pricesCte} matching as (${matching})
       select p.id from matching p
        order by ${order}
        limit ${pageSize} offset ${offset}
@@ -272,23 +275,14 @@ export type PrintingDetail = Pick<CardFacts, "typeLine"> &
     isSetEnabled: boolean;
   }>;
 
-/** One printing with its set, for the card page. */
-export async function printingDetail(db: DbExecutor, id: string): Promise<PrintingDetail | null> {
-  const [row] = (
-    await db.execute<
-      PrintingCardRow & {
-        set_name: string;
-        keyrune_code: string;
-        is_enabled: boolean;
-        type_line: string;
-      }
-    >(sql`
-      select ${PRINTING_CARD_COLUMNS}, s.name as set_name, s.keyrune_code, s.is_enabled, p.type_line
-        from printings p join card_sets s on s.code = p.set_code
-       where p.id = ${id}
-    `)
-  ).rows;
-  if (row === undefined) return null;
+type PrintingDetailRow = PrintingCardRow & {
+  set_name: string;
+  keyrune_code: string;
+  is_enabled: boolean;
+  type_line: string;
+};
+
+function toPrintingDetail(row: PrintingDetailRow): PrintingDetail {
   return {
     card: toPrintingCard(row),
     setCode: row.set_code,
@@ -299,6 +293,25 @@ export async function printingDetail(db: DbExecutor, id: string): Promise<Printi
   };
 }
 
+/** One printing with its set, for the card page. */
+export async function printingDetail(db: DbExecutor, id: string): Promise<PrintingDetail | null> {
+  return (await printingDetails(db, [id])).get(id) ?? null;
+}
+
+/** Many printings with their sets, keyed by printing id (avoids N+1 in batch lookups). */
+export async function printingDetails(
+  db: DbExecutor,
+  ids: readonly string[],
+): Promise<Map<string, PrintingDetail>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.execute<PrintingDetailRow>(sql`
+    select ${PRINTING_CARD_COLUMNS}, s.name as set_name, s.keyrune_code, s.is_enabled, p.type_line
+      from printings p join card_sets s on s.code = p.set_code
+     where p.id = any(${textArray(ids)})
+  `);
+  return new Map(rows.rows.map((row) => [row.id, toPrintingDetail(row)]));
+}
+
 export type PricePoint = Readonly<{ day: string; price: Cents }>;
 
 /** Every daily price of a printing, per finish, oldest first (ADR 0013). */
@@ -306,17 +319,32 @@ export async function priceHistory(
   db: DbExecutor,
   id: string,
 ): Promise<Partial<Record<Finish, PricePoint[]>>> {
-  const rows = await db.execute<{ finish: Finish; day: string; usd_cents: number }>(sql`
-    select finish, day::text as day, usd_cents from price_snapshots
-     where printing_id = ${id}
-     order by day
+  return (await priceHistories(db, [id])).get(id) ?? {};
+}
+
+/** Daily price history for many printings at once, keyed by printing id. */
+export async function priceHistories(
+  db: DbExecutor,
+  ids: readonly string[],
+): Promise<Map<string, Partial<Record<Finish, PricePoint[]>>>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.execute<{
+    printing_id: string;
+    finish: Finish;
+    day: string;
+    usd_cents: number;
+  }>(sql`
+    select printing_id, finish, day::text as day, usd_cents from price_snapshots
+     where printing_id = any(${textArray(ids)})
+     order by printing_id, day
   `);
-  const history: Partial<Record<Finish, PricePoint[]>> = {};
+  const byPrinting = new Map<string, Partial<Record<Finish, PricePoint[]>>>();
   for (const row of rows.rows) {
-    history[row.finish] = [
-      ...(history[row.finish] ?? []),
-      { day: row.day, price: Cents.of(Number(row.usd_cents)) },
-    ];
+    const history = byPrinting.get(row.printing_id) ?? {};
+    const points = history[row.finish] ?? [];
+    points.push({ day: row.day, price: Cents.of(Number(row.usd_cents)) });
+    history[row.finish] = points;
+    byPrinting.set(row.printing_id, history);
   }
-  return history;
+  return byPrinting;
 }

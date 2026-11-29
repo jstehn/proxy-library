@@ -13,7 +13,9 @@ import {
   readCollectionExport,
   readCollectionPage,
   readCopiesOf,
+  readCopiesOfMany,
   readOwnedByOracle,
+  readOwnedByOracles,
 } from "@/modules/collection/copies";
 import { type UserId } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
@@ -82,6 +84,15 @@ export function ownedCopies(
   return readCopiesOf(db, actor.userId, GAME_COPIES, printingId);
 }
 
+/** How many copies of many printings the actor owns, per finish, keyed by printing id. */
+export function ownedCopiesMany(
+  db: DbExecutor,
+  actor: Actor,
+  printingIds: readonly string[],
+): Promise<Map<string, Partial<Record<Finish, number>>>> {
+  return readCopiesOfMany(db, actor.userId, GAME_COPIES, printingIds);
+}
+
 /** How many copies the actor owns for a batch of printings, keyed by `${printingId}/${finish}`. */
 export async function ownedCounts(
   db: DbExecutor,
@@ -107,6 +118,15 @@ export function ownedByOracle(
   oracleId: string,
 ): Promise<OwnedPrintingCopy[]> {
   return readOwnedByOracle(db, actor.userId, GAME_COPIES, oracleId);
+}
+
+/** Every copy of many cards (any printing) the actor owns in their game collection. */
+export function ownedByOracles(
+  db: DbExecutor,
+  actor: Actor,
+  oracleIds: readonly string[],
+): Promise<Map<string, OwnedPrintingCopy[]>> {
+  return readOwnedByOracles(db, actor.userId, GAME_COPIES, oracleIds);
 }
 
 /** Every card the actor owns, with what the exporters need, in set and number order. */

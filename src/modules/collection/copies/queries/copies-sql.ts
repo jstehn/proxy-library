@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
-import { latestPrice } from "@/shared/db";
+import { latestPrice, textArray } from "@/shared/db";
 import type { UserId } from "@/shared/kernel";
 import type { Finish } from "@/shared/mtg";
 import { parseSearch } from "@/shared/card-search";
@@ -364,11 +364,28 @@ export async function readCopiesOf(
   source: CopiesSource,
   printingId: string,
 ): Promise<Partial<Record<Finish, number>>> {
-  const rows = await db.execute<{ finish: Finish; quantity: number }>(sql`
-    select c.finish, c.quantity from ${source.table} c
-     where c.user_id = ${userId} and c.printing_id = ${printingId}
+  return (await readCopiesOfMany(db, userId, source, [printingId])).get(printingId) ?? {};
+}
+
+/** How many copies of many printings a player owns, per finish, keyed by printing id. */
+export async function readCopiesOfMany(
+  db: DbExecutor,
+  userId: UserId,
+  source: CopiesSource,
+  printingIds: readonly string[],
+): Promise<Map<string, Partial<Record<Finish, number>>>> {
+  if (printingIds.length === 0) return new Map();
+  const rows = await db.execute<{ printing_id: string; finish: Finish; quantity: number }>(sql`
+    select c.printing_id, c.finish, c.quantity from ${source.table} c
+     where c.user_id = ${userId} and c.printing_id = any(${textArray(printingIds)})
   `);
-  return Object.fromEntries(rows.rows.map((row) => [row.finish, row.quantity]));
+  const byPrinting = new Map<string, Partial<Record<Finish, number>>>();
+  for (const row of rows.rows) {
+    const counts = byPrinting.get(row.printing_id) ?? {};
+    counts[row.finish] = row.quantity;
+    byPrinting.set(row.printing_id, counts);
+  }
+  return byPrinting;
 }
 
 /** Every copy of a card (any printing) a player owns, in set and number order. */
@@ -378,26 +395,44 @@ export async function readOwnedByOracle(
   source: CopiesSource,
   oracleId: string,
 ): Promise<OwnedPrintingCopy[]> {
+  return (await readOwnedByOracles(db, userId, source, [oracleId])).get(oracleId) ?? [];
+}
+
+/** Every copy of many cards (any printing) a player owns, keyed by oracle id. */
+export async function readOwnedByOracles(
+  db: DbExecutor,
+  userId: UserId,
+  source: CopiesSource,
+  oracleIds: readonly string[],
+): Promise<Map<string, OwnedPrintingCopy[]>> {
+  if (oracleIds.length === 0) return new Map();
   const rows = await db.execute<{
+    oracle_id: string;
     printing_id: string;
     set_code: string;
     collector_number: string;
     finish: Finish;
     quantity: number;
   }>(sql`
-    select c.printing_id, p.set_code, p.collector_number, c.finish, c.quantity
+    select p.oracle_id, c.printing_id, p.set_code, p.collector_number, c.finish, c.quantity
       from ${source.table} c
       join printings p on p.id = c.printing_id
-     where c.user_id = ${userId} and p.oracle_id = ${oracleId}
-     order by p.set_code, p.collector_number, c.finish
+     where c.user_id = ${userId} and p.oracle_id = any(${textArray(oracleIds)})
+     order by p.oracle_id, p.set_code, p.collector_number, c.finish
   `);
-  return rows.rows.map((row) => ({
-    printingId: row.printing_id,
-    setCode: row.set_code,
-    collectorNumber: row.collector_number,
-    finish: row.finish,
-    quantity: row.quantity,
-  }));
+  const byOracle = new Map<string, OwnedPrintingCopy[]>();
+  for (const row of rows.rows) {
+    const copies = byOracle.get(row.oracle_id) ?? [];
+    copies.push({
+      printingId: row.printing_id,
+      setCode: row.set_code,
+      collectorNumber: row.collector_number,
+      finish: row.finish,
+      quantity: row.quantity,
+    });
+    byOracle.set(row.oracle_id, copies);
+  }
+  return byOracle;
 }
 
 /** Every card a player has, with what the exporters need, in set and number order. */

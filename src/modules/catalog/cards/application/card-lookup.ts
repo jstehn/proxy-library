@@ -31,29 +31,55 @@ export type StorePrintingOf = Readonly<{
   prices: Readonly<Record<string, number>>;
 }>;
 
+type CardDetail = Readonly<{
+  card: { faces: readonly unknown[] };
+  setCode: string;
+  setName: string;
+}>;
+
+type DeckUsage = Readonly<{ id: number; name: string; quantity: number }>;
+type WishSummary = Readonly<{ id: unknown; quantity: number }>;
+
 export type CardLookupReaders = Readonly<{
   find(query: string): Promise<FoundCard | null>;
   findMany?(queries: readonly string[]): Promise<Map<string, FoundCard>>;
-  detail(printingId: string): Promise<{
-    card: { faces: readonly unknown[] };
-    setCode: string;
-    setName: string;
-  } | null>;
+  detail(printingId: string): Promise<CardDetail | null>;
+  detailsMany?(printingIds: readonly string[]): Promise<ReadonlyMap<string, CardDetail>>;
   history(printingId: string): Promise<Partial<Record<string, readonly PricePointOf[]>>>;
+  historyMany?(
+    printingIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Partial<Record<string, readonly PricePointOf[]>>>>;
   ownedOfPrinting(actor: Actor, printingId: string): Promise<Partial<Record<Finish, number>>>;
-  gameCopies(actor: Actor, oracleId: string): Promise<readonly CopyOfPrinting[]>;
-  realCopies(actor: Actor, oracleId: string): Promise<readonly CopyOfPrinting[]>;
-  decksUsing(
+  ownedOfPrintingsMany?(
     actor: Actor,
-    printingId: string,
-  ): Promise<readonly { id: number; name: string; quantity: number }[]>;
+    printingIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Partial<Record<Finish, number>>>>;
+  gameCopies(actor: Actor, oracleId: string): Promise<readonly CopyOfPrinting[]>;
+  gameCopiesMany?(
+    actor: Actor,
+    oracleIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly CopyOfPrinting[]>>;
+  realCopies(actor: Actor, oracleId: string): Promise<readonly CopyOfPrinting[]>;
+  realCopiesMany?(
+    actor: Actor,
+    oracleIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly CopyOfPrinting[]>>;
+  decksUsing(actor: Actor, printingId: string): Promise<readonly DeckUsage[]>;
   decksUsingMany?(
     actor: Actor,
     printingIds: readonly string[],
-  ): Promise<ReadonlyMap<string, readonly { id: number; name: string; quantity: number }[]>>;
-  wishes(actor: Actor, printingId: string): Promise<readonly { id: unknown; quantity: number }[]>;
+  ): Promise<ReadonlyMap<string, readonly DeckUsage[]>>;
+  wishes(actor: Actor, printingId: string): Promise<readonly WishSummary[]>;
+  wishesMany?(
+    actor: Actor,
+    oracleIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly WishSummary[]>>;
   storePrintings(actor: Actor, name: string): Promise<readonly StorePrintingOf[]>;
+  storePrintingsMany?(
+    oracleIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly StorePrintingOf[]>>;
   sets?(oracleId: string): Promise<readonly string[]>;
+  setsMany?(oracleIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
 }>;
 
 export type CardLookup =
@@ -93,12 +119,24 @@ type LookUpFlags = Readonly<{
   includeOwnedOfPrinting: boolean;
 }>;
 
+type PreloadedBatch = Readonly<{
+  details: ReadonlyMap<string, CardDetail> | null;
+  histories: ReadonlyMap<string, Partial<Record<string, readonly PricePointOf[]>>> | null;
+  ownedOfPrintings: ReadonlyMap<string, Partial<Record<Finish, number>>> | null;
+  gameCopies: ReadonlyMap<string, readonly CopyOfPrinting[]> | null;
+  realCopies: ReadonlyMap<string, readonly CopyOfPrinting[]> | null;
+  decksUsing: ReadonlyMap<string, readonly DeckUsage[]> | null;
+  wishes: ReadonlyMap<string, readonly WishSummary[]> | null;
+  storePrintings: ReadonlyMap<string, readonly StorePrintingOf[]> | null;
+  sets: ReadonlyMap<string, readonly string[]> | null;
+}>;
+
 export function makeCardLookup(readers: CardLookupReaders) {
   async function lookUpOne(
     actor: Actor,
     query: string,
     card: FoundCard | null,
-    preloadedDecks: readonly { id: number; name: string; quantity: number }[] | null,
+    preloaded: PreloadedBatch,
     flags: LookUpFlags,
   ): Promise<CardLookup> {
     if (card === null) return { query, found: false };
@@ -113,23 +151,43 @@ export function makeCardLookup(readers: CardLookupReaders) {
       printingsForSale,
       sets,
     ] = await Promise.all([
-      readers.detail(card.printingId),
+      preloaded.details !== null
+        ? Promise.resolve(preloaded.details.get(card.printingId) ?? null)
+        : readers.detail(card.printingId),
       flags.includeHistory
-        ? readers.history(card.printingId)
+        ? preloaded.histories !== null
+          ? Promise.resolve(preloaded.histories.get(card.printingId) ?? {})
+          : readers.history(card.printingId)
         : Promise.resolve<Partial<Record<string, readonly PricePointOf[]>>>({}),
       flags.includeOwnedOfPrinting
-        ? readers.ownedOfPrinting(actor, card.printingId)
+        ? preloaded.ownedOfPrintings !== null
+          ? Promise.resolve(preloaded.ownedOfPrintings.get(card.printingId) ?? {})
+          : readers.ownedOfPrinting(actor, card.printingId)
         : Promise.resolve<Partial<Record<Finish, number>>>({}),
-      readers.gameCopies(actor, card.oracleId),
-      readers.realCopies(actor, card.oracleId),
-      preloadedDecks !== null
-        ? Promise.resolve(preloadedDecks)
+      preloaded.gameCopies !== null
+        ? Promise.resolve(preloaded.gameCopies.get(card.oracleId) ?? [])
+        : readers.gameCopies(actor, card.oracleId),
+      preloaded.realCopies !== null
+        ? Promise.resolve(preloaded.realCopies.get(card.oracleId) ?? [])
+        : readers.realCopies(actor, card.oracleId),
+      preloaded.decksUsing !== null
+        ? Promise.resolve(preloaded.decksUsing.get(card.printingId) ?? [])
         : readers.decksUsing(actor, card.printingId),
-      readers.wishes(actor, card.printingId),
+      preloaded.wishes !== null
+        ? Promise.resolve(preloaded.wishes.get(card.oracleId) ?? [])
+        : readers.wishes(actor, card.printingId),
       flags.includeStorePrintings
-        ? readers.storePrintings(actor, card.name)
+        ? preloaded.storePrintings !== null
+          ? Promise.resolve(preloaded.storePrintings.get(card.oracleId) ?? [])
+          : readers.storePrintings(actor, card.name)
         : Promise.resolve<readonly StorePrintingOf[]>([]),
-      flags.includeSets && readers.sets ? readers.sets(card.oracleId) : Promise.resolve(undefined),
+      flags.includeSets
+        ? preloaded.sets !== null
+          ? Promise.resolve(preloaded.sets.get(card.oracleId) ?? [])
+          : readers.sets
+            ? readers.sets(card.oracleId)
+            : Promise.resolve(undefined)
+        : Promise.resolve(undefined),
     ]);
     const sum = (copies: readonly CopyOfPrinting[]) =>
       copies.reduce((total, copy) => total + copy.quantity, 0);
@@ -196,28 +254,66 @@ export function makeCardLookup(readers: CardLookupReaders) {
             )
           ).filter((entry): entry is readonly [string, FoundCard] => entry[1] !== null),
         );
-    const foundPrintingIds = [
-      ...new Set(
-        request.queries
-          .map((query) => foundByQuery.get(query)?.printingId)
-          .filter((printingId): printingId is string => printingId !== undefined),
-      ),
-    ];
-    const decksByPrinting = readers.decksUsingMany
-      ? foundPrintingIds.length > 0
-        ? await readers.decksUsingMany(actor, foundPrintingIds)
-        : new Map<string, readonly { id: number; name: string; quantity: number }[]>()
-      : null;
+    const foundCards = request.queries
+      .map((query) => foundByQuery.get(query))
+      .filter((card): card is FoundCard => card !== undefined);
+    const foundPrintingIds = [...new Set(foundCards.map((card) => card.printingId))];
+    const foundOracleIds = [...new Set(foundCards.map((card) => card.oracleId))];
+
+    const [
+      details,
+      histories,
+      ownedOfPrintings,
+      gameCopies,
+      realCopies,
+      decksUsing,
+      wishes,
+      storePrintings,
+      sets,
+    ] =
+      foundCards.length === 0
+        ? [null, null, null, null, null, null, null, null, null]
+        : await Promise.all([
+            readers.detailsMany ? readers.detailsMany(foundPrintingIds) : Promise.resolve(null),
+            flags.includeHistory && readers.historyMany
+              ? readers.historyMany(foundPrintingIds)
+              : Promise.resolve(null),
+            flags.includeOwnedOfPrinting && readers.ownedOfPrintingsMany
+              ? readers.ownedOfPrintingsMany(actor, foundPrintingIds)
+              : Promise.resolve(null),
+            readers.gameCopiesMany
+              ? readers.gameCopiesMany(actor, foundOracleIds)
+              : Promise.resolve(null),
+            readers.realCopiesMany
+              ? readers.realCopiesMany(actor, foundOracleIds)
+              : Promise.resolve(null),
+            readers.decksUsingMany
+              ? readers.decksUsingMany(actor, foundPrintingIds)
+              : Promise.resolve(null),
+            readers.wishesMany ? readers.wishesMany(actor, foundOracleIds) : Promise.resolve(null),
+            flags.includeStorePrintings && readers.storePrintingsMany
+              ? readers.storePrintingsMany(foundOracleIds)
+              : Promise.resolve(null),
+            flags.includeSets && readers.setsMany
+              ? readers.setsMany(foundOracleIds)
+              : Promise.resolve(null),
+          ]);
+    const preloaded: PreloadedBatch = {
+      details,
+      histories,
+      ownedOfPrintings,
+      gameCopies,
+      realCopies,
+      decksUsing,
+      wishes,
+      storePrintings,
+      sets,
+    };
     return ok(
       await Promise.all(
-        request.queries.map((query) => {
-          const card = foundByQuery.get(query) ?? null;
-          const preloadedDecks =
-            card !== null && decksByPrinting !== null
-              ? (decksByPrinting.get(card.printingId) ?? [])
-              : null;
-          return lookUpOne(actor, query, card, preloadedDecks, flags);
-        }),
+        request.queries.map((query) =>
+          lookUpOne(actor, query, foundByQuery.get(query) ?? null, preloaded, flags),
+        ),
       ),
     );
   }

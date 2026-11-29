@@ -79,6 +79,29 @@ export async function forCard(db: DbExecutor, actor: Actor, printingId: string):
   return rows.map((row) => wishFromStored(row.wish));
 }
 
+/** Your wishes for each of these cards (by oracle id), keyed by oracle id. */
+export async function forOracles(
+  db: DbExecutor,
+  actor: Actor,
+  oracleIds: readonly string[],
+): Promise<Map<string, Wish[]>> {
+  if (oracleIds.length === 0) return new Map();
+  const wishRows = await db
+    .select({ wish: wishes })
+    .from(wishes)
+    .where(
+      and(eq(wishes.userId, actor.userId), sql`${wishes.oracleId} = any(${textArray(oracleIds)})`),
+    )
+    .orderBy(wishes.createdAt);
+  const byOracle = new Map<string, Wish[]>();
+  for (const row of wishRows) {
+    const list = byOracle.get(row.wish.oracleId) ?? [];
+    list.push(wishFromStored(row.wish));
+    byOracle.set(row.wish.oracleId, list);
+  }
+  return byOracle;
+}
+
 /** Which of these printings are of a card on your wishlist (the ★ in the Singles grid). */
 export async function wished(
   db: DbExecutor,

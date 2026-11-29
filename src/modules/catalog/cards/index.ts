@@ -25,7 +25,12 @@ export { makeSearchCatalog } from "./application/search-catalog";
 export type { CatalogSearch, CatalogSearchSort } from "./application/search-catalog";
 export { makeCardLookup } from "./application/card-lookup";
 export type { CardLookup } from "./application/card-lookup";
-export { setCodesOfCard, storePrintingsOfCard } from "./queries/store-printings";
+export {
+  setCodesOfCard,
+  setCodesOfCards,
+  storePrintingsOfCard,
+  storePrintingsOfCards,
+} from "./queries/store-printings";
 export type { AdminSetRow, SyncRunRow } from "./queries/catalog";
 export type { PrintingCard } from "./queries/printing-cards";
 export { variantFor } from "./domain/wpn";

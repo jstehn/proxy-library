@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { cheapestForSale, legalInFormat, notOwned, ownedPerCard } from "./candidate-pool";
+import { cheapestForSale, legalInFormat, ownedPerCard } from "./candidate-pool";
 import type { DbExecutor } from "@/shared/db";
 import { latestPrice } from "@/shared/db";
 import type { UserId } from "@/shared/kernel";
@@ -24,7 +24,7 @@ import {
   type SynergySort,
 } from "../domain/search-for-deck";
 import { deckBrowseContext } from "./browse";
-import { deckView } from "@/modules/decks/core";
+import { deckView, ownedCopies } from "@/modules/decks/core";
 
 // Several synergy searches for one deck at once (design doc 28, section 3.3). Every query is
 // ANDed with the deck's rules (rule 12): the commanders' color identity, the format's legality
@@ -186,7 +186,17 @@ async function ownedHits(
           ) as last_acquired_at`
       : sql``;
   const rows = await db.execute<Row>(sql`
-    with owned as ${ownedPerCard(scope.userId, scope.usesRealCards)}
+    with candidate_oracles as materialized (
+      select distinct p.oracle_id
+        from ${ownedCopies(scope.userId, sql`${scope.usesRealCards}`)} c
+        join printings p on p.id = c.printing_id
+       where ${condition} and ${scope.fits}
+    ),
+    owned as ${ownedPerCard(
+      scope.userId,
+      scope.usesRealCards,
+      sql`select oracle_id from candidate_oracles`,
+    )}
     select ${CARD_COLUMNS}, ${ownedCount} as owned,
            ${latestPrice("p.id", "owned.finish")} as price_cents
            ${lastAcquiredColumn},
@@ -211,11 +221,16 @@ async function storeHits(
   const priceLimit =
     maxPriceCents === null ? sql`true` : sql`cheapest.usd_cents <= ${maxPriceCents}`;
   const rows = await db.execute<Row>(sql`
-    with matching as (
+    with owned_oracles as materialized (
+      select distinct op.oracle_id
+        from ${ownedCopies(scope.userId, sql`${scope.usesRealCards}`)} c
+        join printings op on op.id = c.printing_id
+    ),
+    matching as (
       select distinct p.oracle_id
         from printings p join card_sets s on s.code = p.set_code and s.is_enabled
        where ${condition} and ${scope.fits}
-         and ${notOwned(scope.userId, scope.usesRealCards)}
+         and not exists (select 1 from owned_oracles o where o.oracle_id = p.oracle_id)
     ),
     cheapest as (
       select matching.oracle_id, best.printing_id, best.usd_cents

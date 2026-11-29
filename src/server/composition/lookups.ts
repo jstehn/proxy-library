@@ -5,7 +5,9 @@ import {
   makeSearchCatalog,
   printingCards,
   setCodesOfCard,
+  setCodesOfCards,
   storePrintingsOfCard,
+  storePrintingsOfCards,
   type CatalogSearchSort,
 } from "@/modules/catalog";
 import type { OutsideDataService } from "@/modules/catalog/infrastructure";
@@ -67,16 +69,25 @@ export function wireLookupCapabilities(dependencies: LookupWiringDependencies) {
       find: (query) => findCard(db, query),
       findMany: (queries) => findCards(db, queries),
       detail: (printingId) => reads.catalog.printingDetail(printingId),
+      detailsMany: (printingIds) => reads.catalog.printingDetails(printingIds),
       history: (printingId) => reads.catalog.priceHistory(printingId),
+      historyMany: (printingIds) => reads.catalog.priceHistories(printingIds),
       ownedOfPrinting: (actor, printingId) => reads.collection.ownedCopies(actor, printingId),
+      ownedOfPrintingsMany: (actor, printingIds) =>
+        reads.collection.ownedCopiesMany(actor, printingIds),
       gameCopies: (actor, oracleId) => reads.collection.ownedByOracle(actor, oracleId),
+      gameCopiesMany: (actor, oracleIds) => reads.collection.ownedByOracles(actor, oracleIds),
       realCopies: (actor, oracleId) => reads.realCollection.ownedByOracle(actor, oracleId),
+      realCopiesMany: (actor, oracleIds) => reads.realCollection.ownedByOracles(actor, oracleIds),
       decksUsing: async (actor, printingId) =>
         (await decksUsing(db, actor.userId, [printingId])).get(printingId) ?? [],
       decksUsingMany: (actor, printingIds) => decksUsing(db, actor.userId, printingIds),
       wishes: (actor, printingId) => reads.wishlist.forCard(actor, printingId),
+      wishesMany: (actor, oracleIds) => reads.wishlist.forOracles(actor, oracleIds),
       storePrintings: (actor, name) => storePrintingsOfCard(db, actor, name, 20),
+      storePrintingsMany: (oracleIds) => storePrintingsOfCards(db, oracleIds, 20),
       sets: (oracleId) => setCodesOfCard(db, oracleId),
+      setsMany: (oracleIds) => setCodesOfCards(db, oracleIds),
     }),
     searchCatalog: makeSearchCatalog({
       collection: (actor, options) => reads.collection.page(actor, toCollectionFilter(options)),

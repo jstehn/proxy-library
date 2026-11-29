@@ -92,9 +92,10 @@ async function storeSets(db: DbExecutor, query?: string): Promise<StoreSet[]> {
      group by s.code
      order by s.release_date desc, s.code
   `);
+  // Only sets without official key art fall back to a featured card's art on /store.
   const featured = await featuredArt(
     db,
-    rows.rows.map((row) => row.code),
+    rows.rows.filter((row) => row.key_art_id === null).map((row) => row.code),
   );
   return rows.rows.map((row) => ({
     code: row.code,
@@ -290,7 +291,13 @@ export async function search(
     `),
   ]);
 
-  const setCodes = [...new Set(productRows.rows.map((row) => row.set_code))];
+  const setCodes = [
+    ...new Set(
+      productRows.rows
+        .filter((row) => row.photo_ids.length === 0 && row.commander_printing_id === null)
+        .map((row) => row.set_code),
+    ),
+  ];
   const featured = await featuredArt(db, setCodes);
 
   return {

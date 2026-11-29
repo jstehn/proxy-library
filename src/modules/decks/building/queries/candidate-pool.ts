@@ -21,10 +21,14 @@ import { MOST_SPECIAL_FIRST, ownedCopies } from "@/modules/decks/core";
 export function ownedPerCard(
   userId: UserId,
   withReal: boolean,
-  oracleIds?: readonly string[],
+  oracleIds?: readonly string[] | SQL,
 ): SQL {
   const only =
-    oracleIds === undefined ? sql`` : sql`where p.oracle_id = any(${textArray(oracleIds)})`;
+    oracleIds === undefined
+      ? sql``
+      : Array.isArray(oracleIds)
+        ? sql`where p.oracle_id = any(${textArray(oracleIds)})`
+        : sql`where p.oracle_id in (${oracleIds})`;
   return sql`(select agg.oracle_id, agg.owned, agg.owned_real,
                      split_part(agg.special_pick, '/', 1) as printing_id,
                      split_part(agg.special_pick, '/', 2) as finish,

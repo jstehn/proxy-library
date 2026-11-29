@@ -17,16 +17,22 @@ const text = (value: SqlText): SQL => (typeof value === "string" ? sql.raw(value
  * Use it as `join lateral ${latestPriceRows("p.id")} latest on true`.
  */
 export function latestPriceRows(printing: SqlText): SQL {
-  return sql`(select distinct on (ps.finish) ps.finish, ps.usd_cents
-                from price_snapshots ps where ps.printing_id = ${text(printing)}
-               order by ps.finish, ps.day desc)`;
+  return sql`(select finishes.finish, latest.usd_cents
+                from (values ('nonfoil'), ('foil'), ('etched')) as finishes(finish)
+                join lateral (
+                  select ps.usd_cents
+                    from price_snapshots ps
+                   where ps.printing_id = ${text(printing)} and ps.finish = finishes.finish
+                   order by ps.day desc nulls last
+                   limit 1
+                ) latest on true)`;
 }
 
 /** The newest price of a printing in one finish (null when unpriced), as a scalar. */
 export function latestPrice(printing: SqlText, finish: SqlText): SQL {
   return sql`(select s.usd_cents from price_snapshots s
                where s.printing_id = ${text(printing)} and s.finish = ${text(finish)}
-               order by s.day desc limit 1)`;
+               order by s.day desc nulls last limit 1)`;
 }
 
 /** The newest price in the printing's cheapest finish (null when unpriced), as a scalar. */
@@ -58,7 +64,7 @@ export function nonfoilFirstPrice(printing: SqlText): SQL {
 export function latestSnapshot(printing: SqlText, finish: SqlText): SQL {
   return sql`(select s.usd_cents, s.day from price_snapshots s
                where s.printing_id = ${text(printing)} and s.finish = ${text(finish)}
-               order by s.day desc limit 1)`;
+               order by s.day desc nulls last limit 1)`;
 }
 
 /** The newest day any price was recorded, as a scalar (null before the first sync). */

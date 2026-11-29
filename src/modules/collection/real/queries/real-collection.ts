@@ -13,6 +13,7 @@ import {
   readCollectionPage,
   readCopiesOf,
   readOwnedByOracle,
+  readOwnedByOracles,
 } from "@/modules/collection/copies";
 import { type UserId } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
@@ -229,6 +230,15 @@ export function ownedByOracle(
   oracleId: string,
 ): Promise<OwnedPrintingCopy[]> {
   return readOwnedByOracle(db, actor.userId, REAL_COPIES, oracleId);
+}
+
+/** Every copy of many cards (any printing) the actor owns in their real collection. */
+export function ownedByOracles(
+  db: DbExecutor,
+  actor: Actor,
+  oracleIds: readonly string[],
+): Promise<Map<string, OwnedPrintingCopy[]>> {
+  return readOwnedByOracles(db, actor.userId, REAL_COPIES, oracleIds);
 }
 
 /** Every printing of the same card as this one, for moving real copies between printings. */
