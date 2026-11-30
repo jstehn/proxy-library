@@ -94,6 +94,9 @@ export async function deckLinesOf(pool: pg.Pool, cards: readonly DeckCardJson[])
       manaValue: row.mana_value,
       text: candidate.text,
       keywords: candidate.keywords,
+      // The deck's profile and stats read roles and themes off the line itself.
+      roles: candidate.roles,
+      themes: candidate.themes,
       producedMana: row.produced_mana ?? [],
       priceCents: null,
       candidate,
