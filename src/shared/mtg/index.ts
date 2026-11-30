@@ -2,7 +2,7 @@
 // the tags and signals cards are sorted by, and the plain form of rules text. Pure, like the kernel
 // (shared/kernel), and safe for the browser.
 export { FINISHES, RARITIES } from "./card-words";
-export type { Finish, Rarity } from "./card-words";
+export type { Finish, FoilTreatment, Rarity } from "./card-words";
 export {
   ColorSchema,
   FinishOrCheapestSchema,

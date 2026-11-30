@@ -12,6 +12,7 @@ export type OpenerCard = Readonly<{
   hasImage: boolean;
   hasBackImage: boolean;
   variantLabel: string;
+  promoTypes: readonly string[];
 }>;
 
 export type OpenerPack = Readonly<{

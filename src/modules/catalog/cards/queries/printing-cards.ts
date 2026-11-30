@@ -13,6 +13,7 @@ export type PrintingCard = Readonly<{
   collectorNumber: string;
   rarity: string;
   variantLabel: string;
+  promoTypes: string[];
   finishes: Finish[];
   hasImage: boolean;
   /** Whether it has a second card face with its own image (double-faced cards, not split ones). */
@@ -36,6 +37,7 @@ export type PrintingCardRow = {
   collector_number: string;
   rarity: string;
   variant_label: string;
+  promo_types: string[];
   finishes: Finish[];
   has_image: boolean;
   has_back_image: boolean;
@@ -50,7 +52,7 @@ export type PrintingCardRow = {
 
 /** The columns of a PrintingCard, for printings aliased "p". */
 export const PRINTING_CARD_COLUMNS = sql`
-  p.id, p.name, p.collector_number, p.rarity, p.variant_label, p.finishes,
+  p.id, p.name, p.collector_number, p.rarity, p.variant_label, p.promo_types, p.finishes,
   p.image_uris is not null as has_image,
   coalesce(jsonb_typeof(p.image_uris->'back') = 'object', false) as has_back_image,
   p.faces, p.artist, p.set_code, p.layout, p.colors, p.produced_mana,
@@ -68,6 +70,7 @@ export function toPrintingCard(row: PrintingCardRow): PrintingCard {
     collectorNumber: row.collector_number,
     rarity: row.rarity,
     variantLabel: row.variant_label,
+    promoTypes: row.promo_types,
     finishes: row.finishes,
     hasImage: row.has_image,
     hasBackImage: row.has_back_image,

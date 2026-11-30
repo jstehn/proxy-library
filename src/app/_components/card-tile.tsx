@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import type { PrintingCard } from "@/modules/catalog";
+import { resolveFoilTreatment } from "@/modules/catalog/client";
+import type { Finish } from "@/shared/mtg";
 import { CardPreviewDialog, EnlargedCard } from "./card-preview";
 import { useCardPreviewGroup } from "./card-preview-group";
 import { CardImage } from "@/ui/mtg/card-image";
+import { FoilOverlay } from "@/ui/mtg/foil-overlay";
 import { rarityTextClass } from "@/ui/mtg/rarity";
 
-const FOIL_SHEEN =
-  "pointer-events-none absolute inset-0 rounded-[4.5%] bg-gradient-to-br from-fuchsia-400/35 via-transparent to-cyan-300/40 ring-2 ring-sky-400 ring-offset-1";
 const NO_IMAGE_BOX =
   "bg-surface-raised text-muted flex aspect-[146/204] w-full items-center justify-center rounded-md p-2 text-center text-xs";
 const STACK_EDGE =
@@ -21,8 +22,8 @@ const STACK_EDGE =
 type CardTileProps = {
   printing: PrintingCard;
   priceLine: string;
-  /** Pulled as a foil (or etched): shows a rainbow sheen over the image. */
-  isFoil?: boolean;
+  /** Finish of this copy: non-nonfoil finishes show the printing's foil treatment overlay. */
+  finish?: Finish;
   /** Prefix the collector number with the set code (e.g. "EOE #319"), for multi-set grids. */
   showSetCode?: boolean;
   /** Show a subtle card-stack edge behind the image when multiple printings are stacked. */
@@ -38,7 +39,8 @@ type CardTileProps = {
 };
 
 export function CardTile(props: CardTileProps) {
-  const { printing } = props;
+  const { printing, finish = "nonfoil" } = props;
+  const foilTreatment = resolveFoilTreatment(finish, printing.promoTypes);
   const previewGroup = useCardPreviewGroup();
   const [isOpen, setIsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -110,7 +112,7 @@ export function CardTile(props: CardTileProps) {
           ) : (
             <div className={NO_IMAGE_BOX}>{printing.name}</div>
           )}
-          {props.isFoil && <FoilSheen />}
+          <FoilOverlay treatment={foilTreatment} />
           {props.badge && (
             <span className="pointer-events-none absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
               {props.badge}
@@ -134,10 +136,11 @@ export function CardTile(props: CardTileProps) {
       {props.note && <span className="text-xs text-sky-700 dark:text-sky-400">{props.note}</span>}
       {props.footer && <div className="mt-0.5">{props.footer}</div>}
 
-      {isOpen && <EnlargedCard printing={printing} align={align} />}
+      {isOpen && <EnlargedCard printing={printing} align={align} finish={finish} />}
       {previewGroup === null && isDialogOpen && (
         <CardPreviewDialog
           printing={printing}
+          finish={finish}
           href={props.href}
           open={isDialogOpen}
           onClose={() => setIsDialogOpen(false)}
@@ -145,9 +148,4 @@ export function CardTile(props: CardTileProps) {
       )}
     </li>
   );
-}
-
-/** A still rainbow sheen for foils. (The animated one comes with the opening effects, Phase 8.) */
-function FoilSheen() {
-  return <span aria-hidden className={FOIL_SHEEN} />;
 }

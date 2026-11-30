@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { CardFace, PrintingCard } from "@/modules/catalog";
+import { resolveFoilTreatment } from "@/modules/catalog/client";
+import type { Finish } from "@/shared/mtg";
 import { Dialog } from "@/ui/dialog";
+import { FoilOverlay } from "@/ui/mtg/foil-overlay";
 import {
   resolveCardFace,
   toggleCardFace,
@@ -31,8 +34,10 @@ const ALIGN_CLASSES = {
 export function EnlargedCard(props: {
   printing: PrintingCard;
   align: "center" | "left" | "right";
+  finish?: Finish;
 }) {
-  const { printing } = props;
+  const { printing, finish = "nonfoil" } = props;
+  const foilTreatment = resolveFoilTreatment(finish, printing.promoTypes);
   return (
     <div
       // pointer-events-none: moving the mouse over the enlarged card counts as staying on the tile.
@@ -51,6 +56,7 @@ export function EnlargedCard(props: {
         ) : (
           <div className="bg-surface-raised aspect-[488/680] w-full" />
         )}
+        <FoilOverlay treatment={foilTreatment} animated />
 
         {/* The overlay: the card's printed text, readable at any size. */}
         <div className={TEXT_OVERLAY}>
@@ -114,6 +120,7 @@ export function FaceText(props: { face: CardFace; isBackFace: boolean }) {
 export type CardPreviewVariant = Readonly<{
   key: string;
   printing: PrintingCard;
+  finish?: Finish;
   href?: string;
   /** Compact button label, e.g. "SPG #24 · Foil · 1× · $12.00". */
   label: string;
@@ -130,13 +137,14 @@ export type CardPreviewVariant = Readonly<{
  */
 export function CardPreviewDialog(props: {
   printing: PrintingCard;
+  finish?: Finish;
   open: boolean;
   onClose: () => void;
   stepping?: CardStepping | null;
   href?: string;
   variants?: readonly CardPreviewVariant[];
 }) {
-  const { printing, open, onClose, stepping = null, href, variants } = props;
+  const { printing, finish = "nonfoil", open, onClose, stepping = null, href, variants } = props;
   const variantsLabelId = useId();
   const [faceSelection, setFaceSelection] = useState<FaceSelection | null>(null);
   const [variantSelection, setVariantSelection] = useState<{
@@ -151,6 +159,8 @@ export function CardPreviewDialog(props: {
       ? (variants.find((variant) => variant.key === selectedKey) ?? variants[0])
       : null;
   const displayed = activeVariant?.printing ?? printing;
+  const displayedFinish = activeVariant?.finish ?? finish;
+  const foilTreatment = resolveFoilTreatment(displayedFinish, displayed.promoTypes);
   const displayedHref = activeVariant?.href ?? href;
   const activeFace = resolveCardFace(faceSelection, displayed.id, displayed.hasBackImage);
 
@@ -220,6 +230,9 @@ export function CardPreviewDialog(props: {
         face={activeFace}
         onFlip={flip}
         stepping={stepping}
+        overlay={
+          foilTreatment !== "none" ? <FoilOverlay treatment={foilTreatment} animated /> : undefined
+        }
         faces={displayed.faces}
         credit={credit}
         layout="responsive"

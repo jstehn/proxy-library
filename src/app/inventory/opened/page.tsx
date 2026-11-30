@@ -145,6 +145,7 @@ async function openerPacks(
           hasImage: printing?.hasImage ?? false,
           hasBackImage: printing?.hasBackImage ?? false,
           variantLabel: printing?.variantLabel ?? "",
+          promoTypes: printing?.promoTypes ?? [],
         };
       }),
     };

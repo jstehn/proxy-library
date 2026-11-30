@@ -22,6 +22,7 @@ function card(
     collectorNumber: "1",
     rarity,
     variantLabel: "",
+    promoTypes: [],
     finishes: ["nonfoil", "foil"],
     hasImage: true,
     hasBackImage: false,

@@ -1,7 +1,9 @@
 "use client";
+import { resolveFoilTreatment } from "@/modules/catalog/client";
 import { Cents } from "@/shared/kernel";
 import { CardArt, type CardFaceSide, type CardStepping } from "@/ui/mtg/card-art";
 import { CardImage } from "@/ui/mtg/card-image";
+import { FoilOverlay } from "@/ui/mtg/foil-overlay";
 import { CardBack } from "./card-back";
 import { hitLevel, type OpenerCard } from "./machine";
 
@@ -33,7 +35,7 @@ function CardFace(props: { card: OpenerCard }) {
           {card.name}
         </div>
       )}
-      {card.finish !== "nonfoil" && <span aria-hidden className="foil-shimmer absolute inset-0" />}
+      <FoilOverlay treatment={resolveFoilTreatment(card.finish, card.promoTypes)} animated />
     </div>
   );
 }
@@ -137,7 +139,10 @@ export function Spotlight(props: {
               decorative
               overlay={
                 card.finish !== "nonfoil" ? (
-                  <span aria-hidden className="foil-shimmer pointer-events-none absolute inset-0" />
+                  <FoilOverlay
+                    treatment={resolveFoilTreatment(card.finish, card.promoTypes)}
+                    animated
+                  />
                 ) : undefined
               }
             />
@@ -212,7 +217,10 @@ export function RevealStack(props: {
               decorative
               overlay={
                 top.finish !== "nonfoil" ? (
-                  <span aria-hidden className="foil-shimmer pointer-events-none absolute inset-0" />
+                  <FoilOverlay
+                    treatment={resolveFoilTreatment(top.finish, top.promoTypes)}
+                    animated
+                  />
                 ) : undefined
               }
             />

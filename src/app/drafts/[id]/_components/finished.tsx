@@ -61,7 +61,7 @@ export function Finished(props: {
                   <CardTile
                     key={refKey(card)}
                     printing={printing}
-                    isFoil={card.finish !== "nonfoil"}
+                    finish={card.finish}
                     href={`/cards/${printing.id}`}
                     priceLine={`Pick ${card.pick?.pickNumber ?? ""}${card.pick?.auto ? " (auto)" : ""}${where}`}
                   />

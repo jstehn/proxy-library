@@ -3,11 +3,13 @@
 // so clicking or tapping any tile opens a carousel that steps through the entire grid.
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { PrintingCard } from "@/modules/catalog";
+import type { Finish } from "@/shared/mtg";
 import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
 import { CardPreviewDialog, type CardPreviewVariant } from "./card-preview";
 
 export type CardPreviewItem = Readonly<{
   printing: PrintingCard;
+  finish?: Finish;
   href?: string;
   variants?: readonly CardPreviewVariant[];
 }>;
@@ -51,6 +53,7 @@ export function CardPreviewGroup(props: {
       {activeItem !== null && (
         <CardPreviewDialog
           printing={activeItem.printing}
+          finish={activeItem.finish}
           href={activeItem.href}
           variants={activeItem.variants}
           open={activeItem !== null}

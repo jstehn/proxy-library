@@ -174,7 +174,7 @@ function ContentsBody(props: { data: HydratedProductContents }) {
                 key={`${card.printing.id}/${card.finish}`}
                 printing={card.printing}
                 href={`/cards/${card.printing.id}`}
-                isFoil={card.finish !== "nonfoil"}
+                finish={card.finish}
                 priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${card.finish === "nonfoil" ? "" : `${card.finish} · `}${Cents.format(Cents.of(card.unitPriceCents))}`}
               />
             ))}
@@ -380,7 +380,7 @@ function DeckListSection(props: { deck: DeckData }) {
               key={`${card.printing.id}-${card.finish}-${idx}`}
               printing={card.printing}
               href={`/cards/${card.printing.id}`}
-              isFoil={card.finish !== "nonfoil"}
+              finish={card.finish}
               priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${Cents.format(Cents.of(card.unitPriceCents))}`}
             />
           ))}

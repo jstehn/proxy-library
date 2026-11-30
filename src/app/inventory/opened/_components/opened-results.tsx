@@ -323,7 +323,7 @@ function OpenedCardTile(props: { item: CombinedOpenedCard }) {
     <CardTile
       printing={item.printing}
       href={`/cards/${item.printing.id}`}
-      isFoil={item.finish !== "nonfoil"}
+      finish={item.finish}
       badge={badge}
       priceLine={`${quantityPrefix}${FINISH_NAMES[item.finish]}${Cents.format(Cents.of(item.unitPriceCents))}`}
       note={alreadyOwned}

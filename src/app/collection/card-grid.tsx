@@ -64,6 +64,7 @@ export function CollectionCardGrid(props: {
           {
             key: `${variant.printingId}/${variant.finish}`,
             printing: variantPrinting,
+            finish: variant.finish,
             href: `/cards/${variant.printingId}`,
             label: variantLabel(variant, variantPrinting),
             note: props.noteFor?.(variant.printingId),
@@ -74,6 +75,7 @@ export function CollectionCardGrid(props: {
       return [
         {
           printing,
+          finish: row.finish,
           href: `/cards/${row.printingId}`,
           variants: variants.length > 0 ? variants : undefined,
         },
@@ -106,7 +108,7 @@ export function CollectionCardGrid(props: {
                   <CardTile
                     key={`${row.printingId}/${row.finish}`}
                     printing={printing}
-                    isFoil={row.finish !== "nonfoil"}
+                    finish={row.finish}
                     showSetCode={showSetCode}
                     stacked={isStacked}
                     badge={

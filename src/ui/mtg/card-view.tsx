@@ -46,6 +46,8 @@ type CardViewProps = {
   onFlip?: () => void;
   /** Carousel navigation on the card art (left/right tap zones + horizontal swipe). */
   stepping?: CardStepping | null;
+  /** Optional visual overlay rendered over the card art (e.g. foil treatment). */
+  overlay?: ReactNode;
   /** The printed text, one entry per face; null while it loads. */
   faces: readonly CardViewFace[] | null;
   /** A line under the text, such as the artist. */
@@ -163,6 +165,7 @@ export function CardView(props: CardViewProps) {
             face={activeFace}
             onFlip={handleFlip}
             stepping={stepping}
+            overlay={props.overlay}
           />
         </div>
       )}

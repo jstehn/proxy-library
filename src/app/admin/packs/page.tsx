@@ -219,7 +219,7 @@ async function Report(props: {
                 <CardTile
                   key={`${pull.printingId}/${pull.finish}`}
                   printing={printing}
-                  isFoil={pull.finish !== "nonfoil"}
+                  finish={pull.finish}
                   priceLine={`${FINISH_NAMES[pull.finish]}${Cents.format(pull.price)} · pulled ${pull.timesPulled}×`}
                 />
               );
@@ -254,7 +254,7 @@ function SamplePack(props: { pack: Pack; number: number; cards: Map<string, Prin
             <CardTile
               key={position}
               printing={printing}
-              isFoil={card.finish !== "nonfoil"}
+              finish={card.finish}
               priceLine={`${FINISH_NAMES[card.finish]}${Cents.format(priceOf(card, printing))}`}
             />
           );

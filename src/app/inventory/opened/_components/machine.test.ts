@@ -21,6 +21,7 @@ function card(name: string, rarity = "common", priceCents: number | null = 10): 
     hasImage: true,
     hasBackImage: false,
     variantLabel: "",
+    promoTypes: [],
   };
 }
 
