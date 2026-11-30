@@ -1,5 +1,4 @@
 import pg from "pg";
-import { type Tag, type Theme } from "@/shared/mtg";
 import type { Bracket } from "@/modules/decks/core/domain/brackets";
 import { emptyRatingProfile, ratingFeatureVector } from "@/modules/decks/scoring/domain/rate";
 import {
@@ -12,62 +11,19 @@ import {
   type PowerTier,
   type RatingWeights,
 } from "@/modules/decks/scoring/domain/rating-weights";
-import { isLand, type ProfileLine } from "@/modules/decks/core/domain/stats";
-import { deckProfile, type CandidateCard } from "@/modules/decks/scoring/domain/suggest";
+import { isLand } from "@/modules/decks/core/domain/stats";
+import { deckProfile } from "@/modules/decks/scoring/domain/suggest";
+import {
+  COMMANDER_PRECONS_SQL,
+  deckLinesOf,
+  PRINTING_COLUMNS,
+  toCandidate,
+  type PreconRow,
+  type PrintingRow,
+} from "./rating-fit-data";
 
 // Fits the rating weights per power tier (logistic regression) against held-out cards of the
 // Commander precons, and prints the result to paste into `RATING_WEIGHTS_BY_TIER` (rate.ts).
-
-type DeckLine = ProfileLine &
-  Readonly<{
-    oracleId: string;
-    name: string;
-    candidate: CandidateCard;
-  }>;
-
-type DeckCardJson = {
-  printingId: string;
-  count: number;
-  board?: "main" | "commander" | "side";
-};
-
-type PrintingRow = {
-  id: string;
-  oracle_id: string;
-  name: string;
-  type_line: string;
-  mana_value: number;
-  rarity: string;
-  keywords: string[];
-  produced_mana: string[];
-  role_tags: string[];
-  theme_tags: string[];
-  is_game_changer: boolean;
-  edhrec_rank: number | null;
-  faces: Array<{ text?: string }>;
-};
-
-function toCandidate(row: PrintingRow): CandidateCard {
-  const text = (row.faces ?? [])
-    .map((f) => f.text ?? "")
-    .filter(Boolean)
-    .join("\n//\n");
-  return {
-    oracleId: row.oracle_id,
-    name: row.name,
-    typeLine: row.type_line,
-    manaValue: row.mana_value,
-    text,
-    keywords: row.keywords ?? [],
-    roles: (row.role_tags ?? []) as Tag[],
-    themes: (row.theme_tags ?? []) as Theme[],
-    rarity: row.rarity,
-    priceCents: null,
-    pool: "store",
-    edhrecRank: row.edhrec_rank,
-    isGameChanger: row.is_game_changer,
-  };
-}
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -75,24 +31,10 @@ async function main() {
   const pool = new pg.Pool({ connectionString: url });
 
   try {
-    const { rows: deckRows } = await pool.query<{
-      set_code: string;
-      name: string;
-      cards: DeckCardJson[];
-    }>(
-      `SELECT set_code, name, cards
-       FROM deck_lists
-       WHERE type ILIKE '%commander%' AND jsonb_array_length(cards) >= 90
-       ORDER BY set_code, name
-       LIMIT 30`,
-    );
+    const { rows: deckRows } = await pool.query<PreconRow>(`${COMMANDER_PRECONS_SQL} LIMIT 30`);
 
     const { rows: distractorRows } = await pool.query<PrintingRow>(
-      `SELECT DISTINCT ON (oracle_id)
-         id, oracle_id, name, type_line, mana_value, rarity,
-         keywords, produced_mana, coalesce((select role_tags from card_features f where f.oracle_id = printings.oracle_id), '{}') AS role_tags,
-         coalesce((select theme_tags from card_features f where f.oracle_id = printings.oracle_id), '{}') AS theme_tags,
-         is_game_changer, edhrec_rank, faces
+      `SELECT DISTINCT ON (oracle_id) ${PRINTING_COLUMNS}
        FROM printings
        WHERE type_line NOT ILIKE '%Land%'
        ORDER BY oracle_id, id
@@ -112,36 +54,7 @@ async function main() {
     }
 
     for (const deck of deckRows) {
-      const ids = [...new Set(deck.cards.map((c) => c.printingId))];
-      const { rows: cardRows } = await pool.query<PrintingRow>(
-        `SELECT id, oracle_id, name, type_line, mana_value, rarity,
-                keywords, produced_mana, coalesce((select role_tags from card_features f where f.oracle_id = printings.oracle_id), '{}') AS role_tags,
-                coalesce((select theme_tags from card_features f where f.oracle_id = printings.oracle_id), '{}') AS theme_tags,
-                is_game_changer, edhrec_rank, faces
-         FROM printings
-         WHERE id = ANY($1::text[])`,
-        [ids],
-      );
-      const byId = new Map(cardRows.map((r) => [r.id, r]));
-      const lines: DeckLine[] = [];
-      for (const entry of deck.cards) {
-        const row = byId.get(entry.printingId);
-        if (!row) continue;
-        const candidate = toCandidate(row);
-        lines.push({
-          oracleId: row.oracle_id,
-          name: row.name,
-          board: entry.board ?? "main",
-          quantity: entry.count,
-          typeLine: row.type_line,
-          manaValue: row.mana_value,
-          text: candidate.text,
-          keywords: candidate.keywords,
-          producedMana: row.produced_mana ?? [],
-          priceCents: null,
-          candidate,
-        });
-      }
+      const lines = await deckLinesOf(pool, deck.cards);
       if (lines.length < 50) continue;
 
       const deckOracleIds = new Set(lines.map((l) => l.oracleId));

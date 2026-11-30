@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { fitLogisticWeights } from "./calibrate";
+import { areaUnderCurve, fitLogisticWeights } from "./calibrate";
 import {
   edhrecLogLift,
   qualityPrior,
@@ -260,5 +260,27 @@ describe("the crowded-slot penalty reads the one mana curve (0 to 7+)", () => {
 
   it("calls the last slot 7+ and puts every bigger card in it", () => {
     expect(crowdedLabel(9, crowdedAt(7))).toBe("the deck already has plenty at 7+ mana");
+  });
+});
+
+describe("areaUnderCurve", () => {
+  const plain = ratingFeatureVector(
+    { ...baseCard, roles: [], edhrecRank: null, preconCount: null },
+    { ...emptyProfile, gaps: [] },
+  );
+  const withQuality = (quality: number) => ({ ...plain, quality });
+
+  it("is 1 when every positive outscores every negative, 0.5 when they can't be told apart", () => {
+    const separated = [
+      { features: withQuality(1), label: 1 as const },
+      { features: withQuality(0.8), label: 1 as const },
+      { features: withQuality(0), label: 0 as const },
+    ];
+    expect(areaUnderCurve(separated, RATING_WEIGHTS)).toBe(1);
+    const tied = [
+      { features: withQuality(0.5), label: 1 as const },
+      { features: withQuality(0.5), label: 0 as const },
+    ];
+    expect(areaUnderCurve(tied, RATING_WEIGHTS)).toBe(0.5);
   });
 });
