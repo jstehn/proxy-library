@@ -16,6 +16,7 @@ import {
 const defaults = DEFAULT_PROXY_OPTIONS;
 const OptionsSchema = z.object({
   paper: z.enum(["letter", "a4"]).catch(defaults.paper),
+  cardSize: z.enum(["full", "63x88", "62.5x87.5"]).catch(defaults.cardSize),
   basicLands: z.enum(["skip", "include"]).catch(defaults.basicLands),
   backFaces: z.enum(["pages", "skip"]).catch(defaults.backFaces),
   cards: z.enum(["all", "noSideboard"]).catch(defaults.cards),
@@ -28,6 +29,7 @@ const OptionsSchema = z.object({
   copies: z.enum(["deck", "one"]).catch(defaults.copies),
   foils: z.enum(["mixed", "ownPages"]).catch(defaults.foils),
   style: z.enum(["scan", "playtest"]).catch(defaults.style),
+  sharpen: z.enum(["off", "on"]).catch(defaults.sharpen),
   artFilter: z.enum(["color", "grayscale", "edges", "none"]).catch(defaults.artFilter),
   stripes: z.enum(["on", "off"]).catch(defaults.stripes),
   realCards: z.enum(["print", "leaveOut"]).catch(defaults.realCards),

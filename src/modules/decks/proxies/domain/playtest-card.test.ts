@@ -7,11 +7,12 @@ import {
   stripeColors,
   stripes,
   type PlaytestDrawing,
+  type PrintedCard,
 } from "./playtest-card";
 import { COST_SYMBOL_DIAMETER } from "./playtest-chrome";
 import { classifyFrame } from "./playtest-layouts";
 import { paragraphsOf, TEXT_SIZES, TEXT_SYMBOL_RATIO, type Measure } from "./playtest-text";
-import { CARD_HEIGHT, CARD_WIDTH, type Box, type Point } from "./proxy-sheet";
+import { CARD_HEIGHT, CARD_WIDTH, cardDimensions, type Box, type Point } from "./proxy-sheet";
 
 /** Every character half as wide as the text is tall: close enough to Helvetica for layout tests. */
 const measure: Measure = (text, _font, size) => text.length * size * 0.5;
@@ -153,7 +154,12 @@ describe("paragraphsOf", () => {
 });
 
 describe("playtestCard", () => {
-  it("draws nothing outside the card, for every test card, with and without art", () => {
+  const smallest: Box = { x: 100, y: 200, ...cardDimensions("62.5x87.5") };
+
+  it.each([
+    ["full size", frame],
+    ["the smallest size", smallest],
+  ])("draws nothing outside the card at %s, with and without art", (_name, frame) => {
     for (const { printed } of colorTestCards()) {
       for (const art of [true, false]) {
         for (const side of ["front", "back"] as const) {
@@ -184,6 +190,29 @@ describe("playtestCard", () => {
             expect(inside(section.center, frame)).toBe(true);
           }
         }
+      }
+    }
+  });
+
+  it("prints the same rules text at the smallest card size", () => {
+    const words = (card: PrintedCard, side: "front" | "back", box: Box) => {
+      const drawing = playtestCard(card, side, box, { art: true, stripes: true }, measure);
+      const texts = [
+        ...drawing.texts,
+        ...drawing.rotatedSections.flatMap((section) => section.texts),
+      ];
+      // Wrapping moves words between lines, so compare the letters, not the lines.
+      return texts
+        .map((text) => text.text)
+        .join("")
+        .replace(/\s/g, "")
+        .split("")
+        .sort()
+        .join("");
+    };
+    for (const { printed } of colorTestCards()) {
+      for (const side of ["front", "back"] as const) {
+        expect(words(printed, side, smallest)).toBe(words(printed, side, frame));
       }
     }
   });

@@ -1,5 +1,5 @@
-// Art filters for playtest proxies (design doc 22, section 3.2). Pure functions on pixels, so
-// each can be tested on a tiny made-up image; decoding and encoding JPEGs is infrastructure's job.
+// Image filters: the art filters of playtest proxies (design doc 22, section 3.2) and the
+// sharpening of printed scans. Pure functions on pixels, so each can be tested on a tiny made-up image; decoding and encoding JPEGs is infrastructure's job.
 
 /** A colour image, four bytes per pixel (red, green, blue, alpha), row by row from the top. */
 export type Pixels = Readonly<{ width: number; height: number; data: Uint8ClampedArray }>;
@@ -90,4 +90,64 @@ export function sobelEdges(image: Pixels): GrayPixels {
     }
   }
   return { width: gray.width, height: gray.height, data };
+}
+
+/** How much of the lost detail is added back; higher is crisper but starts to ring at edges. */
+const SHARPEN_AMOUNT = 1;
+/**
+ * A 9-wide Gaussian blur's weights along one axis (they add up to 256). Wider than the smallest
+ * blur on purpose: a 3-wide one only picks out detail about a pixel across, under 0.1 mm on a
+ * printed card, too fine to see (compared on scans, 2026-11-30).
+ */
+const GAUSSIAN = [1, 8, 28, 56, 70, 56, 28, 8, 1] as const;
+const REACH = (GAUSSIAN.length - 1) / 2;
+const GAUSSIAN_TOTAL = 256;
+
+/**
+ * Every pixel averaged with its neighbours along one direction, `stepX` across and `stepY` down.
+ * Outside the image, the nearest edge pixel counts.
+ */
+function blurAlong(
+  values: Float32Array,
+  width: number,
+  height: number,
+  stepX: 0 | 1,
+  stepY: 0 | 1,
+): Float32Array {
+  const blurred = new Float32Array(values.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let channel = 0; channel < 3; channel++) {
+        let sum = 0;
+        for (let offset = -REACH; offset <= REACH; offset++) {
+          const column = Math.min(width - 1, Math.max(0, x + offset * stepX));
+          const row = Math.min(height - 1, Math.max(0, y + offset * stepY));
+          const weight = GAUSSIAN[offset + REACH] ?? 0;
+          sum += weight * (values[(row * width + column) * 4 + channel] ?? 0);
+        }
+        blurred[(y * width + x) * 4 + channel] = sum / GAUSSIAN_TOTAL;
+      }
+    }
+  }
+  return blurred;
+}
+
+/**
+ * A sharper copy of a picture (an unsharp mask), for scans that print soft. Blurring removes fine
+ * detail, so `original − blurred` is that detail; adding some of it back makes edges crisper.
+ * Flat areas have no difference and stay as they are. Each colour is filtered on its own.
+ */
+export function unsharpMask(image: Pixels): Pixels {
+  const { width, height } = image;
+  // A Gaussian blur is the same as blurring across, then down: 9 + 9 reads a pixel, not 81.
+  const across = blurAlong(Float32Array.from(image.data), width, height, 1, 0);
+  const blurred = blurAlong(across, width, height, 0, 1);
+  const data = new Uint8ClampedArray(image.data);
+  for (let index = 0; index < data.length; index++) {
+    if (index % 4 === 3) continue; // transparency stays as it is
+    const original = image.data[index] ?? 0;
+    // The clamped array keeps the result within 0-255.
+    data[index] = original + SHARPEN_AMOUNT * (original - (blurred[index] ?? 0));
+  }
+  return { width, height, data };
 }

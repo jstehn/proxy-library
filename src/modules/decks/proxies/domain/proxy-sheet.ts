@@ -23,12 +23,29 @@ const PAPER_SIZES = {
 } as const;
 export type Paper = keyof typeof PAPER_SIZES;
 
+/**
+ * The sizes a proxy can print at. `full` is the default, 2.5 × 3.5 inches; the smaller two are
+ * easier to slip into a sleeve in front of another card.
+ */
+const CARD_SIZES = {
+  full: { width: CARD_WIDTH, height: CARD_HEIGHT },
+  "63x88": { width: 63 * POINTS_PER_MILLIMETER, height: 88 * POINTS_PER_MILLIMETER },
+  "62.5x87.5": { width: 62.5 * POINTS_PER_MILLIMETER, height: 87.5 * POINTS_PER_MILLIMETER },
+} as const;
+export type CardSize = keyof typeof CARD_SIZES;
+
+/** A card's width and height on the page, in points. */
+export function cardDimensions(size: CardSize): Readonly<{ width: number; height: number }> {
+  return CARD_SIZES[size];
+}
+
 export const GAPS_IN_MILLIMETERS = [0, 1, 2, 3] as const;
 /** Copies of each token the sheet can print (design doc 25). */
 export const TOKEN_COPIES = [0, 1, 2, 3, 4] as const;
 
 export type ProxyOptions = Readonly<{
   paper: Paper;
+  cardSize: CardSize;
   basicLands: "skip" | "include";
   /** Back faces on their own (mirrored) pages, or fronts only. */
   backFaces: "pages" | "skip";
@@ -46,6 +63,8 @@ export type ProxyOptions = Readonly<{
   foils: "mixed" | "ownPages";
   /** Each card's scan, or a low-ink card drawn from its text (design doc 22). */
   style: "scan" | "playtest";
+  /** Scan only: sharpen each scan before it goes in the PDF. */
+  sharpen: "off" | "on";
   /** Playtest only: the art as it is, in shades of grey, as edges only (Sobel), or none. */
   artFilter: "color" | "grayscale" | "edges" | "none";
   /** Playtest only: stripes in the card's colours behind the frame. */
@@ -59,6 +78,7 @@ export type ProxyOptions = Readonly<{
 /** The defaults agreed in design doc 14 (section 3 and decision 4). */
 export const DEFAULT_PROXY_OPTIONS: ProxyOptions = {
   paper: "letter",
+  cardSize: "full",
   basicLands: "skip",
   backFaces: "pages",
   cards: "all",
@@ -69,6 +89,8 @@ export const DEFAULT_PROXY_OPTIONS: ProxyOptions = {
   foils: "mixed",
   // Design doc 22, decision 1: scans stay the default; playtest defaults to colour art and stripes.
   style: "scan",
+  // Off: how much sharpening helps depends on the printer.
+  sharpen: "off",
   artFilter: "color",
   stripes: "on",
   // Proxies stand in for cards you don't have, so real copies are left out (design doc 16).
@@ -179,17 +201,18 @@ function fitting(length: number, slot: number, gap: number): number {
 export function sheetGrid(options: ProxyOptions): SheetGrid {
   const paper = PAPER_SIZES[options.paper];
   const gap = options.gapMillimeters * POINTS_PER_MILLIMETER;
+  const card = cardDimensions(options.cardSize);
   const upright = {
     width: paper.width,
     height: paper.height,
-    columns: fitting(paper.width, CARD_WIDTH, gap),
-    rows: fitting(paper.height, CARD_HEIGHT, gap),
+    columns: fitting(paper.width, card.width, gap),
+    rows: fitting(paper.height, card.height, gap),
   };
   const sideways = {
     width: paper.height,
     height: paper.width,
-    columns: fitting(paper.height, CARD_WIDTH, gap),
-    rows: fitting(paper.width, CARD_HEIGHT, gap),
+    columns: fitting(paper.height, card.width, gap),
+    rows: fitting(paper.width, card.height, gap),
   };
   return sideways.columns * sideways.rows > upright.columns * upright.rows ? sideways : upright;
 }
@@ -215,9 +238,10 @@ export function proxyPages(cards: readonly ProxyCard[], options: ProxyOptions): 
   const gap = options.gapMillimeters * POINTS_PER_MILLIMETER;
   // Bleed fills half the gap on each side, so neighbours' images meet in the middle.
   const bleed = options.bleed === "fillGap" ? gap / 2 : 0;
+  const { width: cardWidth, height: cardHeight } = cardDimensions(options.cardSize);
   // The grid is centered on the page.
-  const gridWidth = grid.columns * CARD_WIDTH + (grid.columns - 1) * gap;
-  const gridHeight = grid.rows * CARD_HEIGHT + (grid.rows - 1) * gap;
+  const gridWidth = grid.columns * cardWidth + (grid.columns - 1) * gap;
+  const gridHeight = grid.rows * cardHeight + (grid.rows - 1) * gap;
   const left = (grid.width - gridWidth) / 2;
   const top = (grid.height + gridHeight) / 2;
   // At the sheet's edges, bleed goes into the page margin, but never closer than PAGE_MARGIN
@@ -230,10 +254,10 @@ export function proxyPages(cards: readonly ProxyCard[], options: ProxyOptions): 
     const frontColumn = index % grid.columns;
     const column = face === "front" ? frontColumn : grid.columns - 1 - frontColumn;
     const cardBox: Box = {
-      x: left + column * (CARD_WIDTH + gap),
-      y: top - row * (CARD_HEIGHT + gap) - CARD_HEIGHT,
-      width: CARD_WIDTH,
-      height: CARD_HEIGHT,
+      x: left + column * (cardWidth + gap),
+      y: top - row * (cardHeight + gap) - cardHeight,
+      width: cardWidth,
+      height: cardHeight,
     };
     const leftBleed = column === 0 ? outerX : bleed;
     const rightBleed = column === grid.columns - 1 ? outerX : bleed;
@@ -242,8 +266,8 @@ export function proxyPages(cards: readonly ProxyCard[], options: ProxyOptions): 
     const image: Box = {
       x: cardBox.x - leftBleed,
       y: cardBox.y - bottomBleed,
-      width: CARD_WIDTH + leftBleed + rightBleed,
-      height: CARD_HEIGHT + topBleed + bottomBleed,
+      width: cardWidth + leftBleed + rightBleed,
+      height: cardHeight + topBleed + bottomBleed,
     };
     return {
       printingId: card.printingId,

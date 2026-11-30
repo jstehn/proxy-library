@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cropToAspect, grayscale, sobelEdges, type Pixels } from "./art-filters";
+import { cropToAspect, grayscale, sobelEdges, unsharpMask, type Pixels } from "./art-filters";
 
 /** An image from rows of grey levels (every pixel's red, green and blue the same). */
 function image(rows: readonly (readonly number[])[]): Pixels {
@@ -69,5 +69,38 @@ describe("sobelEdges", () => {
     const row = [100, 100, 100, 104, 104, 104];
     const edges = sobelEdges(image(Array.from({ length: 3 }, () => row)));
     expect(edges.data.every((level) => level === 255)).toBe(true);
+  });
+});
+
+describe("unsharpMask", () => {
+  it("leaves a flat picture as it is, in every colour", () => {
+    const flat = solid(4, 3, [90, 40, 200]);
+    expect(unsharpMask(flat)).toEqual(flat);
+  });
+
+  it("pushes the two sides of an edge apart, and leaves pixels away from it alone", () => {
+    const row = [...Array<number>(8).fill(100), ...Array<number>(8).fill(200)];
+    const sharp = unsharpMask(image(Array.from({ length: 3 }, () => row)));
+    expect([sharp.width, sharp.height]).toEqual([16, 3]);
+    const middle = Array.from(grayscale(sharp).data.subarray(16, 32));
+    // The change reaches four pixels each way: darker before the edge, lighter after it.
+    expect(middle).toEqual([
+      100, 100, 100, 100, 100, 96, 86, 64, 236, 214, 204, 200, 200, 200, 200, 200,
+    ]);
+  });
+
+  it("stays within 0-255 and keeps transparency", () => {
+    const sharp = unsharpMask(image([[0, 0, 255, 255]]));
+    expect(Array.from(grayscale(sharp).data)).toEqual([0, 0, 255, 255]);
+    expect(sharp.data.filter((_, index) => index % 4 === 3).every((alpha) => alpha === 255)).toBe(
+      true,
+    );
+  });
+
+  it("doesn't change the picture it was given", () => {
+    const original = image([[10, 200]]);
+    const before = new Uint8ClampedArray(original.data);
+    unsharpMask(original);
+    expect(original.data).toEqual(before);
   });
 });

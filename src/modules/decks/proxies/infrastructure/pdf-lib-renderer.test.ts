@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { makeProxySheets } from "../application/proxy-sheets";
 import { symbolArt } from "@/modules/decks/core/client";
@@ -41,6 +41,22 @@ describe("pdfLibRenderer", () => {
       .enumerateIndirectObjects()
       .filter(([, object]) => object.toString().includes("/Subtype /Image"));
     expect(images).toHaveLength(3);
+  });
+
+  it("sharpens each scan once, and puts the sharpened picture in the file", async () => {
+    const imageStreams = (pdf: PDFDocument) =>
+      pdf.context
+        .enumerateIndirectObjects()
+        .flatMap(([, object]) =>
+          object instanceof PDFRawStream && object.toString().includes("/Subtype /Image")
+            ? [Buffer.from(object.contents).toString("base64")]
+            : [],
+        );
+    const plain = imageStreams(await pdfFor([line("bolt", 10)]));
+    const sharp = imageStreams(await pdfFor([line("bolt", 10)], { sharpen: "on" }));
+    expect(plain).toHaveLength(1);
+    expect(sharp).toHaveLength(1);
+    expect(sharp).not.toEqual(plain);
   });
 
   it("draws bleed, and a labelled box when an image is missing", async () => {
@@ -88,6 +104,21 @@ describe("pdfLibRenderer, playtest style (design doc 22)", () => {
     },
     // Drawing 42 cards is CPU-heavy; the default 5 s timed out when other jobs shared the machine.
     60_000,
+  );
+
+  it.each(["color", "grayscale", "edges"] as const)(
+    "puts each art in the file once, however many copies are drawn (%s art)",
+    async (artFilter) => {
+      const pdf = await pdfFor([line("bolt", 10), line("shock", 4)], {
+        style: "playtest",
+        artFilter,
+      });
+      expect(pdf.getPageCount()).toBe(2);
+      const images = pdf.context
+        .enumerateIndirectObjects()
+        .filter(([, object]) => object.toString().includes("/Subtype /Image"));
+      expect(images).toHaveLength(2);
+    },
   );
 
   it("has a glyph in the Mana font for every symbol it draws", async () => {

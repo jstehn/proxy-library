@@ -17,7 +17,7 @@ export default async function PrintPage(props: PageProps<"/decks/[id]/print">) {
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Proxies: {deck.view.deck.name}</h1>
         <p className="text-muted text-sm">
-          A PDF of real-size cards (2.5 × 3.5 inches) with cutting guides.{" "}
+          A PDF of cards to cut out, with cutting guides.{" "}
           <Link href={`/decks/${deck.view.deck.id}`} className="underline">
             Back to the deck
           </Link>

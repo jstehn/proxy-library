@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
+  cardDimensions,
   cardsToPrint,
   MARK_LENGTH,
   DEFAULT_PROXY_OPTIONS,
@@ -115,6 +116,45 @@ describe("sheetGrid", () => {
         expect(grid).toMatchObject({ columns: 3, rows: 3 });
       }
     }
+  });
+});
+
+describe("card sizes", () => {
+  const sizes = ["full", "63x88", "62.5x87.5"] as const;
+
+  it("prints each size at its real millimetres", () => {
+    const millimetres = sizes.map((size) => {
+      const [page] = proxyPages(singles(1), options({ cardSize: size }));
+      const card = page?.placements[0]?.card;
+      return [card?.width, card?.height].map((points) =>
+        Number(((points ?? 0) / POINTS_PER_MILLIMETER).toFixed(2)),
+      );
+    });
+    expect(millimetres).toEqual([
+      [63.5, 88.9],
+      [63, 88],
+      [62.5, 87.5],
+    ]);
+  });
+
+  it.each(sizes)("keeps nine to a page at %s, on both papers, at every gap", (cardSize) => {
+    for (const paper of ["letter", "a4"] as const) {
+      for (const gapMillimeters of [0, 1, 2, 3] as const) {
+        const grid = sheetGrid(options({ paper, gapMillimeters, cardSize, bleed: "fillGap" }));
+        expect(grid).toMatchObject({ columns: 3, rows: 3 });
+      }
+    }
+  });
+
+  it.each(sizes)("lines each back up with its front at %s", (cardSize) => {
+    const cards = singles(4).map((card) => ({ ...card, hasBack: true }));
+    const [fronts, backs] = proxyPages(cards, options({ cardSize }));
+    const { width } = cardDimensions(cardSize);
+    fronts?.placements.forEach((front, index) => {
+      const back = backs?.placements[index];
+      expect(back?.card.x).toBeCloseTo((fronts?.width ?? 0) - front.card.x - width);
+      expect(back?.card.y).toBeCloseTo(front.card.y);
+    });
   });
 });
 

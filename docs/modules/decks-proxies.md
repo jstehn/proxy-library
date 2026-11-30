@@ -6,8 +6,8 @@ checklist. Code: `src/modules/decks/proxies/` (ADR 0029). Checked against `refac
 
 ## Sheets
 
-1. **Nine real-size cards (3 x 3) per page** on Letter and on A4, inside the margins, with the chosen
-   gap; bleed (an extra image margin around each card) keeps 3 x 3 at every gap, fills the gap so
+1. **Nine cards (3 x 3) per page** at every card size (63.5 x 88.9 mm, the default; 63 x 88 mm;
+   62.5 x 87.5 mm) on Letter and on A4, inside the margins, with the chosen gap; bleed (an extra image margin around each card) keeps 3 x 3 at every gap, fills the gap so
    neighbouring images meet, and never comes closer than 1/8 inch to the paper edge. (doc 14 §8.4;
    `proxy-sheet.test.ts`)
 2. **A sheet prints every copy except basic lands (by default), copies your real cards cover, and
@@ -26,7 +26,7 @@ checklist. Code: `src/modules/decks/proxies/` (ADR 0029). Checked against `refac
 ## Playtest style
 
 7. **The style is chosen in the form, Scan stays the default.** A playtest card never draws outside
-   its 2.5 x 3.5 inch box except its stripes in the bleed; all rules text is printed (if it does not
+   its card-size box except its stripes in the bleed; all rules text is printed (if it does not
    fit at the smallest size the text box takes space from the art, down to none, never cutting text);
    stripe colours come only from the card's colours, or for lands from the mana they make, and a card
    with neither is grey; a missing art crop leaves an empty outlined art box and never stops the
@@ -45,24 +45,30 @@ checklist. Code: `src/modules/decks/proxies/` (ADR 0029). Checked against `refac
    with our own filter functions; mana symbols use the real Mana font artwork. (doc 22 §4 rule 4,
    §13.2 and §13.4; `art-filters.test.ts`)
 
+## Scans
+
+9. **Sharpening is optional, off by default, and for the scan style only:** an unsharp mask on the
+   cached large scan, applied once per image however many copies print. It downloads nothing new.
+   (`art-filters.test.ts`, `pdf-lib-renderer.test.ts`)
+
 ## Tokens and emblems
 
-9. **Every token printed is one the deck's printed cards make,** every token the deck's cards make is
-   listed on the print page, printed unless left out, and tokens follow the cards on the same pages.
-   Default **2 copies** of each (0-4 offered), art choices saved per deck, everything Scryfall lists
-   included (emblems and helper cards, each with a checkbox). With 0 copies the sheet prints exactly
-   the cards. (doc 25 §4 and §13; `token-proxies.test.ts`)
-10. **A chosen token art is always a printing of that token;** a choice that no longer fits (the card
+10. **Every token printed is one the deck's printed cards make,** every token the deck's cards make is
+    listed on the print page, printed unless left out, and tokens follow the cards on the same pages.
+    Default **2 copies** of each (0-4 offered), art choices saved per deck, everything Scryfall lists
+    included (emblems and helper cards, each with a checkbox). With 0 copies the sheet prints exactly
+    the cards. (doc 25 §4 and §13; `token-proxies.test.ts`)
+11. **A chosen token art is always a printing of that token;** a choice that no longer fits (the card
     left the deck, the token left the catalog) is ignored, not an error; a missing token image prints
     as a labelled box. Token art defaults to the token your card makes, then a later card's, then the
     newest printing. (doc 25 §4 rules 3-4; `token-proxies.test.ts`)
-11. **Maybeboard cards make no tokens;** sideboard-only tokens are left out when the sideboard is.
+12. **Maybeboard cards make no tokens;** sideboard-only tokens are left out when the sideboard is.
     (doc 32 §4 rule 1, doc 42 §4 rule 1; `token-proxies.test.ts`)
-12. **The checklist** classes tokens, emblems, double-faced tokens and helpers; its summary totals add
+13. **The checklist** classes tokens, emblems, double-faced tokens and helpers; its summary totals add
     up (`total = tokens + emblems + helpers`, and `= mainboard + sideboard-only`); an item is
     "sideboard only" exactly when no card that makes it is played. (doc 42 §4 rules 2-3;
     `token-proxies.test.ts`)
-13. **The checklist is read through the deck overview with the actor,** so it has the deck's own
+14. **The checklist is read through the deck overview with the actor,** so it has the deck's own
     authorization: the owner, or (for a shared deck) a viewer who may see it. (doc 42 §4 rule 4;
     `tokens/actions.ts`)
 

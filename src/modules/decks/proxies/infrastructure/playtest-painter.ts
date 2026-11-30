@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import fontkit from "@pdf-lib/fontkit";
-import jpeg from "jpeg-js";
 import {
   closePath,
   concatTransformationMatrix,
@@ -19,18 +18,13 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
-import {
-  cropToAspect,
-  grayscale,
-  sobelEdges,
-  type GrayPixels,
-  type Pixels,
-} from "../domain/art-filters";
+import { cropToAspect, grayscale, sobelEdges, type GrayPixels } from "../domain/art-filters";
 import { symbolArt, type SymbolArt } from "@/modules/decks/core/client";
 import { STRIPE_TINTS, type PlaytestDrawing } from "../domain/playtest-card";
 import type { DrawnSetIcon } from "../domain/playtest-chrome";
 import type { DrawnSymbol, FontStyle, Measure } from "../domain/playtest-text";
 import type { Box, Point, ProxyOptions } from "../domain/proxy-sheet";
+import { decodeJpeg, encodeJpeg } from "./jpeg-pixels";
 import { keyruneGlyph, type KeyruneFont } from "./keyrune-font";
 
 // Paints playtest proxies (design doc 22) into a pdf-lib document. The layout is already decided
@@ -47,8 +41,6 @@ const INK = rgb(0x11 / 255, 0x11 / 255, 0x11 / 255);
 const PANEL_BORDER = rgb(0.35, 0.35, 0.35);
 const WHITE = rgb(1, 1, 1);
 const PANEL_LINE = 0.5;
-/** Quality of re-encoded colour art: high, since it's printed. */
-const JPEG_QUALITY = 90;
 
 const RARITY_COLORS: Readonly<Record<string, string>> = {
   common: "#111111",
@@ -236,21 +228,11 @@ export async function makePlaytestPainter(
   const artObjects = new Map<string, ((page: PDFPage, box: Box) => void) | null>();
 
   async function artDrawer(bytes: Uint8Array, box: Box) {
-    let pixels: Pixels;
-    try {
-      const decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
-      pixels = {
-        width: decoded.width,
-        height: decoded.height,
-        data: new Uint8ClampedArray(decoded.data),
-      };
-    } catch {
-      return null; // a damaged image: the art box stays empty (invariant 5)
-    }
+    const pixels = decodeJpeg(bytes);
+    if (pixels === null) return null; // a damaged image: the art box stays empty (invariant 5)
     const cropped = cropToAspect(pixels, box.width / box.height);
     if (filter === "color") {
-      const encoded = jpeg.encode({ ...cropped, data: cropped.data }, JPEG_QUALITY);
-      const image = await document.embedJpg(new Uint8Array(encoded.data));
+      const image = await document.embedJpg(encodeJpeg(cropped));
       return (page: PDFPage, at: Box) => page.drawImage(image, at);
     }
     // Grey and edges are drawn as DeviceGray images: one channel, which printers print with

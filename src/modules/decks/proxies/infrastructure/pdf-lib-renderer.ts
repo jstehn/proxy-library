@@ -1,7 +1,9 @@
 import { PDFDocument, rgb, StandardFonts, type PDFImage } from "pdf-lib";
 import type { ProxyPdfRenderer } from "../application/ports";
+import { unsharpMask } from "../domain/art-filters";
 import { playtestCard } from "../domain/playtest-card";
 import { proxyImageKey, type Placement } from "../domain/proxy-sheet";
+import { decodeJpeg, encodeJpeg } from "./jpeg-pixels";
 import { drawable, makePlaytestPainter, readManaFont } from "./playtest-painter";
 import { readKeyruneFont, type KeyruneFont } from "./keyrune-font";
 
@@ -12,6 +14,12 @@ import { readKeyruneFont, type KeyruneFont } from "./keyrune-font";
 const GUIDE_THICKNESS = 0.5; // points: thin enough to cut along precisely
 const GUIDE_COLOR = rgb(0.5, 0.5, 0.5); // mid grey
 const MISSING_FILL = rgb(0.92, 0.92, 0.92);
+
+/** The scan sharpened and encoded again, or null when the file is damaged. */
+function sharpened(bytes: Uint8Array): Uint8Array | null {
+  const pixels = decodeJpeg(bytes);
+  return pixels === null ? null : encodeJpeg(unsharpMask(pixels));
+}
 
 export type PdfLibRendererDependencies = {
   /** The Mana symbol font's bytes (default: from the installed `mana-font` package). */
@@ -48,9 +56,10 @@ export function pdfLibRenderer(dependencies: PdfLibRendererDependencies = {}): P
     async function imageFor(placement: Placement): Promise<PDFImage | null> {
       const key = proxyImageKey(placement);
       if (!embedded.has(key)) {
-        const bytes = images.get(key);
+        const scan = images.get(key) ?? null;
+        const bytes = scan !== null && options.sharpen === "on" ? sharpened(scan) : scan;
         // A damaged file shouldn't stop the whole sheet: that card gets a labelled box instead.
-        const image = bytes === undefined ? null : await document.embedJpg(bytes).catch(() => null);
+        const image = bytes === null ? null : await document.embedJpg(bytes).catch(() => null);
         embedded.set(key, image);
       }
       return embedded.get(key) ?? null;

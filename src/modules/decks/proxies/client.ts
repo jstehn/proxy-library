@@ -10,6 +10,7 @@ export {
   DEFAULT_PROXY_OPTIONS,
   GAPS_IN_MILLIMETERS,
   TOKEN_COPIES,
+  cardDimensions,
   cardsToPrint,
   pageList,
   proxyPages,

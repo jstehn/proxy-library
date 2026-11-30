@@ -40,6 +40,15 @@ const STYLE: Question<"style"> = {
   ],
   help: "Playtest cards are drawn from each card's text on white: name, cost, art, type, rules and stats, with stripes in the card's colours. They use far less ink than scans.",
 };
+const SHARPEN: Question<"sharpen"> = {
+  key: "sharpen",
+  title: "Sharpen scans",
+  choices: [
+    { value: "off", label: "Off" },
+    { value: "on", label: "On" },
+  ],
+  help: "Makes text and edges crisper in print. The PDF takes longer to make; print a page to compare.",
+};
 const ART_FILTER: Question<"artFilter"> = {
   key: "artFilter",
   title: "Art",
@@ -68,6 +77,16 @@ const PAPER: Question<"paper"> = {
     { value: "letter", label: "US Letter" },
     { value: "a4", label: "A4" },
   ],
+};
+const CARD_SIZE: Question<"cardSize"> = {
+  key: "cardSize",
+  title: "Card size",
+  choices: [
+    { value: "full", label: "63.5 × 88.9 mm (2.5 × 3.5 in)" },
+    { value: "63x88", label: "63 × 88 mm" },
+    { value: "62.5x87.5", label: "62.5 × 87.5 mm" },
+  ],
+  help: "The smaller sizes are easier to slip into a sleeve in front of another card.",
 };
 const BASIC_LANDS: Question<"basicLands"> = {
   key: "basicLands",
@@ -161,6 +180,7 @@ const PLAYTEST_QUESTIONS = [ART_FILTER, STRIPES] as const;
 
 const QUESTIONS = [
   PAPER,
+  CARD_SIZE,
   BASIC_LANDS,
   BACK_FACES,
   FOILS,
@@ -268,6 +288,15 @@ export function ProxyForm(props: ProxyFormProps) {
           selected={options.style}
           onChoose={(value) => choose("style", value)}
         />
+        {options.style === "scan" && (
+          <div className="border-line border-l-2 pl-4">
+            <OptionGroup
+              question={SHARPEN}
+              selected={options.sharpen}
+              onChoose={(value) => choose("sharpen", value)}
+            />
+          </div>
+        )}
         {options.style === "playtest" && (
           <div className="border-line flex flex-col gap-5 border-l-2 pl-4">
             {PLAYTEST_QUESTIONS.map((question) => (
