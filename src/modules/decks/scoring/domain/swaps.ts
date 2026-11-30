@@ -1,6 +1,7 @@
 import type { Bracket, Format, TargetedTag } from "@/modules/decks/core/client";
 import type { RankedCut } from "./cuts";
 import { formatRules } from "@/modules/decks/core/client";
+import { CLOSE_EFFECT, closeness, type Closeness } from "./closeness";
 import type { Scored } from "./suggest";
 
 // One-step swap suggestions (design doc 47, #85): pair weak main-deck cards from `rankCuts`
@@ -11,7 +12,8 @@ export type SwapReason =
   | Readonly<{ kind: "ratingGain"; cutRating: number; addRating: number }>
   | Readonly<{ kind: "fillsRole"; tag: TargetedTag }>
   | Readonly<{ kind: "preservesRole"; tag: TargetedTag }>
-  | Readonly<{ kind: "similarEffect"; similarityPct: number }>
+  /** The add does much what the cut did: a band in words, and whether it costs the same. */
+  | Readonly<{ kind: "similarEffect"; closeness: Closeness; sameManaValue: boolean }>
   | Readonly<{ kind: "fixesOverBracket"; target: Bracket }>
   | Readonly<{ kind: "fixesNotOwned" }>
   | Readonly<{ kind: "lowersCurve"; cutMv: number; addMv: number }>;
@@ -137,7 +139,11 @@ export function suggestSwaps(
       reasons.push({ kind: "preservesRole", tag });
     }
     if (bestSim !== null) {
-      reasons.push({ kind: "similarEffect", similarityPct: Math.round(bestSim * 100) });
+      reasons.push({
+        kind: "similarEffect",
+        closeness: closeness(bestSim, CLOSE_EFFECT),
+        sameManaValue: bestAdd.card.manaValue === meta.manaValue,
+      });
     }
     for (const role of bestAdd.card.roles) {
       if (

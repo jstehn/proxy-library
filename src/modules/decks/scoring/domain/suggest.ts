@@ -20,6 +20,7 @@ import {
   type RatingPartKind,
   type RatingProfile,
 } from "./rate";
+import { CLOSE_TO_DECK, closeness, type Closeness } from "./closeness";
 import { RATING_WEIGHTS } from "./rating-weights";
 import { deckSignalProfile } from "./signals";
 
@@ -55,7 +56,8 @@ export type Reason =
   | EdhrecReason
   | Readonly<{ kind: "synergy"; label: string }>
   | Readonly<{ kind: "combo"; partners: readonly string[] }>
-  | Readonly<{ kind: "embedSim"; similarityPct: number }>;
+  /** Its text reads like the deck: a band in words, not a percentage (design doc 76). */
+  | Readonly<{ kind: "embedSim"; closeness: Closeness }>;
 
 /** A card the scorer rated, with the reasons it fits. */
 export type Scored = Readonly<{
@@ -227,7 +229,7 @@ function ratingReasons(card: CandidateCard, rating: CardRating): Reason[] {
     }
   }
   if (card.embedSim != null && rating.parts.some((part) => part.kind === "embedSim")) {
-    reasons.push({ kind: "embedSim", similarityPct: Math.round(card.embedSim * 100) });
+    reasons.push({ kind: "embedSim", closeness: closeness(card.embedSim, CLOSE_TO_DECK) });
   }
   return reasons;
 }

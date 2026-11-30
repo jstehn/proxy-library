@@ -24,7 +24,6 @@ export type SemanticCard = Readonly<{
 
 export type SemanticSearchPick = Readonly<{
   card: SemanticCard;
-  similarityPct: number;
   score: number;
 }>;
 
@@ -138,25 +137,26 @@ function rankSemanticPicks<T extends SemanticCard>(
   computeScore: (card: T, sim: number, rrf: number, hasFilter: boolean) => number,
 ): SemanticSearchPick[] {
   const hasFilter = Boolean(lookup.trimmedFilter);
-  return pool
-    .map((card) => {
-      const sim = lookup.simById.get(card.oracleId) ?? 0;
-      const vecRank = lookup.vecRankById.get(card.oracleId) ?? 301;
-      const filterRank = lookup.filterRankById.get(card.oracleId);
-      const rrf = 1 / (RRF_K + vecRank) + (filterRank !== undefined ? 1 / (RRF_K + filterRank) : 0);
-      return {
-        card,
-        similarityPct: Math.round(Math.max(0, Math.min(1, sim)) * 100),
-        score: computeScore(card, sim, rrf, hasFilter),
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.similarityPct - a.similarityPct ||
-        a.card.oracleId.localeCompare(b.card.oracleId),
-    )
-    .slice(0, limit);
+  return (
+    pool
+      .map((card) => {
+        const sim = lookup.simById.get(card.oracleId) ?? 0;
+        const vecRank = lookup.vecRankById.get(card.oracleId) ?? 301;
+        const filterRank = lookup.filterRankById.get(card.oracleId);
+        const rrf =
+          1 / (RRF_K + vecRank) + (filterRank !== undefined ? 1 / (RRF_K + filterRank) : 0);
+        return { card, similarity: sim, score: computeScore(card, sim, rrf, hasFilter) };
+      })
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.similarity - a.similarity ||
+          a.card.oracleId.localeCompare(b.card.oracleId),
+      )
+      .slice(0, limit)
+      // The similarity only breaks ties; it never leaves this function (design doc 76).
+      .map(({ card, score }) => ({ card, score }))
+  );
 }
 
 /**

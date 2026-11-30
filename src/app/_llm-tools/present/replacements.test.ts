@@ -19,7 +19,7 @@ function suggestion(name: string): Suggestion {
     },
     reasons: [
       { kind: "theme", theme: "tokens" },
-      { kind: "embedSim", similarityPct: 77 },
+      { kind: "embedSim", closeness: "some" },
       { kind: "tribe", tribe: "Elf" },
       { kind: "keyword", keyword: "Trample" },
     ],
@@ -47,7 +47,7 @@ describe("presentSimilarCards", () => {
   it("lists each card with a short reason, in the order given", () => {
     expect(answer).toMatchObject({
       like: "Llanowar Elves",
-      owned: [{ name: "Elvish Mystic", why: ["Tokens", "Reads like the deck", "Elves"] }],
+      owned: [{ name: "Elvish Mystic", why: ["Tokens", "Reads a bit like your deck", "Elves"] }],
     });
   });
 });

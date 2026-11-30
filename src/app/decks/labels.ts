@@ -1,6 +1,7 @@
 import type {
   Bracket,
   CardRating,
+  Closeness,
   CommanderPlan,
   BracketEstimate,
   BracketFinding,
@@ -132,6 +133,11 @@ export const TAG_LABELS: Record<Tag, string> = {
   protection: "Protection",
 };
 
+/** A card's text similarity to the deck, in words (design doc 76). */
+function readsLikeDeck(closeness: Closeness): string {
+  return closeness === "close" ? "Reads much like your deck" : "Reads a bit like your deck";
+}
+
 function edhrecReasonText(inclusionPct: number, synergyPct: number): string {
   const sign = synergyPct >= 0 ? "+" : "";
   return `EDHREC: ${inclusionPct}% of decks (${sign}${synergyPct}% synergy)`;
@@ -157,7 +163,7 @@ export function reasonText(reason: Reason): string {
     case "combo":
       return `Combos with ${reason.partners.slice(0, 2).join(", ")}`;
     case "embedSim":
-      return `Reads like deck (${reason.similarityPct}% sim)`;
+      return readsLikeDeck(reason.closeness);
     default:
       return assertNever(reason);
   }
@@ -241,7 +247,7 @@ export function cutReasonText(reason: CutReason): string {
     case "edhrec":
       return edhrecReasonText(reason.inclusionPct, reason.synergyPct);
     case "embedSim":
-      return `Reads like deck (${reason.similarityPct}% sim)`;
+      return readsLikeDeck(reason.closeness);
     default:
       return assertNever(reason);
   }
@@ -257,7 +263,7 @@ export function swapReasonText(reason: SwapReason): string {
     case "preservesRole":
       return `Preserves ${TAG_LABELS[reason.tag]}`;
     case "similarEffect":
-      return `Similar effect (${reason.similarityPct}% match)`;
+      return `${reason.closeness === "close" ? "Does nearly the same thing" : "Does a similar thing"}${reason.sameManaValue ? " for the same mana" : ""}`;
     case "fixesOverBracket":
       return `Fixes bracket ${reason.target} limit`;
     case "fixesNotOwned":

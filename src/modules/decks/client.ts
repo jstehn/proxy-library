@@ -71,6 +71,7 @@ export {
 } from "./changes/client";
 export {
   type CardRating,
+  type Closeness,
   type CutReason,
   deckProfile,
   type DeckScore,

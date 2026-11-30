@@ -146,6 +146,6 @@ describe("rankCuts", () => {
       targetBracket: null,
     });
     expect(cuts.map((cut) => cut.name)).toEqual(["Random Bear", "Synergy Piece"]);
-    expect(cuts[1].reasons).toContainEqual({ kind: "embedSim", similarityPct: 82 });
+    expect(cuts[1].reasons).toContainEqual({ kind: "embedSim", closeness: "close" });
   });
 });

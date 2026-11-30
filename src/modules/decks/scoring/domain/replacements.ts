@@ -1,4 +1,5 @@
 import { rateCard, type CardRating, type RatingOptions, type RatingProfile } from "./rate";
+import { CLOSE_EFFECT, closeness, type Closeness } from "./closeness";
 import type { CandidateCard } from "./suggest";
 
 // Pure ranking for budget replacements of expensive deck cards (design doc 53).
@@ -11,7 +12,8 @@ export type ReplacementCandidate = Readonly<{
 
 export type BudgetReplacement = Readonly<{
   card: CandidateCard;
-  similarityPct: number;
+  /** How alike it is to the expensive card, in words, not a percentage (design doc 76). */
+  closeness: Closeness;
   rating: CardRating;
   savedCents: number;
   score: number;
@@ -36,7 +38,7 @@ export function rankBudgetReplacements(
   const limit = options.limit ?? DEFAULT_LIMIT;
   if (limit <= 0) return [];
 
-  const results: BudgetReplacement[] = [];
+  const results: { replacement: BudgetReplacement; similarity: number }[] = [];
   for (const { card, similarity } of candidates) {
     if (card.priceCents === null) continue;
     if (card.priceCents >= target.priceCents) continue;
@@ -46,21 +48,25 @@ export function rankBudgetReplacements(
     const clampedSim = Math.max(0, Math.min(1, similarity));
     const score = clampedSim * SIMILARITY_WEIGHT + (rating.rating / 100) * DECK_FIT_WEIGHT;
     results.push({
-      card,
-      similarityPct: Math.round(clampedSim * 100),
-      rating,
-      savedCents: target.priceCents - card.priceCents,
-      score,
+      replacement: {
+        card,
+        closeness: closeness(clampedSim, CLOSE_EFFECT),
+        rating,
+        savedCents: target.priceCents - card.priceCents,
+        score,
+      },
+      similarity: clampedSim,
     });
   }
 
   return results
     .sort(
       (a, b) =>
-        b.score - a.score ||
-        b.similarityPct - a.similarityPct ||
-        (a.card.priceCents ?? 0) - (b.card.priceCents ?? 0) ||
-        a.card.oracleId.localeCompare(b.card.oracleId),
+        b.replacement.score - a.replacement.score ||
+        b.similarity - a.similarity ||
+        (a.replacement.card.priceCents ?? 0) - (b.replacement.card.priceCents ?? 0) ||
+        a.replacement.card.oracleId.localeCompare(b.replacement.card.oracleId),
     )
-    .slice(0, limit);
+    .slice(0, limit)
+    .map((entry) => entry.replacement);
 }

@@ -12,6 +12,7 @@ import {
   type ProfileLine,
   type TargetedTag,
 } from "@/modules/decks/core/client";
+import { CLOSE_TO_DECK, closeness, type Closeness } from "./closeness";
 import { rateCard } from "./rate";
 import {
   deckProfile,
@@ -68,7 +69,7 @@ export type CutReason =
   /** You don't own every copy. */
   | Readonly<{ kind: "notOwned"; short: number }>
   /** Strong text similarity to other cards in the deck (design doc 53). */
-  | Readonly<{ kind: "embedSim"; similarityPct: number }>;
+  | Readonly<{ kind: "embedSim"; closeness: Closeness }>;
 
 export type RankedCut = Readonly<{
   oracleId: string;
@@ -147,7 +148,7 @@ export function rankCuts(lines: readonly CutLine[], context: CutContext): Ranked
       const edhrec = edhrecReason(line.edhrec, 0.15, STAPLE_INCLUSION);
       if (edhrec !== null) reasons.push(edhrec);
       if (line.embedSim != null && rating.parts.some((part) => part.kind === "embedSim")) {
-        reasons.push({ kind: "embedSim", similarityPct: Math.round(line.embedSim * 100) });
+        reasons.push({ kind: "embedSim", closeness: closeness(line.embedSim, CLOSE_TO_DECK) });
       }
       return {
         cut: { oracleId: line.oracleId, name: line.name, reasons },

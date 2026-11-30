@@ -7,6 +7,7 @@ import {
   findingWithCards,
   ratingInWords,
   reasonText,
+  swapReasonText,
   uncheckedText,
 } from "./labels";
 import type { DeckScore } from "@/modules/decks";
@@ -119,5 +120,20 @@ describe("ratings and scores in words", () => {
     );
     expect(cardFitChangeText(7)).toBe("The new card fits the deck better");
     expect(cardFitChangeText(-3)).toMatch(/helps the deck as a whole/);
+  });
+});
+
+describe("similarity in words", () => {
+  it("says how alike cards are as a band, never a percentage", () => {
+    expect(reasonText({ kind: "embedSim", closeness: "close" })).toBe("Reads much like your deck");
+    expect(cutReasonText({ kind: "embedSim", closeness: "some" })).toBe(
+      "Reads a bit like your deck",
+    );
+    expect(swapReasonText({ kind: "similarEffect", closeness: "close", sameManaValue: true })).toBe(
+      "Does nearly the same thing for the same mana",
+    );
+    expect(swapReasonText({ kind: "similarEffect", closeness: "some", sameManaValue: false })).toBe(
+      "Does a similar thing",
+    );
   });
 });
