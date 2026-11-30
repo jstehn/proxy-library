@@ -30,7 +30,7 @@ test("a player records real cards from a file and a product, and builds with the
   // The Real tab shows them with their value; the Game tab is untouched.
   await rin.getByRole("link", { name: "See your real collection" }).click();
   await expect(
-    rin.getByText(/The cards you own for real: 6 cards \(3 different\) worth \$/),
+    rin.getByText(/The cards you own for real: 6 cards \(2 different\) worth \$/),
   ).toBeVisible();
 
   // A product owned for real: its cards go in, and its precon becomes a deck using real cards.

@@ -33,7 +33,7 @@ test("the admin browses the catalog (loaded from recorded fixtures)", async ({ p
   // Hovering a card enlarges it with its printed text and stats laid over the image.
   // (The fixtures also hold a Japanese-only Beza, so there are two; hover the first.)
   await page
-    .getByRole("button", { name: "Beza, the Bounding Spring: show card text" })
+    .getByRole("button", { name: "Beza, the Bounding Spring: show card details" })
     .first()
     .hover();
   await expect(page.getByText("When Beza enters, create a Treasure token")).toBeVisible();
@@ -112,12 +112,15 @@ test("the admin buys a pack in the store, opens it, and finds the cards in their
   expect(photoBox && frameBox).toBeTruthy();
   expect(photoBox!.height).toBeLessThanOrEqual(frameBox!.height + 1);
   expect(photoBox!.width).toBeLessThanOrEqual(frameBox!.width + 1);
-  await pack.getByText("What's inside").click();
-  await expect(pack.getByText("From Wizards of the Coast's product page.")).toBeVisible();
+  await pack.getByRole("button", { name: "What's inside" }).click();
+  const contents = page.getByRole("dialog", { name: /^What's inside: / });
+  await expect(contents.getByText("From Wizards of the Coast's product page.")).toBeVisible();
+  await contents.getByRole("button", { name: "Close" }).click();
+  await expect(contents).toBeHidden();
   await expect(
     page.getByText(/unofficial Fan Content permitted under the Fan Content Policy/),
   ).toBeVisible();
-  await pack.getByRole("button", { name: "Buy" }).click();
+  await pack.getByRole("button", { name: "Buy", exact: true }).click();
   await expect(pack.getByText(/waiting in your inventory/)).toBeVisible();
   await expect(page.getByTitle("Your wallet")).toHaveText("$44.51");
 
@@ -134,10 +137,14 @@ test("the admin buys a pack in the store, opens it, and finds the cards in their
   await expect(page.getByText(/This pack is worth \$\d+\.\d\d at market price/)).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
 
-  await expect(page.getByRole("heading", { name: "Opened" })).toBeVisible();
+  // The results page for one pack is headed by its name; repeat pulls share one tile.
+  await expect(page.getByRole("heading", { name: "Bloomburrow Play Booster Pack" })).toBeVisible();
+  const summary = page.getByText(/1 pack · 14 cards \(\d+ unique/);
+  await expect(summary).toBeVisible();
+  const unique = Number(/\((\d+) unique/.exec((await summary.textContent()) ?? "")?.[1]);
   await expect(
-    page.getByRole("region", { name: "Bloomburrow Play Booster Pack" }).getByRole("listitem"),
-  ).toHaveCount(14);
+    page.getByRole("region", { name: "All opened cards" }).getByRole("listitem"),
+  ).toHaveCount(unique);
 
   await page.getByRole("link", { name: "Collection", exact: true }).click();
   await expect(page.getByText(/14 cards \(\d+ different\)/)).toBeVisible();
