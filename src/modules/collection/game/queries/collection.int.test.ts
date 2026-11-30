@@ -105,3 +105,21 @@ describe("collection page stacking", () => {
     expect(byValue.rows.map((row) => row.printingId)).toEqual([extended, carrot]);
   });
 });
+
+describe("bulkSellCandidates", () => {
+  it("returns stacks above minKeep with rarity, setCode, and latest market price", async () => {
+    const regular = await printingOf("Dawn's Truce", "9");
+    const carrot = await printingOf("Carrot Cake", "7");
+    await give(regular, "nonfoil", 2, "2026-01-01T00:00:00Z");
+    await give(carrot, "nonfoil", 1, "2026-01-02T00:00:00Z");
+
+    const allOwned = await collectionQueries.bulkSellCandidates(db, jack, 0);
+    expect(allOwned.map((row) => [row.printingId, row.quantity, row.marketCents])).toEqual([
+      [regular, 2, 982],
+      [carrot, 1, 20],
+    ]);
+
+    const duplicatesOnly = await collectionQueries.bulkSellCandidates(db, jack, 1);
+    expect(duplicatesOnly.map((row) => [row.printingId, row.quantity])).toEqual([[regular, 2]]);
+  });
+});

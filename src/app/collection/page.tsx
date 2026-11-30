@@ -79,6 +79,7 @@ export default async function CollectionPage(props: PageProps<"/collection">) {
         rows={result.rows}
         cardsById={cardsById}
         notesByPrinting={notesByPrinting}
+        sets={sets}
         buylistRateBps={buylistRateBps}
         showSetCode={filter.sections !== "set"}
       />

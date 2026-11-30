@@ -8,9 +8,15 @@ import { payoutPerCopy } from "@/modules/store/client";
 import { Cents } from "@/shared/kernel";
 import type { Finish } from "@/shared/mtg";
 import { Button } from "@/ui/button";
-import { Dialog } from "@/ui/dialog";
 import { Alert } from "@/ui/form";
-import { findDuplicatesToSellAction, sellCartAction, type SellCartItem } from "./actions";
+import { BulkSellDialog } from "./_components/bulk-sell-dialog";
+import { SellCartDrawer } from "./_components/sell-cart-drawer";
+import {
+  findDuplicatesToSellAction,
+  refreshSellCartAction,
+  sellCartAction,
+  type SellCartItem,
+} from "./actions";
 import { CollectionCardGrid } from "./card-grid";
 import { setSellCart, useSellCart } from "./sell-cart-store";
 
@@ -50,21 +56,25 @@ type CollectionSellWorkspaceProps = {
   rows: readonly CollectionRow[];
   cardsById: Readonly<Record<string, PrintingCard>>;
   notesByPrinting: Readonly<Record<string, string>>;
+  sets: readonly { code: string; name: string }[];
   buylistRateBps: number;
   showSetCode?: boolean;
 };
 
 export function CollectionSellWorkspace(props: CollectionSellWorkspaceProps) {
-  const { rows, cardsById, notesByPrinting, buylistRateBps, showSetCode } = props;
+  const { rows, cardsById, notesByPrinting, sets, buylistRateBps, showSetCode } = props;
   const cart = useSellCart();
 
   const [keep, setKeep] = useState<1 | 4>(1);
   const [protectInDecks, setProtectInDecks] = useState(true);
   const [keepFoils, setKeepFoils] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [pricesChanged, setPricesChanged] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [isFinding, startFinding] = useTransition();
   const [isSelling, startSelling] = useTransition();
+  const [isRefreshing, startRefreshing] = useTransition();
 
   const cardsMap = useMemo(() => new Map(Object.entries(cardsById)), [cardsById]);
   const cartByKey = useMemo(
@@ -167,6 +177,7 @@ export function CollectionSellWorkspace(props: CollectionSellWorkspaceProps) {
   function confirmSell() {
     if (cart.length === 0) return;
     setNotice(null);
+    setPricesChanged(false);
     startSelling(async () => {
       const result = await sellCartAction({
         lines: cart.map((item) => ({
@@ -181,7 +192,30 @@ export function CollectionSellWorkspace(props: CollectionSellWorkspaceProps) {
         setDrawerOpen(false);
         setNotice({ tone: "success", text: result.message });
       } else {
+        setPricesChanged(result.pricesChanged);
         setNotice({ tone: "error", text: result.message });
+      }
+    });
+  }
+
+  function refreshCartPrices() {
+    if (cart.length === 0) return;
+    setNotice(null);
+    startRefreshing(async () => {
+      const result = await refreshSellCartAction({
+        lines: cart.map((item) => ({
+          printingId: item.printingId,
+          finish: item.finish,
+          quantity: item.quantity,
+        })),
+      });
+      setSellCart(() => result.items);
+      setPricesChanged(false);
+      if (result.removedCount > 0) {
+        setNotice({
+          tone: "error",
+          text: `Prices refreshed; ${result.removedCount} unpriced or unavailable ${result.removedCount === 1 ? "line was" : "lines were"} removed.`,
+        });
       }
     });
   }
@@ -293,6 +327,9 @@ export function CollectionSellWorkspace(props: CollectionSellWorkspaceProps) {
             <Button type="button" onClick={addDuplicates} disabled={isFinding}>
               {isFinding ? "Finding duplicates…" : "Add duplicates to sell cart"}
             </Button>
+            <Button type="button" variant="secondary" onClick={() => setBulkOpen(true)}>
+              Bulk sell…
+            </Button>
             <div className="border-line inline-flex overflow-hidden rounded-md border text-xs">
               {([1, 4] as const).map((option, idx) => (
                 <button
@@ -377,86 +414,28 @@ export function CollectionSellWorkspace(props: CollectionSellWorkspaceProps) {
         </aside>
       )}
 
-      <Dialog
+      <SellCartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title={`Sell cart (${totalCards} ${totalCards === 1 ? "card" : "cards"})`}
-        size="lg"
-        showCloseButton
-      >
-        {notice?.tone === "error" && <Alert tone="error">{notice.text}</Alert>}
-        <ul className="divide-border-subtle divide-y text-sm">
-          {cart.map((item) => {
-            const key = itemKey(item.printingId, item.finish);
-            const lineTotal = item.unitPayoutCents * item.quantity;
-            return (
-              <li key={key} className="flex flex-wrap items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <Link href={`/cards/${item.printingId}`} className="font-medium hover:underline">
-                    {item.name}
-                  </Link>
-                  <p className="text-muted text-xs">
-                    {item.setCode} #{item.collectorNumber}
-                    {item.finish !== "nonfoil" && ` · ${item.finish}`} ·{" "}
-                    {Cents.format(Cents.of(item.unitPayoutCents))} each · own {item.owned}
-                  </p>
-                  {item.deckNote && (
-                    <p className="text-xs text-sky-700 dark:text-sky-400">{item.deckNote}</p>
-                  )}
-                </div>
-                <div className="border-line flex items-center rounded-md border text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setItemQuantity(key, item.quantity - 1)}
-                    aria-label={`Decrease quantity for ${item.name}`}
-                    className="hover:bg-surface px-2 py-1 font-bold"
-                  >
-                    −
-                  </button>
-                  <span className="px-2 tabular-nums">{item.quantity}</span>
-                  <button
-                    type="button"
-                    onClick={() => setItemQuantity(key, item.quantity + 1)}
-                    disabled={item.quantity >= item.owned}
-                    aria-label={`Increase quantity for ${item.name}`}
-                    className="hover:bg-surface px-2 py-1 font-bold disabled:opacity-40"
-                  >
-                    +
-                  </button>
-                </div>
-                <span className="w-16 text-right font-medium tabular-nums">
-                  {Cents.format(Cents.of(lineTotal))}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setItemQuantity(key, 0)}
-                  aria-label={`Remove ${item.name}`}
-                  className="text-muted hover:text-danger-text text-xs underline"
-                >
-                  Remove
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="border-border-subtle flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <div className="text-sm">
-            Total payout:{" "}
-            <strong className="tabular-nums">{Cents.format(Cents.of(totalPayoutCents))}</strong>
-            <p className="text-muted text-xs">
-              These cards leave your collection and the payout is added to your wallet.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="secondary" onClick={() => setSellCart(() => [])}>
-              Clear cart
-            </Button>
-            <Button type="button" onClick={confirmSell} disabled={isSelling}>
-              {isSelling ? "Selling…" : `Sell all for ${Cents.format(Cents.of(totalPayoutCents))}`}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+        cart={cart}
+        totalCards={totalCards}
+        totalPayoutCents={totalPayoutCents}
+        notice={notice}
+        pricesChanged={pricesChanged}
+        isSelling={isSelling}
+        isRefreshing={isRefreshing}
+        onSetQuantity={setItemQuantity}
+        onClear={() => setSellCart(() => [])}
+        onConfirmSell={confirmSell}
+        onRefreshPrices={refreshCartPrices}
+      />
+      <BulkSellDialog
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        sets={sets}
+        buylistRateBps={buylistRateBps}
+        onNotice={setNotice}
+      />
     </div>
   );
 }

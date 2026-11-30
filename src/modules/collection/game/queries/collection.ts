@@ -146,13 +146,13 @@ type DuplicateStack = Readonly<{
 }>;
 
 /**
- * Every stack in the actor's game collection with more than `keep` copies, paired with its latest
- * market price so the duplicate sell cart can stage extras in one click.
+ * Every stack in the actor's game collection with more than `minKeep` copies, paired with its
+ * latest market price so bulk-sell and duplicate staging can evaluate payouts in one query.
  */
-export async function duplicateStacks(
+export async function bulkSellCandidates(
   db: DbExecutor,
   actor: Actor,
-  keep: number,
+  minKeep: number,
 ): Promise<DuplicateStack[]> {
   const rows = await db.execute<{
     printing_id: string;
@@ -170,7 +170,7 @@ export async function duplicateStacks(
       join printings p on p.id = c.printing_id
       left join ${newestDayPrices()} s on s.printing_id = c.printing_id and s.finish = c.finish
      where c.user_id = ${actor.userId}
-       and c.quantity > ${keep}
+       and c.quantity > ${minKeep}
      order by coalesce(s.usd_cents, 0) desc, p.name asc
   `);
   return rows.rows.map((row) => ({
@@ -183,4 +183,16 @@ export async function duplicateStacks(
     rarity: row.rarity,
     marketCents: row.usd_cents === null ? null : Number(row.usd_cents),
   }));
+}
+
+/**
+ * Every stack in the actor's game collection with more than `keep` copies, paired with its latest
+ * market price so the duplicate sell cart can stage extras in one click.
+ */
+export function duplicateStacks(
+  db: DbExecutor,
+  actor: Actor,
+  keep: number,
+): Promise<DuplicateStack[]> {
+  return bulkSellCandidates(db, actor, keep);
 }
