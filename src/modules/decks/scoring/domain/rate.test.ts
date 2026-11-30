@@ -236,7 +236,9 @@ describe("edhrecLogLift & staple protection", () => {
       emptyProfile,
     );
     const edhrecParts = staple.parts.filter((p) => p.kind === "edhrec");
-    expect(edhrecParts.some((p) => p.contribution > 0 && p.label.includes("inclusion"))).toBe(true);
+    expect(edhrecParts.some((p) => p.contribution > 0 && p.label.includes("often played"))).toBe(
+      true,
+    );
     expect(edhrecParts.every((p) => p.contribution >= 0)).toBe(true);
   });
 });
@@ -252,11 +254,11 @@ describe("the crowded-slot penalty reads the one mana curve (0 to 7+)", () => {
       ?.label;
 
   it("penalizes a six-drop when the six slot is full, but not a seven-drop", () => {
-    expect(crowdedLabel(6, crowdedAt(6))).toBe("crowded 6-MV slot");
+    expect(crowdedLabel(6, crowdedAt(6))).toBe("the deck already has plenty at 6 mana");
     expect(crowdedLabel(7, crowdedAt(6))).toBeUndefined();
   });
 
   it("calls the last slot 7+ and puts every bigger card in it", () => {
-    expect(crowdedLabel(9, crowdedAt(7))).toBe("crowded 7+-MV slot");
+    expect(crowdedLabel(9, crowdedAt(7))).toBe("the deck already has plenty at 7+ mana");
   });
 });

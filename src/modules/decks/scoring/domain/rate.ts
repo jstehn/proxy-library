@@ -18,6 +18,7 @@ import {
   weightsForBracket,
   type RatingWeights,
 } from "./rating-weights";
+import { CLOSE_TO_DECK, closeness } from "./closeness";
 import { deckSignalProfile, NO_SIGNALS, synergyMatches, type DeckSignalProfile } from "./signals";
 
 // Unified 0–100 Card Rating (design doc 46, #53/#55/#56/#59):
@@ -312,12 +313,12 @@ export function rateCard(
     const contribution = Math.min(weights.synergyCap, weights.synergy * features.synergyTotal);
     const top = matches
       .slice(0, 2)
-      .map((m) => `${THEME_LABELS[m.tag]} ×${m.deckWeight}`)
+      .map((m) => THEME_LABELS[m.tag])
       .join(", ");
     parts.push({
       kind: "synergy",
       contribution,
-      label: `matches ${top}`,
+      label: `works with the deck's ${top}`,
     });
   }
 
@@ -339,7 +340,10 @@ export function rateCard(
     parts.push({
       kind: "embedSim",
       contribution: weights.embedSim * features.embedSimDelta,
-      label: `reads like deck (${Math.round(card.embedSim * 100)}% sim)`,
+      label:
+        closeness(card.embedSim, CLOSE_TO_DECK) === "close"
+          ? "reads much like your deck"
+          : "reads a bit like your deck",
     });
   }
 
@@ -349,14 +353,17 @@ export function rateCard(
       parts.push({
         kind: "edhrec",
         contribution: weights.edhrecInclusion * features.edhrecInclusion,
-        label: `EDHREC ${Math.round(card.edhrec.inclusionRate * 100)}% inclusion`,
+        label: "often played with this commander on EDHREC",
       });
     }
     if (Math.abs(features.edhrecLift) >= 0.05) {
       parts.push({
         kind: "edhrec",
         contribution: weights.edhrecLift * features.edhrecLift,
-        label: `EDHREC ${features.edhrecLift >= 0 ? "+" : ""}${features.edhrecLift.toFixed(2)} lift`,
+        label:
+          features.edhrecLift >= 0
+            ? "played more with this commander than elsewhere"
+            : "played less with this commander than elsewhere",
       });
     }
   }
@@ -366,7 +373,7 @@ export function rateCard(
     parts.push({
       kind: "combo",
       contribution: weights.combo * features.comboCount,
-      label: `Combos with ${card.comboPartners.slice(0, 2).join(", ")}`,
+      label: `combos with ${card.comboPartners.slice(0, 2).join(", ")}`,
     });
   }
 
@@ -386,10 +393,10 @@ export function rateCard(
       contribution: weights.quality * features.quality,
       label:
         card.edhrecRank != null
-          ? `EDHREC rank #${card.edhrecRank}`
+          ? "widely played"
           : card.preconCount
             ? `in ${card.preconCount} precons`
-            : "card strength",
+            : "a strong card",
     });
   }
 
@@ -403,8 +410,8 @@ export function rateCard(
       contribution: curvePenalty,
       label:
         features.topHeavy > 0
-          ? `heavy (${card.manaValue} MV in ${profile.averageManaValue.toFixed(1)} avg deck)`
-          : `crowded ${curveSlotLabel(curveSlot(card.manaValue))}-MV slot`,
+          ? "expensive, and the deck's curve is already high"
+          : `the deck already has plenty at ${curveSlotLabel(curveSlot(card.manaValue))} mana`,
     });
   }
 
@@ -413,7 +420,7 @@ export function rateCard(
     parts.push({
       kind: "pricePenalty",
       contribution: weights.pricePenalty,
-      label: `over ${Cents.format(Cents.of(options.maxCardPriceCents))} cap`,
+      label: `costs more than your ${Cents.format(Cents.of(options.maxCardPriceCents))} limit`,
     });
   }
 

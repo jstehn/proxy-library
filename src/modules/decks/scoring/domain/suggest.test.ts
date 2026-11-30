@@ -8,6 +8,7 @@ import {
   scoreForDeck,
   scoreForRole,
   scoreLike,
+  strongestFirst,
   type CandidateCard,
   type DeckFingerprint,
   type Scored,
@@ -138,8 +139,8 @@ describe("scoring", () => {
     expect(scored?.reasons).toEqual([
       { kind: "theme", theme: "counters" },
       { kind: "tribe", tribe: "Elf" },
-      { kind: "role", tag: "removal", count: 2, target: 8 },
       { kind: "keyword", keyword: "Trample" },
+      { kind: "role", tag: "removal", count: 2, target: 8 },
     ]);
     // Calibrated 0-100 rating from theme + tribe + role gap + keyword + quality prior.
     expect(scored?.rating.rating).toBeGreaterThanOrEqual(70);
@@ -324,5 +325,27 @@ describe("deckProfile curve", () => {
       "commander",
     );
     expect(profile.curveCounts).toEqual([0, 2, 0, 0, 0, 0, 1, 3]);
+  });
+});
+
+describe("strongestFirst", () => {
+  it("puts the reason whose rating part added most first, keeping ties in order", () => {
+    const rating = {
+      rating: 70,
+      logit: 1,
+      parts: [
+        { kind: "themeFit" as const, contribution: 0.6, label: "fits Tokens" },
+        { kind: "combo" as const, contribution: 1.0, label: "combos with X" },
+      ],
+    };
+    const ordered = strongestFirst(
+      [
+        { kind: "theme", theme: "tokens" },
+        { kind: "keyword", keyword: "Flying" },
+        { kind: "combo", partners: ["X"] },
+      ],
+      rating,
+    );
+    expect(ordered.map((reason) => reason.kind)).toEqual(["combo", "theme", "keyword"]);
   });
 });
