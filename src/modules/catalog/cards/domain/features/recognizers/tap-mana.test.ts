@@ -26,6 +26,20 @@ describe("tap-mana reads", () => {
       card: "Shrine of the Forsaken Gods",
       expected: { isSource: true, amount: 1, requiresFiveLands: false },
     },
+    // A basic-typed dual's tap ability is all reminder text: produced mana keeps it a source.
+    { card: "Badlands", expected: { isSource: true, amount: 1, requiresFiveLands: false } },
+    // The count in words.
+    { card: "Gilded Lotus", expected: { isSource: true, amount: 3, requiresFiveLands: false } },
+    // Repeatable mana that isn't "{T}: Add" in one sentence: a loyalty ability, a tap ability
+    // whose "add" comes in its second sentence.
+    {
+      card: "Chandra, Flameshaper",
+      expected: { isSource: true, amount: 1, requiresFiveLands: false },
+    },
+    {
+      card: "Selvala, Explorer Returned",
+      expected: { isSource: true, amount: 1, requiresFiveLands: false },
+    },
     // A land on the back face still makes mana.
     {
       card: "Bala Ged Recovery // Bala Ged Sanctuary",
@@ -34,30 +48,24 @@ describe("tap-mana reads", () => {
   ])("$card", ({ card, expected }) => {
     expect(tapMana.recognize(fixtureCard(card))).toEqual(expected);
   });
-
-  // Moved unchanged: the reminder text of a Powerstone maker counts as a tap ability.
-  it("counts reminder text, as the old code did", () => {
-    expect(tapMana.recognize(fixtureCard("Cityscape Leveler")).isSource).toBe(true);
-  });
 });
 
 describe("tap-mana ignores", () => {
-  it.each(["Wrath of God", "Cultivate", "Delver of Secrets // Insectile Aberration"])(
-    "%s",
-    (card) => {
-      expect(tapMana.recognize(fixtureCard(card))).toEqual({
-        isSource: false,
-        amount: 0,
-        requiresFiveLands: false,
-      });
-    },
-  );
-
-  it("counts a ritual as a source, as the old function did", () => {
-    // Dark Ritual is in Scryfall's produced mana, like the old function said.
-    expect(tapMana.recognize(fixtureCard("Dark Ritual"))).toEqual({
-      isSource: true,
-      amount: 1,
+  it.each([
+    "Wrath of God",
+    "Cultivate",
+    "Delver of Secrets // Insectile Aberration",
+    // Token makers: the "{T}: Add" is the token's reminder text, not the card's (design doc 76).
+    "Cityscape Leveler",
+    "Pirate's Pillage",
+    "Smothering Tithe",
+    // A ritual or an enters trigger makes mana once: not something to tap.
+    "Dark Ritual",
+    "Burning-Tree Emissary",
+  ])("%s", (card) => {
+    expect(tapMana.recognize(fixtureCard(card))).toEqual({
+      isSource: false,
+      amount: 0,
       requiresFiveLands: false,
     });
   });
