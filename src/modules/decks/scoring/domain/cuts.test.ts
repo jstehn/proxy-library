@@ -148,4 +148,22 @@ describe("rankCuts", () => {
     expect(cuts.map((cut) => cut.name)).toEqual(["Random Bear", "Synergy Piece"]);
     expect(cuts[1].reasons).toContainEqual({ kind: "embedSim", closeness: "close" });
   });
+
+  it("never ranks a card the deck is short of above one it isn't (design doc 76, invariant 3)", () => {
+    // A popular, strong ramp spell in a ramp-short deck against an unpopular token maker that
+    // fits the theme: the ramp spell rates higher on its own, but the deck needs it.
+    const rampantGrowth = line("Rampant Growth", {
+      typeLine: "Sorcery",
+      text: "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+      edhrecRank: 30,
+    });
+    const filler = tokenMaker("Raise the Alarm");
+    const cuts = rankCuts([commander, rampantGrowth, filler, line("Grizzly Bears")], {
+      format: "commander",
+      targetBracket: null,
+    });
+    const last = cuts[cuts.length - 1];
+    expect(last.name).toBe("Rampant Growth");
+    expect(kinds(last.reasons)).toContain("neededRole");
+  });
 });
