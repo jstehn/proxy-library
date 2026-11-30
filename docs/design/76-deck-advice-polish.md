@@ -126,3 +126,17 @@ rail ships. The questions as asked:
    fine for now?
 4. **Cut weights if the fit is weak.** If the cut fit doesn't separate cut/keep better than the
    current weights (held-out AUC), ship only the guard rail (invariant 3) and record the result.
+
+## 7. Progress (branch `deck-advice-polish`)
+
+| Step                   | State                        | Commit           | Notes                                                                                                                                                                                                                     |
+| ---------------------- | ---------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2. Reasons in words    | done                         | fa1f4cf          | Suggestion reasons ordered strongest first; "cards like this" keeps shared roles first.                                                                                                                                   |
+| 3. Similarity in words | done                         | 56097f6          | `closeness.ts`: close from 0.7 (to the deck) and 0.8 (cut vs. add).                                                                                                                                                       |
+| 4. Cut weights         | guard rail done; fit waiting | 2248e7c, 1cb9846 | The local database has no EDHREC data, so `fit-cut-weights.ts` can't run until `pnpm worker sync-edhrec`.                                                                                                                 |
+| 5. Tap-mana            | done                         | 926c003          | Wider than planned: "repeatable mana" covers loyalty abilities, multi-sentence tap abilities and "at the beginning of" triggers. 603 cards stop being sources, 2 start. Land auras (Utopia Sprawl) are no longer sources. |
+| 6. 60-card targets     | script done; numbers waiting | ea6a06a          | Event Decks give ramp 1, draw 2, removal 7, wipes 0. `FORMAT_RULES` unchanged until a tournament source is recorded.                                                                                                      |
+
+Found on the way: the fit scripts' deck lines carried no roles or themes, so the fitted rating
+weights (2026-11-13) were fitted with every role as a gap and no deck themes. Fixed in ea6a06a;
+refitting `RATING_WEIGHTS_BY_TIER` is a follow-up.
