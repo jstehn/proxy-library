@@ -1,7 +1,7 @@
 # Design: deck advice polish (words over scores, better cuts)
 
 - **Phase:** 76
-- **Status:** In review (2026-11-30). Implementation starts only after approval.
+- **Status:** **Approved** (owner, 2026-11-30), with the defaults in section 6.
 - **Related ADRs:** 0007 (external data ACL), 0023 (design-first workflow), 0027 (versioned card features)
 - **Lesson:** yes (label leakage when fitting a second model on the same features; versioned derived data and backfills; turning numbers into honest words)
 - **Module pages:** [decks-scoring.md](../modules/decks-scoring.md), [card-features.md](../modules/card-features.md), [decks-core.md](../modules/decks-core.md)
@@ -108,7 +108,12 @@ new tables, and any runtime fetch of tournament data (step 6 is a dev script, li
 - Feature version: registry test that the version changed with the recognizer.
 - No integration or e2e changes expected beyond updated text assertions.
 
-## 6. Open questions
+## 6. Decisions
+
+The owner approved the plan without choosing between the options, so the leaning option of each
+holds: (1) step 6 uses option (a) if the site's terms allow it, else (b); (2) the optimizer stays,
+in words only; (3) "not a source" is fine for now; (4) if the cut fit is weak, only the guard
+rail ships. The questions as asked:
 
 1. **Step 6 source.** Options: (a) MTGO League/Challenge results from magic.gg, saved once as a
    fixture; (b) a hand-recorded set of recent event top-8s per format; (c) skip step 6 and keep
