@@ -141,7 +141,8 @@ design doc (or joins a phase's design) and is removed from this list.
 - **Weights fitted for cuts.** Design doc 76 step 4: the guard rail shipped (a card the deck is
   short of never ranks above one it isn't); `scripts/dev/fit-cut-weights.ts` fits cut weights on
   precon cards × EDHREC inclusion once EDHREC data is synced, and they ship only if they beat the
-  suggestion weights on unseen precons.
+  suggestion weights on unseen precons. First run (2026-11-30, 4 precons with data): no gain,
+  so only the guard rail shipped.
 - **A "French vanilla" recognizer** (creatures whose only abilities are keywords) was dropped from
   P14 until a feature needs it, for example the drafter treating them as simple bodies.
 - **Unused tables.** `goldfish_sessions`, `card_packages` and `card_package_entries` stayed when P24
