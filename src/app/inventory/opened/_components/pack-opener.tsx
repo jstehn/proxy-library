@@ -18,7 +18,8 @@ import {
   type OpeningState,
 } from "./machine";
 import { openerImageUrl, RevealSlot, RevealStack, Spotlight } from "./pack-views";
-import { makeSounds, useMuted, useReducedMotion } from "./sounds";
+import { useAudioPreferences } from "./audio-preferences";
+import { makeSounds, useReducedMotion } from "./sounds";
 
 const TEAR_MILLISECONDS = 900;
 const PRELOAD_WAIT_MILLISECONDS = 3000; // rule 7: wait this long at most for images
@@ -61,9 +62,13 @@ export function PackOpener(props: PackOpenerProps) {
     packs,
     initialState,
   );
-  const [muted, toggleMuted] = useMuted();
+  const { muted, volume, effectiveVolume, toggleMuted, setVolume } = useAudioPreferences();
   const reducedMotion = useReducedMotion();
   const sounds = useMemo(() => makeSounds(), []);
+
+  useEffect(() => {
+    sounds?.setVolume(effectiveVolume / 100);
+  }, [sounds, effectiveVolume]);
   const [suspenseIndex, setSuspenseIndex] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
   /** A revealed card clicked in the grid, shown in the spotlight instead of the newest one. */
@@ -95,7 +100,7 @@ export function PackOpener(props: PackOpenerProps) {
   const tear = useCallback(() => {
     if (state.phase !== "sealed" || pack === null) return;
     send({ type: "tear" });
-    if (!muted) sounds?.tear();
+    if (effectiveVolume > 0) sounds?.tear();
     const images = preloads.current.get(pack.itemId) ?? Promise.resolve();
     const minimum = new Promise<void>((resolve) =>
       setTimeout(resolve, reducedMotion ? 0 : TEAR_MILLISECONDS),
@@ -103,7 +108,7 @@ export function PackOpener(props: PackOpenerProps) {
     void Promise.all([minimum, waitAtMost(images, PRELOAD_WAIT_MILLISECONDS)]).then(() =>
       send({ type: "tearFinished" }),
     );
-  }, [state.phase, pack, muted, sounds, reducedMotion]);
+  }, [state.phase, pack, effectiveVolume, sounds, reducedMotion]);
 
   /** Flip the next card: hits get a build-up first (rule 3). */
   const revealNext = useCallback(() => {
@@ -117,9 +122,10 @@ export function PackOpener(props: PackOpenerProps) {
       setAnnouncement(
         `${card.name}, ${card.rarity}${card.finish === "nonfoil" ? "" : `, ${card.finish}`}`,
       );
-      if (muted) return;
+      if (effectiveVolume === 0) return;
       if (level === "none") sounds?.flip();
       else sounds?.hit(level);
+      if (card.finish !== "nonfoil") sounds?.foil();
     };
     if (level === "none" || reducedMotion) {
       flip();
@@ -127,7 +133,7 @@ export function PackOpener(props: PackOpenerProps) {
       setSuspenseIndex(state.revealed);
       setTimeout(flip, SUSPENSE_MILLISECONDS[level]);
     }
-  }, [state, pack, suspenseIndex, muted, sounds, reducedMotion]);
+  }, [state, pack, suspenseIndex, effectiveVolume, sounds, reducedMotion]);
 
   const canGoPrevious = suspenseIndex === null && currentIndex !== null && currentIndex > 0;
   const canGoNext =
@@ -194,9 +200,30 @@ export function PackOpener(props: PackOpenerProps) {
           )}
         </span>
         <span className="flex-1" />
-        <button type="button" onClick={toggleMuted} className="underline" aria-pressed={muted}>
-          {muted ? "Sound off" : "Sound on"}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleMuted}
+            className="underline"
+            aria-pressed={muted || volume === 0}
+          >
+            {muted || volume === 0 ? "Sound off" : "Sound on"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={effectiveVolume}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            aria-label="Sound volume"
+            aria-valuetext={muted || volume === 0 ? "Muted" : `${volume}%`}
+            className="accent-accent h-1.5 w-20 cursor-pointer"
+          />
+          <span className="text-muted w-8 text-right text-xs tabular-nums">
+            {muted || volume === 0 ? "0%" : `${volume}%`}
+          </span>
+        </div>
         <button type="button" onClick={() => send({ type: "skipToEnd" })} className="underline">
           Skip to the end
         </button>
