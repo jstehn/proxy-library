@@ -176,7 +176,7 @@ interface SeventeenLandsGateway {
 
 **Built notes:**
 
-- Step 2 had no real dump run yet: the sync is tested against a recorded-shape excerpt only.
+- Step 2 first real run (2026-11-30, BLB PremierDraft, into a scratch copy of the dev database): about 30 s for the download and parse; 276 cards saved, none unmatched, 270 over the 500-game threshold; set mean GIH WR 55.3%, standard deviation 3.6 points. The top of the list (Season of Loss, Dreamdew Entrancer, Valley Questcaller) matches 17Lands' own card ratings page.
 - Step 3 also widened the database's seat check to 1-8.
 - Step 4 stores a cube table's name in `cube.name`.
 - A cube clamps the host's seat count to what the list holds, rather than refusing it.
