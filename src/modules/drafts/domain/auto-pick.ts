@@ -3,13 +3,14 @@ import { type Cents } from "@/shared/kernel";
 import { COLORS, type Rarity, cardTypes, curveSlot, type CardFacts } from "@/shared/mtg";
 
 import type { DraftCard, DraftPack } from "./draft";
+import { strengthFromScore } from "./limited-score";
 
 // Choosing a card the way a sensible drafter would (design doc 17, section 5): take the strongest
 // card early, then settle into two colors, fill the curve and get enough creatures. Pure and
 // deterministic, so the same pack and pool always give the same card (rule 11).
 //
-// We have no limited ratings offline, so "strong" means rarity, with the market price as a weak
-// hint. A ratings table could replace `cardStrength` later without touching the rest.
+// "Strong" comes from 17Lands' GIH WR when the set has ratings (design doc 77); without them it
+// means rarity, with the market price as a weak hint.
 
 /** What the scoring needs to know about a printing. */
 export type DraftCardFacts = Pick<CardFacts, "name" | "manaCost" | "manaValue" | "typeLine"> &
@@ -18,6 +19,8 @@ export type DraftCardFacts = Pick<CardFacts, "name" | "manaCost" | "manaValue" |
     colors: readonly Color[];
     producedMana: readonly Color[];
     marketPrice: Cents | null;
+    /** GIH WR against the card's set, in standard deviations (`limitedScore`); null if unrated. */
+    limitedScore: number | null;
   }>;
 
 export type FactsLookup = (printingId: PrintingId) => DraftCardFacts | undefined;
@@ -32,6 +35,7 @@ const UNKNOWN: DraftCardFacts = {
   typeLine: "",
   producedMana: [],
   marketPrice: null,
+  limitedScore: null,
 };
 
 export function factsOf(lookup: FactsLookup, printingId: PrintingId): DraftCardFacts {
@@ -51,9 +55,14 @@ export const isLand = (facts: DraftCardFacts) => cardTypes(facts.typeLine).isLan
 export const isBasicLand = (facts: DraftCardFacts) => cardTypes(facts.typeLine).isBasic;
 export const isCreature = (facts: DraftCardFacts) => cardTypes(facts.typeLine).isCreature;
 
-/** How good a card is on its own, about 0–4. Basic lands are worth nothing: they're free. */
+/**
+ * How good a card is on its own, about 0–4. Basic lands are worth nothing: they're free. A rated
+ * card's strength comes from its rating; others from rarity and price.
+ */
 export function cardStrength(facts: DraftCardFacts): number {
   if (isBasicLand(facts)) return 0;
+  // A rating already says how good the card was, lands included.
+  if (facts.limitedScore !== null) return strengthFromScore(facts.limitedScore);
   const price = facts.marketPrice ?? 0;
   // log10 squeezes prices: $1 adds a little, $10 adds 0.8, $100 adds no more than $10 does.
   const priceHint = 0.8 * Math.min(1, Math.log10(1 + price / 100));

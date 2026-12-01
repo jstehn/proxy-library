@@ -69,6 +69,21 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
           {STATUS_TEXT[view.status]} · {boosterLabel(view.boosterType)} · hosted by {view.hostName}{" "}
           · {Cents.format(view.entryFee)} to enter · {timerLabel(view.secondsPerPick)}
         </p>
+        {view.ratedBy17Lands && (
+          // 17Lands asks for a visible credit with a link (ADR 0032).
+          <p className="text-muted text-sm">
+            Bot and auto-pick card ratings from{" "}
+            <a
+              href="https://www.17lands.com/public_datasets"
+              className="underline"
+              target="_blank"
+              rel="noreferrer"
+            >
+              17Lands
+            </a>{" "}
+            public data (CC BY 4.0).
+          </p>
+        )}
       </header>
       {typeof error === "string" && <Alert tone="error">{error}</Alert>}
 

@@ -3,6 +3,7 @@ import type { Actor } from "@/modules/accounts";
 import type { DbExecutor } from "@/shared/db";
 import { Cents, type UserId } from "@/shared/kernel";
 import { DRAFT_STYLE_NAMES, DRAFT_STYLES, DRAFTABLE_BOOSTER_TYPES } from "../domain/style";
+import { MIN_GAMES_IN_HAND } from "../domain/limited-score";
 import { AWAY_AFTER_SECONDS } from "../domain/timers";
 
 // Read models for the draft screens (design doc 17, section 9). What a player may see is decided
@@ -214,6 +215,8 @@ export type DraftView = Readonly<{
   round: number;
   packsPerPlayer: number;
   passDirection: "left" | "right";
+  /** Bots and auto-pick rate this set's cards with 17Lands data: the page must say so (ADR 0032). */
+  ratedBy17Lands: boolean;
   version: number;
   seats: SeatView[];
   /** Null when you're watching, not seated. */
@@ -243,10 +246,14 @@ export async function view(
     round: number;
     style: string;
     version: number;
+    rated: boolean;
   }>(sql`
     select d.id, d.set_code, s.name as set_name, s.keyrune_code, d.booster_type, d.status,
            d.host_id, h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick,
-           d.round, d.style, d.version
+           d.round, d.style, d.version,
+           exists (select 1 from limited_ratings r
+                    where r.set_code = d.set_code
+                      and r.games_in_hand >= ${MIN_GAMES_IN_HAND}) as rated
       from drafts d
       join card_sets s on s.code = d.set_code
       join auth_users h on h.id = d.host_id
@@ -302,6 +309,7 @@ export async function view(
     round: draft.round,
     packsPerPlayer: style.packsPerPlayer,
     passDirection: style.passDirection(Math.max(1, draft.round)),
+    ratedBy17Lands: draft.rated,
     version: Number(draft.version),
     seats: seats.rows.map((seat) => ({
       seatNumber: seat.seat_number,

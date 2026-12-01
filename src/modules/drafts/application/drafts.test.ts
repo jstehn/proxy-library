@@ -44,6 +44,7 @@ const DRAFT_FACTS = new Map<PrintingId, DraftCardFacts>(
         : "Creature — Sample",
       producedMana: [],
       marketPrice: facts.marketPrice.nonfoil ?? null,
+      limitedScore: null,
     },
   ]),
 );

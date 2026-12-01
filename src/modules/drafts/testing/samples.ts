@@ -81,6 +81,7 @@ export function sampleCardFacts(
     typeLine: overrides.typeLine ?? "Creature — Sample",
     producedMana: overrides.producedMana ?? [],
     marketPrice: overrides.marketPrice ?? null,
+    limitedScore: overrides.limitedScore ?? null,
   };
 }
 

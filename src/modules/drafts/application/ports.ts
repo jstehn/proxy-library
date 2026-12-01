@@ -49,7 +49,14 @@ export interface DraftCatalog {
   setName(setCode: SetCode): Promise<string>;
   /** The store's price of one pack (MSRP, ADR 0014), or null if it has none. */
   packPrice(setCode: SetCode, boosterType: string): Promise<Cents | null>;
-  cardFacts(printingIds: readonly PrintingId[]): Promise<Map<PrintingId, DraftCardFacts>>;
+  /**
+   * What auto-pick needs to know about each printing. Ratings come from `ratingsFrom`'s 17Lands
+   * data; with null (a cube), from the set each card was most played in.
+   */
+  cardFacts(
+    printingIds: readonly PrintingId[],
+    ratingsFrom: SetCode | null,
+  ): Promise<Map<PrintingId, DraftCardFacts>>;
   /** A basic land printing per color, preferring the draft's own set (for the suggested build). */
   basicLands(setCode: SetCode): Promise<Map<Color, PrintingId>>;
   /** The basic lands a player owns, by color (rule 17: their draft deck uses these first). */

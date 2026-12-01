@@ -264,6 +264,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     }
     const facts = await services.draftCatalog.cardFacts(
       opened.cards.map((card) => card.printingId),
+      draft.setCode,
     );
     const { packs, basics } = takeOutBasics([[opened]], (printingId) => {
       const card = facts.get(printingId);
@@ -401,6 +402,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
       // Basic lands leave the packs and are dealt to the people at the table (rule 15).
       const facts = await services.draftCatalog.cardFacts(
         opened.flat().flatMap((pack) => pack.cards.map((card) => card.printingId)),
+        draft.setCode,
       );
       const { packs, basics } = takeOutBasics(opened, (printingId) => {
         const card = facts.get(printingId);

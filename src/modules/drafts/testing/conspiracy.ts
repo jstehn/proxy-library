@@ -56,6 +56,7 @@ function conspiracyFacts(printingId: PrintingId): DraftCardFacts {
     typeLine: TYPE_LINES[name] ?? "Creature — Bear",
     producedMana: [],
     marketPrice: null,
+    limitedScore: null,
   };
 }
 

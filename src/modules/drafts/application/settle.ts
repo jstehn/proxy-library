@@ -26,6 +26,7 @@ function printingsIn(draft: Draft): PrintingId[] {
 export async function loadFacts(services: DraftsServices, draft: Draft): Promise<FactsLookup> {
   const facts: Map<PrintingId, DraftCardFacts> = await services.draftCatalog.cardFacts(
     printingsIn(draft),
+    draft.setCode,
   );
   return (printingId) => facts.get(printingId);
 }
