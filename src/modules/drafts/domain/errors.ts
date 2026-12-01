@@ -40,3 +40,7 @@ export type NothingToAnswer = Readonly<{ kind: "NothingToAnswer" }>;
 export type CardNoLongerOwned = Readonly<{ kind: "CardNoLongerOwned" }>;
 /** A Lore Seeker's pack couldn't be added: not an unopened pack of yours, no price, no recipe. */
 export type LorePackUnavailable = Readonly<{ kind: "LorePackUnavailable"; reason: string }>;
+/** The cube deck isn't one of the host's decks (design doc 77). */
+export type CubeNotFound = Readonly<{ kind: "CubeNotFound" }>;
+/** A cube needs 45 cards (three 15-card packs) per player, for at least two players. */
+export type CubeTooSmall = Readonly<{ kind: "CubeTooSmall"; cards: number; needed: number }>;

@@ -2,7 +2,6 @@
 import { z } from "zod";
 import { SetCode } from "@/modules/catalog";
 import {
-  DRAFT_STYLE_NAMES,
   DraftId,
   describeDraftError,
   type CardRef,
@@ -44,7 +43,7 @@ function backTo(path: string, error: DraftError): string {
 export const createDraftAction = formRedirect(
   z.object({
     booster: z.string().default(""),
-    style: z.enum(DRAFT_STYLE_NAMES).default("booster"),
+    style: z.enum(["booster", "sealed"]).default("booster"),
     secondsPerPick: z.string().default(""),
     maxSeats: z.coerce.number(),
   }),
@@ -55,6 +54,27 @@ export const createDraftAction = formRedirect(
       style,
       setCode: SetCode.of(setCode),
       boosterType,
+      maxSeats,
+      secondsPerPick: secondsPerPick === "off" ? null : Number(secondsPerPick),
+    });
+    if (!result.ok) return backTo(DRAFTS_PATH, result.error);
+    revalidateDraft(result.value);
+    return draftPath(result.value);
+  },
+  FORM_UNREADABLE,
+);
+
+/** Hosts a cube draft from one of your decks (design doc 77). */
+export const createCubeDraftAction = formRedirect(
+  z.object({
+    deckId: z.coerce.number().int().positive(),
+    secondsPerPick: z.string().default(""),
+    maxSeats: z.coerce.number(),
+  }),
+  async ({ actor, capabilities }, { deckId, secondsPerPick, maxSeats }) => {
+    const result = await capabilities.drafts.createDraft(actor, {
+      style: "cube",
+      deckId,
       maxSeats,
       secondsPerPick: secondsPerPick === "off" ? null : Number(secondsPerPick),
     });

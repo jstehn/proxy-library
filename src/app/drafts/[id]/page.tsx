@@ -66,8 +66,11 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
           {isLive && <LiveUpdates draftId={view.id} version={view.version} />}
         </h1>
         <p className="text-muted text-sm">
-          {STATUS_TEXT[view.status]} · {boosterLabel(view.boosterType)} · hosted by {view.hostName}{" "}
-          · {Cents.format(view.entryFee)} to enter · {timerLabel(view.secondsPerPick)}
+          {STATUS_TEXT[view.status]} ·{" "}
+          {view.style === "cube" ? "15-card packs from a deck" : boosterLabel(view.boosterType)} ·
+          hosted by {view.hostName} ·{" "}
+          {view.entryFee > 0 ? `${Cents.format(view.entryFee)} to enter` : "free"} ·{" "}
+          {timerLabel(view.secondsPerPick)}
         </p>
         {view.ratedBy17Lands && (
           // 17Lands asks for a visible credit with a link (ADR 0032).

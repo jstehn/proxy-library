@@ -1,5 +1,14 @@
 import type { PrintingId, SetCode } from "@/modules/catalog";
-import { type Brand, Cents, type Result, type UserId, err, ok } from "@/shared/kernel";
+import {
+  type Brand,
+  Cents,
+  type Result,
+  type Rng,
+  type UserId,
+  err,
+  ok,
+  shuffled,
+} from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
 import type {
   BotNotFound,
@@ -181,10 +190,22 @@ export type DraftPack = Readonly<{
   watchers: readonly PackWatcher[];
 }>;
 
+/**
+ * A cube draft's card list (design doc 77): one of the host's decks, copied when the lobby opens,
+ * one printing per copy, basic lands left out.
+ */
+export type CubeList = Readonly<{
+  deckId: number;
+  name: string;
+  printings: readonly PrintingId[];
+}>;
+
 export type Draft = Readonly<{
   id: DraftId;
   hostId: UserId;
-  setCode: SetCode;
+  /** The boosters' set; null for a cube draft, whose packs come from `cube`. */
+  setCode: SetCode | null;
+  cube: CubeList | null;
   boosterType: string;
   style: DraftStyleName;
   status: DraftStatus;
@@ -276,7 +297,8 @@ function newSeat(
 export function newDraft(input: {
   hostId: UserId;
   style?: DraftStyleName;
-  setCode: SetCode;
+  setCode: SetCode | null;
+  cube?: CubeList | null;
   boosterType: string;
   maxSeats: number;
   timer: PickTimer;
@@ -286,6 +308,7 @@ export function newDraft(input: {
   return {
     hostId: input.hostId,
     setCode: input.setCode,
+    cube: input.cube ?? null,
     boosterType: input.boosterType,
     style: input.style ?? "booster",
     status: "lobby",
@@ -549,6 +572,43 @@ function openSealedPools(
     startedAt: now,
     finishedAt: now,
   };
+}
+
+/** How many cards a cube pack has, and so how many a cube needs per player (3 packs). */
+export const CUBE_PACK_SIZE = 15;
+const CUBE_CARDS_PER_SEAT = CUBE_PACK_SIZE * DRAFT_STYLES.cube.packsPerPlayer;
+
+/** How many players a cube of `cardCount` cards can deal packs to. */
+export function cubeSeatsFor(cardCount: number): number {
+  return Math.min(MAX_SEATS, Math.floor(cardCount / CUBE_CARDS_PER_SEAT));
+}
+
+/**
+ * Deals a cube's packs (rule 6 of design doc 77): the list shuffled once, then cut into 15-card
+ * packs, so no card is dealt twice and the rest of the list stays out. `opened[seat][round - 1]`,
+ * as `startDraft` wants it.
+ */
+export function dealCube(
+  cube: CubeList,
+  seatCount: number,
+  rng: Rng,
+  seed: string,
+): OpenedPack[][] {
+  if (seatCount > cubeSeatsFor(cube.printings.length))
+    throw new RangeError("the cube is too small for the table");
+  const deck = shuffled(rng, cube.printings);
+  const rounds = DRAFT_STYLES.cube.packsPerPlayer;
+  return Array.from({ length: seatCount }, (_, seat) =>
+    Array.from({ length: rounds }, (_, round) => {
+      const start = (seat * rounds + round) * CUBE_PACK_SIZE;
+      return {
+        seed: `${seed}/${seat}/${round + 1}`,
+        cards: deck
+          .slice(start, start + CUBE_PACK_SIZE)
+          .map((printingId) => ({ printingId, finish: "nonfoil" as const })),
+      };
+    }),
+  );
 }
 
 /** An opened booster as a pack at the table. */

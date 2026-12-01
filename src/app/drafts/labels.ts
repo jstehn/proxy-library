@@ -13,6 +13,7 @@ export function boosterLabel(boosterType: string): string {
 const STYLE_NAMES: Readonly<Record<string, string>> = {
   booster: "draft",
   sealed: "sealed",
+  cube: "cube draft",
 };
 
 /** "draft" or "sealed", as in "Bloomburrow sealed". */

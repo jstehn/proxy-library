@@ -38,6 +38,14 @@ const UNKNOWN: DraftCardFacts = {
   limitedScore: null,
 };
 
+/**
+ * A cube card as auto-pick sees it (design doc 77): a cube's cards are all chosen to be playable,
+ * so rarity says nothing. Every card counts as common, and an unrated one is told apart by price.
+ */
+export function asCubeCard(facts: DraftCardFacts): DraftCardFacts {
+  return { ...facts, rarity: "common" };
+}
+
 export function factsOf(lookup: FactsLookup, printingId: PrintingId): DraftCardFacts {
   return lookup(printingId) ?? UNKNOWN;
 }

@@ -5,7 +5,7 @@ import { Cents } from "@/shared/kernel";
 import { Alert, SubmitButton } from "@/ui/form";
 import { LocalTime } from "@/ui/local-time";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
-import { createDraftAction, joinDraftAction } from "./actions";
+import { createCubeDraftAction, createDraftAction, joinDraftAction } from "./actions";
 import { boosterLabel, styleLabel, timerLabel } from "./labels";
 import { Select } from "@/ui/field";
 import { Card } from "@/ui/card";
@@ -27,6 +27,38 @@ function StatusBadge(props: { status: DraftSummary["status"] }) {
   );
 }
 
+/** The seats and pick-timer fields both host forms share. */
+function SeatsAndTimer() {
+  return (
+    <>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">Players, at most</span>
+        <Select name="maxSeats" defaultValue={MAX_SEATS}>
+          {Array.from({ length: MAX_SEATS - MIN_SEATS + 1 }, (_, index) => {
+            const seats = MIN_SEATS + index;
+            return (
+              <option key={seats} value={seats}>
+                {seats}
+              </option>
+            );
+          })}
+        </Select>
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">Pick timer</span>
+        <Select name="secondsPerPick" defaultValue={DEFAULT_PICK_SECONDS}>
+          {TIMER_CHOICES.map((seconds) => (
+            <option key={seconds} value={seconds}>
+              {timerLabel(seconds)}
+            </option>
+          ))}
+          <option value="off">{timerLabel(null)}</option>
+        </Select>
+      </label>
+    </>
+  );
+}
+
 function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
   const { draft } = props;
   return (
@@ -38,7 +70,8 @@ function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
       <StatusBadge status={draft.status} />
       <span className="text-muted text-sm">
         hosted by {draft.hostName} · {draft.seats}/{draft.maxSeats} players ·{" "}
-        {Cents.format(draft.entryFee)} · {timerLabel(draft.secondsPerPick)}
+        {draft.entryFee > 0 ? Cents.format(draft.entryFee) : "free"} ·{" "}
+        {timerLabel(draft.secondsPerPick)}
       </span>
       <span className="flex-1" />
       {draft.youAreSeated ? (
@@ -63,10 +96,11 @@ function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
 
 export default async function DraftsPage(props: PageProps<"/drafts">) {
   const { actor, reads } = await readPage();
-  const [overview, boosters, prices] = await Promise.all([
+  const [overview, boosters, prices, cubes] = await Promise.all([
     reads.drafts.overview(actor),
     reads.drafts.boosters(),
     reads.store.packMsrps(),
+    reads.drafts.cubeChoices(actor),
   ]);
   const error = (await props.searchParams).error;
   const seatedSomewhere = overview.open.some((draft) => draft.youAreSeated);
@@ -137,30 +171,7 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
                     <option value="sealed">Sealed: 6 packs each, no picking</option>
                   </Select>
                 </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">Players, at most</span>
-                  <Select name="maxSeats" defaultValue={MAX_SEATS}>
-                    {Array.from({ length: MAX_SEATS - MIN_SEATS + 1 }, (_, index) => {
-                      const seats = MIN_SEATS + index;
-                      return (
-                        <option key={seats} value={seats}>
-                          {seats}
-                        </option>
-                      );
-                    })}
-                  </Select>
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">Pick timer</span>
-                  <Select name="secondsPerPick" defaultValue={DEFAULT_PICK_SECONDS}>
-                    {TIMER_CHOICES.map((seconds) => (
-                      <option key={seconds} value={seconds}>
-                        {timerLabel(seconds)}
-                      </option>
-                    ))}
-                    <option value="off">{timerLabel(null)}</option>
-                  </Select>
-                </label>
+                <SeatsAndTimer />
               </div>
               <p className="text-muted text-xs">
                 You pay the entry fee (the packs) now and get it back if you close the lobby before
@@ -170,6 +181,41 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
               </p>
               <div>
                 <SubmitButton pendingText="Opening the lobby…">Host and pay the fee</SubmitButton>
+              </div>
+            </form>
+          )}
+        </Card>
+      )}
+
+      {!seatedSomewhere && (
+        <Card as="section" padding="lg" stack>
+          <h2 className="font-medium">Host a cube draft</h2>
+          {cubes.length === 0 ? (
+            <p className="text-muted text-sm">
+              A cube draft deals its packs from one of your decks. Make a deck of at least 90 cards
+              that aren&apos;t basic lands (45 a player) and it shows up here.
+            </p>
+          ) : (
+            <form action={createCubeDraftAction} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium">Cube</span>
+                <Select name="deckId" required>
+                  {cubes.map((cube) => (
+                    <option key={cube.deckId} value={cube.deckId}>
+                      {cube.name}: {cube.cards} cards, up to {cube.seats} players
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <div className="flex flex-wrap gap-4">
+                <SeatsAndTimer />
+              </div>
+              <p className="text-muted text-xs">
+                A practice draft: free, three 15-card packs each, dealt from your deck. Nobody keeps
+                the cards they pick; everyone gets a deck of their picks to print as proxies.
+              </p>
+              <div>
+                <SubmitButton pendingText="Opening the lobby…">Host the cube draft</SubmitButton>
               </div>
             </form>
           )}

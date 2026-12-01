@@ -91,6 +91,11 @@ const DealSchema = z.object({
 });
 
 const DealsSchema = z.object({ current: DealSchema.nullable(), waiting: z.array(DealSchema) });
+const CubeSchema = z.object({
+  deckId: z.number().int(),
+  name: z.string(),
+  printings: z.array(z.string().transform((raw) => PrintingId.of(raw))),
+});
 
 const ShownCardsSchema = z.array(z.object({ printingId: z.string(), finish: FinishSchema }));
 
@@ -256,6 +261,7 @@ export function drizzleDraftRepository(db: DbExecutor): DraftRepository {
       .values({
         hostId: draft.hostId,
         setCode: draft.setCode,
+        cube: draft.cube,
         boosterType: draft.boosterType,
         style: draft.style,
         status: draft.status,
@@ -312,7 +318,8 @@ export function drizzleDraftRepository(db: DbExecutor): DraftRepository {
     return {
       id: DraftId.of(row.id),
       hostId: UserId.of(row.hostId),
-      setCode: SetCode.of(row.setCode),
+      setCode: row.setCode === null ? null : SetCode.of(row.setCode),
+      cube: row.cube === null ? null : CubeSchema.parse(row.cube),
       boosterType: row.boosterType,
       style: z.enum(DRAFT_STYLE_NAMES).parse(row.style),
       status: StatusSchema.parse(row.status),

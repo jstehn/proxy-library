@@ -25,7 +25,9 @@ export function Finished(props: {
         <>
           <section className="border-border-subtle flex flex-wrap items-center gap-3 rounded-lg border p-4">
             <p className="text-sm">
-              Your {seen.pile.length} cards are in your collection
+              {view.style === "cube"
+                ? `You picked ${seen.pile.length} cards. A cube draft is practice: they stay the host's`
+                : `Your ${seen.pile.length} cards are in your collection`}
               {you.basicsReceived.length > 0 &&
                 `, with ${basicCount(you)} basic lands dealt from the packs`}
               {you.botPicks > 0 && `, and the ${you.botPicks} cards your bots picked`}.

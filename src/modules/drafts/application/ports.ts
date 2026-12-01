@@ -8,7 +8,7 @@ import type { WalletServices } from "@/modules/wallet";
 import type { Cents, Clock, UnitOfWork, UserId } from "@/shared/kernel";
 import type { DraftCardFacts } from "../domain/auto-pick";
 import type { OwnedBasic } from "../domain/basics";
-import type { Draft, DraftId, NewDraft } from "../domain/draft";
+import type { CubeList, Draft, DraftId, NewDraft } from "../domain/draft";
 
 // Ports: what the draft use cases need from outside (design doc 17, section 6).
 
@@ -58,7 +58,12 @@ export interface DraftCatalog {
     ratingsFrom: SetCode | null,
   ): Promise<Map<PrintingId, DraftCardFacts>>;
   /** A basic land printing per color, preferring the draft's own set (for the suggested build). */
-  basicLands(setCode: SetCode): Promise<Map<Color, PrintingId>>;
+  basicLands(setCode: SetCode | null): Promise<Map<Color, PrintingId>>;
+  /**
+   * One of the owner's decks as a cube list (design doc 77): a printing per copy of its main
+   * board (and commanders), basic lands left out; null if it isn't their deck.
+   */
+  cubeList(ownerId: UserId, deckId: number): Promise<CubeList | null>;
   /** The basic lands a player owns, by color (rule 17: their draft deck uses these first). */
   ownedBasics(userId: UserId): Promise<Map<Color, OwnedBasic[]>>;
 }

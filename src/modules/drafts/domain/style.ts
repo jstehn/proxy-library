@@ -2,7 +2,7 @@
 // in this table (the Strategy pattern, as data), so the rest of the domain asks the style instead
 // of assuming "three packs, left-right-left". Rochester or Winston drafts would be new rows.
 
-export const DRAFT_STYLE_NAMES = ["booster", "sealed"] as const;
+export const DRAFT_STYLE_NAMES = ["booster", "sealed", "cube"] as const;
 export type DraftStyleName = (typeof DRAFT_STYLE_NAMES)[number];
 
 export type PassDirection = "left" | "right";
@@ -37,9 +37,19 @@ const sealedPool: DraftStyle = {
   passDirection: () => "left",
 };
 
+/**
+ * A booster draft whose packs are dealt from one of the host's decks (design doc 77). A practice
+ * draft: free, and the picks don't go into anyone's collection, since the cards are the host's.
+ */
+const cubeDraft: DraftStyle = {
+  ...boosterDraft,
+  noun: "cube draft",
+};
+
 export const DRAFT_STYLES: Readonly<Record<DraftStyleName, DraftStyle>> = {
   booster: boosterDraft,
   sealed: sealedPool,
+  cube: cubeDraft,
 };
 
 /**

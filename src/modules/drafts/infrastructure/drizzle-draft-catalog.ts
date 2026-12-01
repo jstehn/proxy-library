@@ -8,6 +8,7 @@ import { ColorSchema, FinishSchema, RaritySchema } from "@/shared/mtg";
 import type { DraftCatalog } from "../application/ports";
 import type { DraftCardFacts } from "../domain/auto-pick";
 import type { OwnedBasic } from "../domain/basics";
+import type { CubeList } from "../domain/draft";
 import { limitedScore, MIN_GAMES_IN_HAND } from "../domain/limited-score";
 import { DRAFTABLE_BOOSTER_TYPES } from "../domain/style";
 
@@ -127,7 +128,7 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
     return facts;
   }
 
-  async function basicLands(setCode: SetCode): Promise<Map<Color, PrintingId>> {
+  async function basicLands(setCode: SetCode | null): Promise<Map<Color, PrintingId>> {
     const rows = await db.execute<{ name: string; id: string }>(sql`
       select distinct on (p.name) p.name, p.id
         from printings p
@@ -135,7 +136,8 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
        where p.name in ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest')
          and p.type_line ~ '^Basic\\y.*\\yLand\\y'
        -- This set's own basics first, then plain-frame ones from the newest set.
-       order by p.name, (p.set_code = ${setCode}) desc, p.is_full_art, s.release_date desc, p.id
+       order by p.name, (p.set_code is not distinct from ${setCode}) desc, p.is_full_art,
+                s.release_date desc, p.id
     `);
     const lands = new Map<Color, PrintingId>();
     for (const row of rows.rows) {
@@ -175,5 +177,34 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
     return owned;
   }
 
-  return { draftable, setName, packPrice, cardFacts, basicLands, ownedBasics };
+  async function cubeList(ownerId: UserId, deckId: number): Promise<CubeList | null> {
+    const deck = await db.execute<{ name: string }>(
+      sql`select name from decks where id = ${deckId} and owner_id = ${ownerId}`,
+    );
+    const name = deck.rows[0]?.name;
+    if (name === undefined) return null;
+    // A printing per copy: the line's own, or the newest printing of the card when it has none.
+    const rows = await db.execute<{ printing_id: string; quantity: number }>(sql`
+      select coalesce(e.printing_id, (
+               select p.id from printings p
+                 join card_sets s on s.code = p.set_code
+                where p.oracle_id = e.oracle_id
+                order by s.release_date desc, p.id limit 1)) as printing_id,
+             e.quantity
+        from deck_entries e
+       where e.deck_id = ${deckId} and e.board in ('main', 'commander')
+         and not exists (select 1 from printings p
+                          where p.oracle_id = e.oracle_id
+                            and p.type_line ~ '^Basic\\y.*\\yLand\\y')
+       order by e.oracle_id
+    `);
+    const printings = rows.rows.flatMap((row) =>
+      row.printing_id === null
+        ? []
+        : Array.from({ length: Number(row.quantity) }, () => PrintingId.of(row.printing_id)),
+    );
+    return { deckId, name, printings };
+  }
+
+  return { draftable, setName, packPrice, cardFacts, basicLands, ownedBasics, cubeList };
 }
