@@ -39,7 +39,7 @@ brackets.
 9. **Nightly sync at 04:00** server time (`SYNC_TIME`); the check fires at most once per day. (doc 04
    §14.1; `config.test.ts`, `rules.test.ts`)
 10. **Politeness.** Requests per second: Scryfall 8, MTGJSON 4, card images 10, WPN pages 1,
-    EDHREC 1, Commander Spellbook 1, Comprehensive Rules 1, with a descriptive `User-Agent`; the
+    EDHREC 1, Commander Spellbook 1, Comprehensive Rules 1, 17Lands 1, with a descriptive `User-Agent`; the
     Scryfall bulk file is downloaded at most once per Scryfall update and cached on disk; card
     images are fetched once, when first viewed (owner, 2026-11-20), and then served from disk. (doc 04 §4 rule 10, doc 13 §4 rule 3, doc 45
     §4 rule 5, ADR 0007; `core.ts` `politeFetch`)
@@ -80,6 +80,12 @@ brackets.
     highest deck count wins); names are formatted as EDHREC does and a double-faced commander uses its
     front face; a commander with none behaves as if there were no data; partner commanders take the
     larger value per card. (doc 45 §4 rules 1-4, §11.2; `edhrec.test.ts`)
+
+18. **Limited ratings** come only from 17Lands' public game data dumps (CC BY 4.0), never their site
+    API: `pnpm worker sync-limited-ratings <EXPANSION> [SET]`, by hand, streams one set's file and
+    replaces that set's rows in `limited_ratings` (games in hand and GIH WR per card); cards match by
+    name inside the set first, a double-faced card by its front face; unmatched names are printed,
+    not guessed. (doc 77, ADR 0032; `limited-ratings.test.ts`, `seventeen-lands-gateway.test.ts`)
 
 ## Disagreements recorded here (for the project manager)
 

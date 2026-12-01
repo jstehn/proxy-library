@@ -126,8 +126,10 @@ design doc (or joins a phase's design) and is removed from this list.
 - **Bring your own packs:** join with three unopened packs from your inventory instead of paying
   the fee. A seat's `packSource` already has room for `{ kind: "ownPacks"; itemIds }`; the
   inventory would need a "reserved" state so committed packs can't be opened elsewhere.
-- **Other draft styles:** cube, Rochester, Winston, sealed. Each is a new row in `DRAFT_STYLES`
-  plus whatever it moves differently (a cube needs a card list instead of boosters).
+- **Other draft styles:** Rochester, Winston. Each is a new row in `DRAFT_STYLES` plus whatever it
+  moves differently (Sealed and cube are done, doc 77).
+- **More from 17Lands (doc 77):** a scheduled sync once a dump's size is known; "average taken at"
+  from the draft data dumps, which come out a week earlier.
 - **Bots for everyone** (admins have them for testing since 2026-10-02): would need an answer to
   "who pays for a bot's packs?" that doesn't make drafting rares cheap.
 - **Pairings, match results and prizes** after the draft.

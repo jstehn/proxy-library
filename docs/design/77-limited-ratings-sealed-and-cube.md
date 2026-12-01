@@ -1,7 +1,9 @@
 # Design: limited ratings, Sealed and Cube
 
 - **Phase:** 77
-- **Status:** Approved 2026-12-01 with the four recommendations in §10 (Tududi project 5)
+- **Status:** Approved 2026-12-01 with the four recommendations in §10 (Tududi project 5); built
+  (steps 2-4), rules in [drafts.md](../modules/drafts.md) 1, 2, 10, 15-17 and
+  [catalog.md](../modules/catalog.md) 18
 - **Related ADRs:** 0007 (external data behind an ACL), 0008 (injected randomness), 0025 (a bulk
   third-party sync, the pattern copied here), new ADR 0032 (17Lands public data)
 - **Lesson:** yes (streaming a big file: Node streams, gunzip, `for await` over lines, parsing CSV
@@ -171,6 +173,13 @@ interface SeventeenLandsGateway {
 | 2    | `limited_ratings`, gateway + recorded fixture, worker command; `cardStrength` reads it; attribution | 171  |
 | 3    | Sealed style: 6 packs, start finishes the draft; lobby picks the style; fee from the style          | 172  |
 | 4    | Cube style: deck snapshot, dealing with `Rng`, nullable set, lobby UI to pick a deck                | 173  |
+
+**Built notes:**
+
+- Step 2 had no real dump run yet: the sync is tested against a recorded-shape excerpt only.
+- Step 3 also widened the database's seat check to 1-8.
+- Step 4 stores a cube table's name in `cube.name`.
+- A cube clamps the host's seat count to what the list holds, rather than refusing it.
 
 The order puts the riskiest outside dependency first. Sealed is the smallest change to the draft
 aggregate and comes before Cube, which changes where packs come from.
