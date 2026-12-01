@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { cutReasonText, findingText, findingWithCards, reasonText, uncheckedText } from "./labels";
+import {
+  cardFitChangeText,
+  cutReasonText,
+  deckScoreChangeText,
+  findingText,
+  findingWithCards,
+  ratingInWords,
+  reasonText,
+  swapReasonText,
+  uncheckedText,
+} from "./labels";
+import type { DeckScore } from "@/modules/decks";
 
 // Cut reasons in words (design doc 32): what the builder's panel and rank_cuts say. They're hints
 // from simple checks, so they describe what was found rather than tell the player what to do.
@@ -53,6 +64,76 @@ describe("twoCardCombos labels", () => {
     );
     expect(reasonText({ kind: "combo", partners: ["Kiki-Jiki, Mirror Breaker"] })).toBe(
       "Combos with Kiki-Jiki, Mirror Breaker",
+    );
+  });
+});
+
+// Design doc 76: the builder says why in words and never shows a rating or score number.
+describe("ratings and scores in words", () => {
+  it("lists what speaks for a card, strongest first, then what speaks against it", () => {
+    const words = ratingInWords({
+      rating: 62,
+      logit: 0.5,
+      parts: [
+        { kind: "themeFit", contribution: 0.6, label: "fits Tokens" },
+        { kind: "combo", contribution: 1, label: "combos with Ashnod's Altar" },
+        {
+          kind: "curvePenalty",
+          contribution: -0.4,
+          label: "the deck already has plenty at 6 mana",
+        },
+      ],
+    });
+    expect(words).toBe(
+      "For it: combos with Ashnod's Altar; fits Tokens. Against it: the deck already has plenty at 6 mana.",
+    );
+    expect(words).not.toMatch(/\d{2}/);
+  });
+
+  it("names what a set of swaps improves, without the score", () => {
+    const score = (overrides: Partial<DeckScore>): DeckScore => ({
+      total: 50,
+      cardQuality: 0.5,
+      roleCoverage: 0.5,
+      curveScore: 0.5,
+      colorBalance: 0.5,
+      synergyCohesion: 0.5,
+      bracketPenalty: 0,
+      budgetPenalty: 0,
+      metrics: {
+        averageManaValue: 3,
+        rampCount: 10,
+        drawCount: 10,
+        removalCount: 8,
+        wipeCount: 3,
+        cardQualityMean: 0.5,
+        gameChangerCount: 0,
+        addedPriceCents: 0,
+      },
+      ...overrides,
+    });
+    expect(deckScoreChangeText(score({}), score({ curveScore: 0.6, colorBalance: 0.7 }))).toBe(
+      "These swaps improve the mana curve and color balance.",
+    );
+    expect(deckScoreChangeText(score({}), score({ total: 51 }))).toBe(
+      "These swaps keep the deck about as it is.",
+    );
+    expect(cardFitChangeText(7)).toBe("The new card fits the deck better");
+    expect(cardFitChangeText(-3)).toMatch(/helps the deck as a whole/);
+  });
+});
+
+describe("similarity in words", () => {
+  it("says how alike cards are as a band, never a percentage", () => {
+    expect(reasonText({ kind: "embedSim", closeness: "close" })).toBe("Reads much like your deck");
+    expect(cutReasonText({ kind: "embedSim", closeness: "some" })).toBe(
+      "Reads a bit like your deck",
+    );
+    expect(swapReasonText({ kind: "similarEffect", closeness: "close", sameManaValue: true })).toBe(
+      "Does nearly the same thing for the same mana",
+    );
+    expect(swapReasonText({ kind: "similarEffect", closeness: "some", sameManaValue: false })).toBe(
+      "Does a similar thing",
     );
   });
 });

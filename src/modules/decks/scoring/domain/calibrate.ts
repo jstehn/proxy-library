@@ -57,6 +57,47 @@ function perKey(valueOf: (key: TrainableKey) => number): Record<TrainableKey, nu
 }
 
 /**
+ * The logit of the trainable part of the rating: what the fit learns from. The caps, price and
+ * bracket penalties are set by hand and left out, as the fit leaves them out.
+ */
+export function logitOf(f: RatingFeatureVector, w: RatingWeights): number {
+  return (
+    RATING_BIAS +
+    Math.min(w.synergyCap, w.synergy * f.synergyTotal) +
+    w.theme * f.themeCount +
+    w.tribe * f.tribeCount +
+    w.keyword * f.keywordCount +
+    w.embedSim * f.embedSimDelta +
+    w.roleNeed * f.roleNeed +
+    w.edhrecLift * f.edhrecLift +
+    w.edhrecInclusion * f.edhrecInclusion +
+    w.combo * f.comboCount +
+    w.quality * f.quality +
+    w.topHeavyPenalty * f.topHeavy +
+    w.saturatedSlotPenalty * f.saturatedSlot
+  );
+}
+
+/**
+ * Area under the ROC curve: the chance that a random positive sample gets a higher logit than a
+ * random negative one (ties count half). 0.5 is a coin toss, 1 is perfect. Used to check a fit
+ * on held-out samples (design doc 76).
+ */
+export function areaUnderCurve(samples: readonly CalibrationSample[], w: RatingWeights): number {
+  const positives = samples.filter((s) => s.label === 1).map((s) => logitOf(s.features, w));
+  const negatives = samples.filter((s) => s.label === 0).map((s) => logitOf(s.features, w));
+  if (positives.length === 0 || negatives.length === 0) return 0.5;
+  let wins = 0;
+  for (const positive of positives) {
+    for (const negative of negatives) {
+      if (positive > negative) wins += 1;
+      else if (positive === negative) wins += 0.5;
+    }
+  }
+  return wins / (positives.length * negatives.length);
+}
+
+/**
  * Fits `RatingWeights` via L2-regularized, class-balanced logistic regression over
  * `ratingFeatureVector` samples, shrinking toward `initial` and preserving feature signs.
  */
@@ -86,22 +127,7 @@ export function fitLogisticWeights(
 
     for (const sample of samples) {
       const f = sample.features;
-      const synPart = Math.min(initial.synergyCap, w.synergy * f.synergyTotal);
-      const logit =
-        RATING_BIAS +
-        synPart +
-        w.theme * f.themeCount +
-        w.tribe * f.tribeCount +
-        w.keyword * f.keywordCount +
-        w.embedSim * f.embedSimDelta +
-        w.roleNeed * f.roleNeed +
-        w.edhrecLift * f.edhrecLift +
-        w.edhrecInclusion * f.edhrecInclusion +
-        w.combo * f.comboCount +
-        w.quality * f.quality +
-        w.topHeavyPenalty * f.topHeavy +
-        w.saturatedSlotPenalty * f.saturatedSlot;
-      const pred = sigmoid(logit);
+      const pred = sigmoid(logitOf(f, { ...initial, ...w }));
       const err = (pred - sample.label) * (sample.label === 1 ? posWeight : negWeight);
 
       for (const spec of TRAINABLE_KEYS) {

@@ -18,7 +18,12 @@ import {
   suggestSwaps,
   type SwapCutMeta,
 } from "@/modules/decks/client";
-import { cutReasonText, swapReasonText } from "@/app/decks/labels";
+import {
+  cardFitChangeText,
+  cutReasonText,
+  deckScoreChangeText,
+  swapReasonText,
+} from "@/app/decks/labels";
 import { suggestionsAction } from "../suggestions/actions";
 import { valueOr } from "../answer";
 import { optimizeDeckAction } from "./actions";
@@ -243,11 +248,7 @@ export function CutsPanel(props: {
           {optimized !== null && (
             <div className="flex flex-col gap-2">
               <p className="text-muted text-xs">
-                Score: {optimized.before.total.toFixed(1)} → {optimized.after.total.toFixed(1)} (
-                {optimized.delta >= 0
-                  ? `+${optimized.delta.toFixed(1)}`
-                  : optimized.delta.toFixed(1)}
-                )
+                {deckScoreChangeText(optimized.before, optimized.after)}
               </p>
               {optimized.swaps.length === 0 ? (
                 <p className="text-muted text-xs">
@@ -265,10 +266,7 @@ export function CutsPanel(props: {
                           Cut <span>{swap.cut.name}</span> → Add <span>{swap.add.name}</span>
                         </div>
                         <p className="text-muted text-xs">
-                          Card rating{" "}
-                          {swap.netCardRatingGain >= 0
-                            ? `+${swap.netCardRatingGain}`
-                            : swap.netCardRatingGain}
+                          {cardFitChangeText(swap.netCardRatingGain)}
                         </p>
                       </div>
                       <Button

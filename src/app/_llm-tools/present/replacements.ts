@@ -10,11 +10,6 @@ import { compactMoneyFields } from "./money";
 /** The most reasons said per card: a short "why" is enough to decide whether to look. */
 const REASONS_SHOWN = 3;
 
-/** A reason in words, without the text-similarity percentage (a score by another name). */
-function whyText(reason: Suggestion["reasons"][number]): string {
-  return reason.kind === "embedSim" ? "Reads like the deck" : reasonText(reason);
-}
-
 function suggestionView(suggestion: Suggestion, includeText: boolean) {
   const card = suggestion.card;
   return {
@@ -25,7 +20,7 @@ function suggestionView(suggestion: Suggestion, includeText: boolean) {
     ...(card.isGameChanger ? { isGameChanger: true } : {}),
     owned: card.owned,
     price: moneyOrNull(card.priceCents),
-    why: suggestion.reasons.slice(0, REASONS_SHOWN).map(whyText),
+    why: suggestion.reasons.slice(0, REASONS_SHOWN).map(reasonText),
   };
 }
 

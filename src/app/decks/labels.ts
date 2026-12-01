@@ -1,11 +1,14 @@
 import type {
   Bracket,
+  CardRating,
+  Closeness,
   CommanderPlan,
   BracketEstimate,
   BracketFinding,
   BracketWarning,
   DeckProblem,
   CutReason,
+  DeckScore,
   DraftReason,
   Format,
   LandReason,
@@ -130,6 +133,11 @@ export const TAG_LABELS: Record<Tag, string> = {
   protection: "Protection",
 };
 
+/** A card's text similarity to the deck, in words (design doc 76). */
+function readsLikeDeck(closeness: Closeness): string {
+  return closeness === "close" ? "Reads much like your deck" : "Reads a bit like your deck";
+}
+
 function edhrecReasonText(inclusionPct: number, synergyPct: number): string {
   const sign = synergyPct >= 0 ? "+" : "";
   return `EDHREC: ${inclusionPct}% of decks (${sign}${synergyPct}% synergy)`;
@@ -155,10 +163,61 @@ export function reasonText(reason: Reason): string {
     case "combo":
       return `Combos with ${reason.partners.slice(0, 2).join(", ")}`;
     case "embedSim":
-      return `Reads like deck (${reason.similarityPct}% sim)`;
+      return readsLikeDeck(reason.closeness);
     default:
       return assertNever(reason);
   }
+}
+
+/**
+ * A card's rating in words, no numbers (design doc 76): what speaks for it, strongest first, then
+ * what speaks against it. For a tooltip; the visible line is the reasons.
+ */
+export function ratingInWords(rating: CardRating): string {
+  const forIt = rating.parts
+    .filter((part) => part.contribution > 0)
+    .sort((a, b) => b.contribution - a.contribution)
+    .map((part) => part.label);
+  const againstIt = rating.parts
+    .filter((part) => part.contribution < 0)
+    .sort((a, b) => a.contribution - b.contribution)
+    .map((part) => part.label);
+  const sentences: string[] = [];
+  if (forIt.length > 0) sentences.push(`For it: ${forIt.join("; ")}.`);
+  if (againstIt.length > 0) sentences.push(`Against it: ${againstIt.join("; ")}.`);
+  return sentences.join(" ");
+}
+
+/** The parts of a deck score in words, for "what the optimizer's swaps improve". */
+const DECK_SCORE_WORDS = {
+  cardQuality: "card quality",
+  roleCoverage: "ramp, draw and removal counts",
+  curveScore: "the mana curve",
+  colorBalance: "color balance",
+  synergyCohesion: "how well the cards work together",
+} as const satisfies Partial<Record<keyof DeckScore, string>>;
+
+/** A part counts as improved past this, so rounding noise isn't reported. */
+const DECK_SCORE_EPSILON = 0.005;
+
+/** What a set of swaps improves, in words: "Improves the mana curve and color balance." */
+export function deckScoreChangeText(before: DeckScore, after: DeckScore): string {
+  const improved = (Object.keys(DECK_SCORE_WORDS) as (keyof typeof DECK_SCORE_WORDS)[])
+    .filter((part) => after[part] - before[part] > DECK_SCORE_EPSILON)
+    .map((part) => DECK_SCORE_WORDS[part]);
+  if (improved.length === 0) return "These swaps keep the deck about as it is.";
+  const list =
+    improved.length === 1
+      ? improved[0]
+      : `${improved.slice(0, -1).join(", ")} and ${improved[improved.length - 1]}`;
+  return `These swaps improve ${list}.`;
+}
+
+/** One optimizer swap's effect on the cards themselves, in words. */
+export function cardFitChangeText(netCardRatingGain: number): string {
+  if (netCardRatingGain > 0) return "The new card fits the deck better";
+  if (netCardRatingGain === 0) return "The two cards fit about the same";
+  return "The new card fits a little less on its own, but helps the deck as a whole";
 }
 
 /** Bracket flags in words, for a cut's reason. */
@@ -188,7 +247,7 @@ export function cutReasonText(reason: CutReason): string {
     case "edhrec":
       return edhrecReasonText(reason.inclusionPct, reason.synergyPct);
     case "embedSim":
-      return `Reads like deck (${reason.similarityPct}% sim)`;
+      return readsLikeDeck(reason.closeness);
     default:
       return assertNever(reason);
   }
@@ -198,13 +257,13 @@ export function cutReasonText(reason: CutReason): string {
 export function swapReasonText(reason: SwapReason): string {
   switch (reason.kind) {
     case "ratingGain":
-      return `Rating ${reason.cutRating} → ${reason.addRating}`;
+      return "Fits the deck better";
     case "fillsRole":
       return `Fills ${TAG_LABELS[reason.tag]}`;
     case "preservesRole":
       return `Preserves ${TAG_LABELS[reason.tag]}`;
     case "similarEffect":
-      return `Similar effect (${reason.similarityPct}% match)`;
+      return `${reason.closeness === "close" ? "Does nearly the same thing" : "Does a similar thing"}${reason.sameManaValue ? " for the same mana" : ""}`;
     case "fixesOverBracket":
       return `Fixes bracket ${reason.target} limit`;
     case "fixesNotOwned":

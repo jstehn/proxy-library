@@ -12,7 +12,7 @@ import { Cents } from "@/shared/kernel";
 import { THEME_LABELS } from "@/shared/mtg";
 import { ManaText } from "@/ui/mtg/mana";
 import { plural } from "@/modules/decks/client";
-import { reasonText, TAG_LABELS } from "@/app/decks/labels";
+import { ratingInWords, reasonText, TAG_LABELS } from "@/app/decks/labels";
 import { valueOr } from "../answer";
 import { budgetAction, suggestionsAction } from "./actions";
 import { Button, buttonClass } from "@/ui/button";
@@ -159,15 +159,8 @@ export function SuggestionRow(props: {
   suggestion: Suggestion;
   onSelect: (card: SuggestionCard) => void;
 }) {
-  const {
-    card,
-    reasons,
-    rating: { rating, parts: ratingParts },
-  } = props.suggestion;
+  const { card, reasons, rating } = props.suggestion;
   const reasonWords = reasons.map(reasonText).join(" · ");
-  const partsTitle = ratingParts
-    .map((p) => `${p.label} (${p.contribution >= 0 ? "+" : ""}${p.contribution.toFixed(2)})`)
-    .join(" · ");
   return (
     <li>
       <button
@@ -184,12 +177,6 @@ export function SuggestionRow(props: {
         />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-1">
-            <span
-              title={partsTitle || `Rating ${rating}/100`}
-              className="bg-surface-raised text-foreground shrink-0 rounded px-1 text-[11px] font-medium tabular-nums"
-            >
-              {rating}
-            </span>
             <span className="truncate">{card.name}</span>
             {card.manaCost && (
               <span className="shrink-0 text-xs">
@@ -197,7 +184,9 @@ export function SuggestionRow(props: {
               </span>
             )}
           </span>
-          <span className="text-muted truncate text-xs">{reasonWords}</span>
+          <span title={ratingInWords(rating) || undefined} className="text-muted truncate text-xs">
+            {reasonWords}
+          </span>
         </span>
         <span
           className={`shrink-0 rounded px-1.5 text-xs ${card.pool === "owned" ? "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200" : "tabular-nums"}`}

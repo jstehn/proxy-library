@@ -61,6 +61,11 @@ fields and recognizers; this page holds the rules a player or reviewer would not
     spell puts a land onto the battlefield (`landFetch`). The simulator's effect registry reads these
     instead of a name list where it can. (P12-P14, P28b handoffs; `tap-mana.test.ts`,
     `enters-tapped.test.ts`, `land-fetch.test.ts`)
+    A mana **source** makes mana again and again: a land with produced mana, or a card whose own
+    text (reminder text removed) has an activated ability or a "beginning of" trigger that adds
+    mana. Cards that make mana once (rituals, enters triggers, Treasure, Powerstone and Eldrazi
+    Spawn makers) are not sources, and neither are land auras such as Utopia Sprawl. (Design doc
+    76, step 5; `FEATURES_VERSION` 10.)
 15. **Each land-cycle `is:` value matches its cycle and only it** (real cards plus near-misses, such as
     a check land not matching `is:fastland`). (doc 28 §4 rule 17; `land-cycles.test.ts`)
 

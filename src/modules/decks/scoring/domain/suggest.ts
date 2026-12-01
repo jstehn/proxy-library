@@ -17,8 +17,10 @@ import {
   type CardRating,
   type RatingCandidate,
   type RatingOptions,
+  type RatingPartKind,
   type RatingProfile,
 } from "./rate";
+import { CLOSE_TO_DECK, closeness, type Closeness } from "./closeness";
 import { RATING_WEIGHTS } from "./rating-weights";
 import { deckSignalProfile } from "./signals";
 
@@ -54,7 +56,8 @@ export type Reason =
   | EdhrecReason
   | Readonly<{ kind: "synergy"; label: string }>
   | Readonly<{ kind: "combo"; partners: readonly string[] }>
-  | Readonly<{ kind: "embedSim"; similarityPct: number }>;
+  /** Its text reads like the deck: a band in words, not a percentage (design doc 76). */
+  | Readonly<{ kind: "embedSim"; closeness: Closeness }>;
 
 /** A card the scorer rated, with the reasons it fits. */
 export type Scored = Readonly<{
@@ -226,9 +229,31 @@ function ratingReasons(card: CandidateCard, rating: CardRating): Reason[] {
     }
   }
   if (card.embedSim != null && rating.parts.some((part) => part.kind === "embedSim")) {
-    reasons.push({ kind: "embedSim", similarityPct: Math.round(card.embedSim * 100) });
+    reasons.push({ kind: "embedSim", closeness: closeness(card.embedSim, CLOSE_TO_DECK) });
   }
   return reasons;
+}
+
+/** The rating part that stands behind each kind of reason. */
+const PART_OF_REASON: Readonly<Record<Reason["kind"], RatingPartKind>> = {
+  theme: "themeFit",
+  tribe: "themeFit",
+  keyword: "themeFit",
+  role: "roleNeed",
+  edhrec: "edhrec",
+  synergy: "synergy",
+  combo: "combo",
+  embedSim: "embedSim",
+};
+
+/** The reasons with the ones that added most to the rating first (design doc 76, step 2). */
+export function strongestFirst(reasons: readonly Reason[], rating: CardRating): Reason[] {
+  const weightOf = (reason: Reason) =>
+    rating.parts
+      .filter((part) => part.kind === PART_OF_REASON[reason.kind])
+      .reduce((sum, part) => sum + part.contribution, 0);
+  // Array sort is stable, so reasons of equal weight keep their order.
+  return [...reasons].sort((a, b) => weightOf(b) - weightOf(a));
 }
 
 /** How well a card fits a deck, or null if it shares nothing with it. */
@@ -241,7 +266,7 @@ export function scoreForDeck(
   const reasons = [...fitReasons(card, profile), ...ratingReasons(card, rating)];
   const edhrec = edhrecReason(card.edhrec, 0.05, 0.15);
   if (edhrec !== null) reasons.push(edhrec);
-  return reasons.length === 0 ? null : { card, reasons, rating };
+  return reasons.length === 0 ? null : { card, reasons: strongestFirst(reasons, rating), rating };
 }
 
 /**
@@ -292,6 +317,7 @@ export function scoreLike(card: CandidateCard, target: CandidateCard): Scored | 
     ...fitReasons(card, { ...profile, gaps: [] }),
     ...ratingReasons(card, rating),
   ];
+  // The shared jobs stay first: they are what "like" means here.
   return reasons.length === 0 ? null : { card, reasons, rating };
 }
 

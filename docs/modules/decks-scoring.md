@@ -62,7 +62,9 @@ is ideas to consider, never recommendations (owner answers, 2026-11-19).
 14. **Cuts** never list a land, a commander, or a sideboard or maybeboard card; equal scores order by
     name, then card id; a card that is not owned counts against it; a Game Changer over the target
     bracket is cut first; a high-synergy or high-inclusion EDHREC card gets a keep bonus so
-    suggestions and cuts agree. (doc 32 §4 rules 4-5, doc 45 §11.3; `cuts.test.ts`)
+    suggestions and cuts agree. A card whose role the deck is at or under target for comes after
+    every card that isn't, unless it is over the target bracket. (doc 32 §4 rules 4-5, doc 45
+    §11.3, doc 76 invariant 3; `cuts.test.ts`)
 15. **Swaps** pair the weakest cuts with the best replacements. A swap never cuts a basic land,
     never adds a card already in a singleton deck, never adds a Game Changer in brackets 1-2, and
     is returned only if it improves the deck or fixes an over-bracket or not-owned problem. Order:
@@ -91,6 +93,10 @@ is ideas to consider, never recommendations (owner answers, 2026-11-19).
     `get_deck` return cards and at most three short reasons; descriptions say "ideas to consider,
     not recommendations"; output is kept small in tokens. (owner D1, 2026-11-19; P27 handoff;
     `replacements.test.ts` in `_llm-tools/present`)
+21. **The builder shows reasons in words, not numbers.** No 0–100 rating, logit, score or
+    similarity percentage: a suggestion's tooltip says what speaks for and against it, the
+    optimizer says what its swaps improve, and similarity is a band ("reads much like your deck",
+    "does nearly the same thing"). Ratings still order every list. (doc 76; `labels.test.ts`)
 
 ## Open decisions (found while writing this page)
 

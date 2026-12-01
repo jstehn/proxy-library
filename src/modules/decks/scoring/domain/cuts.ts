@@ -12,6 +12,7 @@ import {
   type ProfileLine,
   type TargetedTag,
 } from "@/modules/decks/core/client";
+import { CLOSE_TO_DECK, closeness, type Closeness } from "./closeness";
 import { rateCard } from "./rate";
 import {
   deckProfile,
@@ -68,7 +69,7 @@ export type CutReason =
   /** You don't own every copy. */
   | Readonly<{ kind: "notOwned"; short: number }>
   /** Strong text similarity to other cards in the deck (design doc 53). */
-  | Readonly<{ kind: "embedSim"; similarityPct: number }>;
+  | Readonly<{ kind: "embedSim"; closeness: Closeness }>;
 
 export type RankedCut = Readonly<{
   oracleId: string;
@@ -87,7 +88,8 @@ const STAPLE_INCLUSION = 0.25;
 
 /**
  * The deck's cut candidates, the card that helps the deck least first: main-deck cards that
- * aren't lands (invariant 4). Equal ratings put the cards you don't own first, then sort by name,
+ * aren't lands (invariant 4). A card whose role the deck is short of comes after the rest (design
+ * doc 76), unless it is over the target bracket. Equal ratings put the cards you don't own first, then sort by name,
  * then oracle id (invariant 5).
  */
 export function rankCuts(lines: readonly CutLine[], context: CutContext): RankedCut[] {
@@ -147,16 +149,22 @@ export function rankCuts(lines: readonly CutLine[], context: CutContext): Ranked
       const edhrec = edhrecReason(line.edhrec, 0.15, STAPLE_INCLUSION);
       if (edhrec !== null) reasons.push(edhrec);
       if (line.embedSim != null && rating.parts.some((part) => part.kind === "embedSim")) {
-        reasons.push({ kind: "embedSim", similarityPct: Math.round(line.embedSim * 100) });
+        reasons.push({ kind: "embedSim", closeness: closeness(line.embedSim, CLOSE_TO_DECK) });
       }
+      // The guard rail (design doc 76, invariant 3): a card the deck is short of comes after
+      // every card it isn't, whatever its rating, unless it takes the deck over its bracket.
+      const protectedByRole =
+        !overBracket && reasons.some((reason) => reason.kind === "neededRole");
       return {
         cut: { oracleId: line.oracleId, name: line.name, reasons },
         logit: rating.logit,
+        protectedByRole,
         short,
       };
     })
     .sort(
       (a, b) =>
+        Number(a.protectedByRole) - Number(b.protectedByRole) ||
         a.logit - b.logit ||
         b.short - a.short ||
         a.cut.name.localeCompare(b.cut.name) ||

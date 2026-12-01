@@ -75,8 +75,11 @@ export {
   type SnapshotSummary,
 } from "./changes/client";
 export {
+  type CardRating,
+  type Closeness,
   type CutReason,
   deckProfile,
+  type DeckScore,
   type OptimizeResult,
   plural,
   rankCuts,

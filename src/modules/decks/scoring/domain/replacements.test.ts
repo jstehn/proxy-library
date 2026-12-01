@@ -38,7 +38,7 @@ describe("rankBudgetReplacements", () => {
 
     expect(ranked.map((r) => r.card.oracleId)).toEqual(["valid"]);
     expect(ranked[0]?.savedCents).toBe(1350);
-    expect(ranked[0]?.similarityPct).toBe(85);
+    expect(ranked[0]?.closeness).toBe("close");
   });
 
   it("ranks by blended similarity and deck rating, breaking ties deterministically", () => {

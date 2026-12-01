@@ -138,27 +138,17 @@ design doc (or joins a phase's design) and is removed from this list.
 
 ## Deck advice and card features (noticed during the refactor, 2026-11-20)
 
-- **Weights fitted for cuts.** P27 made one scorer (`rateCard`) serve suggestions, cuts and
-  draft-a-deck with one table fitted by `scripts/dev/fit-rating-weights.ts`. The fitted weight for
-  "fills a role the deck needs" is small, so a ramp spell (Rampant Growth) can be offered as a cut
-  while the deck is short of ramp; the "would leave a gap" reason still shows. Option: fit a
-  second set of weights on cut data (what players actually cut) and pass it to `rateCard` as a
-  preset.
-- **The builder's 0–100 rating badge.** The MCP tools no longer show scores or ranks (owner,
-  2026-11-19: they're idea generators, not authorities), but `suggestions-panel.tsx` still shows a
-  rating. Option: show the top reasons in words instead, like the tools.
-- **Similarity in words.** P27 dropped `similarityPct` from tool output. If "how alike" is useful,
-  say it in words ("same role and mana value") rather than a percentage.
-- **Reminder text in the tap-mana recognizer.** It reads printed text including reminder text, so a
-  card that makes Powerstone tokens counts as a mana source (kept in P11 to match old behaviour).
-  Fixing it is a recognizer change plus a `FEATURES_VERSION` bump and a backfill.
+- **Weights fitted for cuts.** Design doc 76 step 4: the guard rail shipped (a card the deck is
+  short of never ranks above one it isn't); `scripts/dev/fit-cut-weights.ts` fits cut weights on
+  precon cards × EDHREC inclusion once EDHREC data is synced, and they ship only if they beat the
+  suggestion weights on unseen precons. First run (2026-11-30, 4 precons with data): no gain,
+  so only the guard rail shipped.
 - **A "French vanilla" recognizer** (creatures whose only abilities are keywords) was dropped from
   P14 until a feature needs it, for example the drafter treating them as simple bodies.
 - **Unused tables.** `goldfish_sessions`, `card_packages` and `card_package_entries` stayed when P24
   removed their features. A migration can drop them once the owner is sure the features won't
   return.
-- **Role targets for 60-card decks from real decklists.** P36 found published 60-card numbers only
-  for removal (4–8) and lands; ramp, draw and sweepers have no good source (most figures are
-  Commander). Option: compute medians per format and archetype from tournament decklists (MTGJSON's
-  deck files, or recorded event lists), using the app's own role tags, and set `FORMAT_RULES` from
-  them, still as guides.
+- **Role targets for 60-card decks from real decklists.** `scripts/dev/sixty-card-role-targets.ts`
+  (design doc 76 step 6) prints median role counts from MTGJSON deck lists or a recorded file of
+  tournament decklists. The only offline source, Wizards' 26 Event Decks, gives ramp 1, draw 2,
+  removal 7, wipes 0 against the guide's 4/6/6/2; `FORMAT_RULES` waits for real tournament lists.
