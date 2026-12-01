@@ -6,7 +6,7 @@ import { Alert, SubmitButton } from "@/ui/form";
 import { LocalTime } from "@/ui/local-time";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
 import { createDraftAction, joinDraftAction } from "./actions";
-import { boosterLabel, timerLabel } from "./labels";
+import { boosterLabel, styleLabel, timerLabel } from "./labels";
 import { Select } from "@/ui/field";
 import { Card } from "@/ui/card";
 import { Page } from "@/ui/page";
@@ -14,7 +14,6 @@ import { EmptyState } from "@/ui/empty-state";
 import { buttonClass } from "@/ui/button";
 
 const TIMER_CHOICES = [30, 45, 60, 90, 120, 180, 300];
-const PACKS_PER_PLAYER = 3;
 
 function StatusBadge(props: { status: DraftSummary["status"] }) {
   const style =
@@ -34,7 +33,7 @@ function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
       <SetSymbol keyruneCode={draft.keyruneCode} className="text-xl" />
       <Link href={`/drafts/${draft.id}`} className="font-medium underline">
-        {draft.setName}
+        {draft.setName} {styleLabel(draft.style)}
       </Link>
       <StatusBadge status={draft.status} />
       <span className="text-muted text-sm">
@@ -73,7 +72,7 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
   const seatedSomewhere = overview.open.some((draft) => draft.youAreSeated);
   const choices = boosters.flatMap((booster) => {
     const price = prices.get(`${booster.setCode}/${booster.boosterType}`);
-    return price === undefined ? [] : [{ ...booster, fee: Cents.of(price * PACKS_PER_PLAYER) }];
+    return price === undefined ? [] : [{ ...booster, packPrice: Cents.of(price) }];
   });
 
   return (
@@ -83,8 +82,9 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
         <h1 className="text-2xl font-semibold">Drafts</h1>
         <p className="text-muted text-sm">
           Draft live with the playgroup: everyone opens a pack, takes a card and passes the rest,
-          for three packs. The entry fee is the price of the packs, and every card you take is
-          yours. When it ends, your draft deck is waiting in{" "}
+          for three packs. Or play Sealed: everyone opens six packs and builds from those, alone or
+          together. The entry fee is the price of the packs, and every card you take is yours. When
+          it ends, your deck is waiting in{" "}
           <Link href="/decks?show=drafts" className="underline">
             Decks
           </Link>
@@ -108,7 +108,7 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
 
       {!seatedSomewhere && (
         <Card as="section" padding="lg" stack>
-          <h2 className="font-medium">Host a draft</h2>
+          <h2 className="font-medium">Host a draft or Sealed</h2>
           {choices.length === 0 ? (
             <p className="text-muted text-sm">
               No set with a draft booster is enabled and priced. An admin can enable one.
@@ -124,12 +124,19 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
                       value={`${choice.setCode}/${choice.boosterType}`}
                     >
                       {choice.setName} ({boosterLabel(choice.boosterType)}):{" "}
-                      {Cents.format(choice.fee)} to enter
+                      {Cents.format(choice.packPrice)} a pack
                     </option>
                   ))}
                 </Select>
               </label>
               <div className="flex flex-wrap gap-4">
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="font-medium">Format</span>
+                  <Select name="style" defaultValue="booster">
+                    <option value="booster">Booster draft: 3 packs each</option>
+                    <option value="sealed">Sealed: 6 packs each, no picking</option>
+                  </Select>
+                </label>
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="font-medium">Players, at most</span>
                   <Select name="maxSeats" defaultValue={MAX_SEATS}>
@@ -156,9 +163,10 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
                 </label>
               </div>
               <p className="text-muted text-xs">
-                You pay the entry fee now and get it back if you close the lobby before it starts.
-                When the timer runs out, the app picks for you: a card that suits what you have.
-                Someone who loses their connection gets up to 5 extra minutes.
+                You pay the entry fee (the packs) now and get it back if you close the lobby before
+                it starts. When the timer runs out, the app picks for you: a card that suits what
+                you have. Someone who loses their connection gets up to 5 extra minutes. Sealed
+                needs no timer and can start with just you.
               </p>
               <div>
                 <SubmitButton pendingText="Opening the lobby…">Host and pay the fee</SubmitButton>

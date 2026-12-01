@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { SetCode } from "@/modules/catalog";
 import {
+  DRAFT_STYLE_NAMES,
   DraftId,
   describeDraftError,
   type CardRef,
@@ -43,13 +44,15 @@ function backTo(path: string, error: DraftError): string {
 export const createDraftAction = formRedirect(
   z.object({
     booster: z.string().default(""),
+    style: z.enum(DRAFT_STYLE_NAMES).default("booster"),
     secondsPerPick: z.string().default(""),
     maxSeats: z.coerce.number(),
   }),
-  async ({ actor, capabilities }, { booster, secondsPerPick, maxSeats }) => {
+  async ({ actor, capabilities }, { booster, style, secondsPerPick, maxSeats }) => {
     const [setCode, boosterType] = booster.split("/");
     if (!setCode || !boosterType) return `${DRAFTS_PATH}?error=Choose+a+set+to+draft.`;
     const result = await capabilities.drafts.createDraft(actor, {
+      style,
       setCode: SetCode.of(setCode),
       boosterType,
       maxSeats,

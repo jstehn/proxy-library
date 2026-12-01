@@ -7,7 +7,7 @@ import { Alert } from "@/ui/form";
 import { Page } from "@/ui/page";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
 import { DRAFTS_PATH } from "../paths";
-import { boosterLabel, timerLabel } from "../labels";
+import { boosterLabel, styleLabel, timerLabel } from "../labels";
 import { Dealing, RevealLog, type Names } from "./_components/conspiracy";
 import { Drafting } from "./_components/drafting";
 import { loreSources, printingIdsIn } from "./_components/draft-sources";
@@ -62,7 +62,7 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
         </Link>
         <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
           <SetSymbol keyruneCode={view.keyruneCode} />
-          {view.setName} draft
+          {view.setName} {styleLabel(view.style)}
           {isLive && <LiveUpdates draftId={view.id} version={view.version} />}
         </h1>
         <p className="text-muted text-sm">

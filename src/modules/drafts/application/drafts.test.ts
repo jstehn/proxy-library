@@ -521,3 +521,47 @@ describe("drafting with bots (an admin's test, rule 16)", () => {
     expect(events.recorded).toEqual([]);
   });
 });
+
+describe("Sealed (design doc 77)", () => {
+  it("charges six packs, starts with one player, and gives a deck of the whole pool", async () => {
+    const created = await drafts.createDraft(alice, {
+      style: "sealed",
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 1,
+      secondsPerPick: 90,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+    expect(draftOf(draftId).entryFee).toBe(2 * FEE);
+    // Nobody picks in Sealed: the timer is off whatever the host chose.
+    expect(draftOf(draftId).timer).toEqual({ kind: "off" });
+
+    expect(await drafts.startDraft(alice, draftId)).toEqual({ ok: true, value: undefined });
+    const draft = draftOf(draftId);
+    expect(draft.status).toBe("finished");
+    expect(draft.packs).toHaveLength(6);
+    const pool = poolOf(draft, 0);
+    expect(pool.length + draft.basicsHandedOut.length).toBe(6 * 14);
+    // Every card went into Alice's collection.
+    for (const card of pool) {
+      expect(collection.quantity(alice.userId, card.printingId, card.finish)).toBeGreaterThan(0);
+    }
+    const deckId = repository.deckOf(draftId, alice.userId);
+    const deck = deckId === undefined ? undefined : deckRepository.get(deckId);
+    expect(deck?.name).toBe("Test Set sealed, 2 Oct");
+    const main = (deck?.entries ?? []).filter((entry) => entry.board === "main");
+    expect(main.reduce((sum, entry) => sum + entry.quantity, 0)).toBe(40);
+  });
+
+  it("still needs two players for a booster draft", async () => {
+    expect(
+      await drafts.createDraft(alice, {
+        setCode: SetCode.of("TST"),
+        boosterType: "play",
+        maxSeats: 1,
+        secondsPerPick: 90,
+      }),
+    ).toEqual({ ok: false, error: { kind: "SeatsInvalid", minimum: 2, maximum: 8 } });
+  });
+});

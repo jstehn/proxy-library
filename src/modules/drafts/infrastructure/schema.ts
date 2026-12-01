@@ -57,7 +57,7 @@ export const drafts = pgTable(
       "drafts_status_known",
       sql`${table.status} in ('lobby', 'drafting', 'dealing', 'finished', 'cancelled')`,
     ),
-    check("drafts_style_known", sql`${table.style} in ('booster')`),
+    check("drafts_style_known", sql`${table.style} in ('booster', 'sealed', 'cube')`),
     check("drafts_seats", sql`${table.maxSeats} between 2 and 8`),
     check(
       "drafts_timer",

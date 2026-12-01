@@ -48,7 +48,7 @@ export function describeDraftError(error: DraftError): string {
     case "NotHost":
       return "Only the host can do that.";
     case "TooFewPlayers":
-      return `A draft needs at least ${error.minimum} players.`;
+      return `This needs at least ${error.minimum} players.`;
     case "StalePick":
       return "That pick is out of date: here's your pack now.";
     case "NotAway":

@@ -60,7 +60,7 @@ import {
   type StepContext,
   type StepError,
 } from "../domain/steps";
-import { DRAFT_STYLES } from "../domain/style";
+import { DRAFT_STYLES, type DraftStyleName } from "../domain/style";
 import {
   AWAY_AFTER_SECONDS,
   markPresence as markSeatPresence,
@@ -78,6 +78,8 @@ import { loadFacts, makeDeckFor, settle } from "./settle";
 // decks). Every change goes through the pure domain, then bots act, then `settle` saves it.
 
 export type CreateDraftInput = Readonly<{
+  /** Booster draft (the default) or Sealed (design doc 77). */
+  style?: DraftStyleName;
   setCode: SetCode;
   boosterType: string;
   maxSeats: number;
@@ -169,7 +171,7 @@ async function chargeFee(
     userId: actor.userId,
     amount: draft.entryFee,
     kind: "draft_entry",
-    note: `${await services.draftCatalog.setName(draft.setCode)} draft${forWhom}`,
+    note: `${await services.draftCatalog.setName(draft.setCode)} ${DRAFT_STYLES[draft.style].noun}${forWhom}`,
     ref: `draft:${draft.id}`,
     now,
   });
@@ -304,9 +306,11 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     actor: Actor,
     input: CreateDraftInput,
   ): Promise<Result<DraftId, CreateDraftError>> {
-    const maxSeats = checkSeats(input.maxSeats);
+    const style = input.style ?? "booster";
+    const maxSeats = checkSeats(input.maxSeats, style);
     if (!maxSeats.ok) return maxSeats;
-    const timer = checkTimer(input.secondsPerPick);
+    // Nobody picks in Sealed, so there's nothing to time.
+    const timer = checkTimer(DRAFT_STYLES[style].drafted ? input.secondsPerPick : null);
     if (!timer.ok) return timer;
 
     return unitOfWork.run<DraftId, CreateDraftError>(async (services) => {
@@ -321,11 +325,12 @@ export function makeDrafts(dependencies: DraftsDependencies) {
       const now = clock.now();
       const fresh = newDraft({
         hostId: actor.userId,
+        style,
         setCode: input.setCode,
         boosterType: input.boosterType,
         maxSeats: maxSeats.value,
         timer: timer.value,
-        entryFee: Cents.of(packPrice * DRAFT_STYLES.booster.packsPerPlayer),
+        entryFee: Cents.of(packPrice * DRAFT_STYLES[style].packsPerPlayer),
         now,
       });
       const draftId = await services.drafts.create(fresh);
@@ -365,7 +370,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
           userId: refund.userId,
           amount: refund.amount,
           kind: "draft_refund",
-          note: `${setName} draft`,
+          note: `${setName} ${DRAFT_STYLES[draft.style].noun}`,
           ref: `draft:${draft.id}`,
           now,
         });
@@ -659,7 +664,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
         userId: removed.value.refund.userId,
         amount: removed.value.refund.amount,
         kind: "draft_refund",
-        note: `${await services.draftCatalog.setName(draft.setCode)} draft (Bot ${input.botNumber})`,
+        note: `${await services.draftCatalog.setName(draft.setCode)} ${DRAFT_STYLES[draft.style].noun} (Bot ${input.botNumber})`,
         ref: `draft:${draft.id}`,
         now,
       });

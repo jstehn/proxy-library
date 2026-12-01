@@ -7,6 +7,7 @@ import type { DraftCardFacts, FactsLookup } from "../domain/auto-pick";
 import { planBasicLands } from "../domain/basics";
 import { isBot, poolOf, type Draft, type DraftCard, type Seat } from "../domain/draft";
 import type { CardNoLongerOwned } from "../domain/errors";
+import { DRAFT_STYLES } from "../domain/style";
 import { suggestBuild } from "../domain/suggested-build";
 import type { DeckId, TooManyDecks } from "@/modules/decks";
 import type { DraftsServices } from "./ports";
@@ -79,7 +80,7 @@ export async function makeDeckFor(
   });
   const made = await createDeckInTransaction(services, {
     ownerId: seat.userId,
-    name: `${setName} draft, ${DATE_FORMAT.format(draft.startedAt ?? now)}`,
+    name: `${setName} ${DRAFT_STYLES[draft.style].noun}, ${DATE_FORMAT.format(draft.startedAt ?? now)}`,
     format: "limited",
     origin: { kind: "draft", draftId: draft.id },
     cards: [

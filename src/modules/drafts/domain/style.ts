@@ -1,26 +1,45 @@
-// How a draft runs (design doc 17, section 3). Only the classic booster draft exists today; cube,
-// Rochester or Winston drafts become new rows in this table (the Strategy pattern, as data), so
-// the rest of the domain asks the style instead of assuming "three packs, left-right-left".
+// How a draft runs (design doc 17, section 3; design doc 77). Each way of playing limited is a row
+// in this table (the Strategy pattern, as data), so the rest of the domain asks the style instead
+// of assuming "three packs, left-right-left". Rochester or Winston drafts would be new rows.
 
-export const DRAFT_STYLE_NAMES = ["booster"] as const;
+export const DRAFT_STYLE_NAMES = ["booster", "sealed"] as const;
 export type DraftStyleName = (typeof DRAFT_STYLE_NAMES)[number];
 
 export type PassDirection = "left" | "right";
 
 export type DraftStyle = Readonly<{
-  /** How many packs each player opens: one per round. */
+  /** How players and notes name it: "Bloomburrow draft", "Bloomburrow sealed". */
+  noun: string;
+  /** How many packs each player opens: one per round when drafting. */
   packsPerPlayer: number;
+  /** False for Sealed: every card goes straight to the pool of the player who opened it. */
+  drafted: boolean;
+  /** The fewest players it can start with. */
+  minSeats: number;
   /** Which way packs travel in a round (rounds count from 1). */
   passDirection(round: number): PassDirection;
 }>;
 
 const boosterDraft: DraftStyle = {
+  noun: "draft",
   packsPerPlayer: 3,
+  drafted: true,
+  minSeats: 2,
   passDirection: (round) => (round % 2 === 0 ? "right" : "left"),
+};
+
+/** Six packs each, opened at once, no passing; one player can play it alone (design doc 77). */
+const sealedPool: DraftStyle = {
+  noun: "sealed",
+  packsPerPlayer: 6,
+  drafted: false,
+  minSeats: 1,
+  passDirection: () => "left",
 };
 
 export const DRAFT_STYLES: Readonly<Record<DraftStyleName, DraftStyle>> = {
   booster: boosterDraft,
+  sealed: sealedPool,
 };
 
 /**

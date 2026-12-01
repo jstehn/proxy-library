@@ -17,6 +17,8 @@ export type DraftSummary = Readonly<{
   setName: string;
   keyruneCode: string;
   boosterType: string;
+  /** "booster" or "sealed" (design doc 77). */
+  style: string;
   status: DraftStatusName;
   hostName: string;
   seats: number;
@@ -36,6 +38,7 @@ type SummaryRow = {
   set_name: string;
   keyrune_code: string;
   booster_type: string;
+  style: string;
   status: DraftStatusName;
   host_name: string;
   seats: number;
@@ -49,7 +52,7 @@ type SummaryRow = {
 };
 
 const SUMMARY_COLUMNS = (userId: UserId) => sql`
-  d.id, d.set_code, s.name as set_name, s.keyrune_code, d.booster_type, d.status,
+  d.id, d.set_code, s.name as set_name, s.keyrune_code, d.booster_type, d.style, d.status,
   h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick, d.created_at,
   d.finished_at,
   (select count(*)::int from draft_seats x where x.draft_id = d.id) as seats,
@@ -65,6 +68,7 @@ function toSummary(row: SummaryRow): DraftSummary {
     setName: row.set_name,
     keyruneCode: row.keyrune_code,
     boosterType: row.booster_type,
+    style: row.style,
     status: row.status,
     hostName: row.host_name,
     seats: row.seats,
@@ -206,6 +210,8 @@ export type DraftView = Readonly<{
   setName: string;
   keyruneCode: string;
   boosterType: string;
+  /** "booster" or "sealed" (design doc 77). */
+  style: string;
   status: DraftStatusName;
   isHost: boolean;
   hostName: string;
@@ -300,6 +306,7 @@ export async function view(
     setName: draft.set_name,
     keyruneCode: draft.keyrune_code,
     boosterType: draft.booster_type,
+    style: draft.style,
     status: draft.status,
     isHost: draft.host_id === userId,
     hostName: draft.host_name,

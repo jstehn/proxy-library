@@ -10,6 +10,16 @@ export function boosterLabel(boosterType: string): string {
   return BOOSTER_NAMES[boosterType] ?? boosterType;
 }
 
+const STYLE_NAMES: Readonly<Record<string, string>> = {
+  booster: "draft",
+  sealed: "sealed",
+};
+
+/** "draft" or "sealed", as in "Bloomburrow sealed". */
+export function styleLabel(style: string): string {
+  return STYLE_NAMES[style] ?? style;
+}
+
 export function timerLabel(secondsPerPick: number | null): string {
   if (secondsPerPick === null) return "no pick timer";
   if (secondsPerPick % 60 === 0) {

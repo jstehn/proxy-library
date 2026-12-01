@@ -308,3 +308,29 @@ describe("dealt basics", () => {
     expect(draft.basicsHandedOut).toEqual(basics);
   });
 });
+
+describe("Sealed (design doc 77)", () => {
+  it("puts every card in its opener's pool, in order, and finishes at once", () => {
+    const lobby = sampleLobby(["alice"], { style: "sealed" });
+    expect(checkCanStart(lobby, UserId.of("alice")).ok).toBe(true);
+    const sealed = startDraft(lobby, samplePacks(1, 6), at(60));
+    expect(sealed.status).toBe("finished");
+    expect(sealed.finishedAt).toEqual(at(60));
+    const pool = poolOf(sealed, 0);
+    expect(pool).toHaveLength(18);
+    expect(pool.map((card) => card.pick?.pickNumber)).toEqual(
+      Array.from({ length: 18 }, (_, index) => index + 1),
+    );
+    expect(queueOf(sealed, 0)).toEqual([]);
+  });
+
+  it("allows one seat for Sealed only", () => {
+    expect(checkSeats(1, "sealed").ok).toBe(true);
+    expect(checkSeats(1, "booster").ok).toBe(false);
+    const alone = sampleLobby(["alice"]);
+    expect(checkCanStart(alone, UserId.of("alice"))).toEqual({
+      ok: false,
+      error: { kind: "TooFewPlayers", minimum: 2 },
+    });
+  });
+});

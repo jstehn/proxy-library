@@ -10,6 +10,7 @@ import {
   type OpenedPack,
   type PickTimer,
 } from "../domain/draft";
+import type { DraftStyleName } from "../domain/style";
 
 // Sample drafts and cards for tests.
 
@@ -19,12 +20,13 @@ const FEE = Cents.of(1647); // three packs at $5.49
 /** A lobby hosted by the first player, with the others joined a second apart. */
 export function sampleLobby(
   players: readonly string[],
-  options: { timer?: PickTimer; maxSeats?: number } = {},
+  options: { timer?: PickTimer; maxSeats?: number; style?: DraftStyleName } = {},
 ): Draft {
   const [host, ...others] = players;
   let draft: Draft = {
     ...newDraft({
       hostId: UserId.of(host),
+      style: options.style,
       setCode: SetCode.of("TST"),
       boosterType: "play",
       maxSeats: options.maxSeats ?? 8,
