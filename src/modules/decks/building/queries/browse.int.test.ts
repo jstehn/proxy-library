@@ -111,6 +111,36 @@ describe("browsing the collection for a deck", () => {
     expect(red.total).toBe(1);
   });
 
+  it("sorts by value, most valuable first, for your cards and for every card", async () => {
+    const prices: Record<string, number> = {
+      "Banishing Light": 900,
+      "Agate Assault": 50,
+      "Wick, the Whorled Mind": 2500,
+    };
+    // A day after any fixture price, so these are the newest; removed again afterwards.
+    for (const [name, cents] of Object.entries(prices))
+      await db.execute(sql`
+        insert into price_snapshots (printing_id, finish, day, usd_cents)
+        select p.id, f.finish, '2099-01-01', ${cents}
+          from printings p cross join (values ('nonfoil'), ('foil'), ('etched')) f(finish)
+         where p.name = ${name}`);
+    try {
+      const deckId = await newDeck("casual");
+      const mine = names(await browse(deckId, { sort: "value", onlyLegal: false }));
+      expect(mine.slice(0, 3)).toEqual([
+        "Wick, the Whorled Mind",
+        "Banishing Light",
+        "Agate Assault",
+      ]);
+      const every = await browse(deckId, { source: "all", sort: "value", onlyLegal: false });
+      const cents = every.cards.map((card) => card.priceCents).filter((price) => price !== null);
+      expect(cents).toEqual([...cents].sort((first, second) => second - first));
+      expect(every.cards[0].priceCents).not.toBeNull();
+    } finally {
+      await db.execute(sql`delete from price_snapshots where day = '2099-01-01'`);
+    }
+  });
+
   it("refuses someone else's deck", async () => {
     const deckId = await newDeck("casual");
     const others = await browseCollection(db, actor("someone").userId, {

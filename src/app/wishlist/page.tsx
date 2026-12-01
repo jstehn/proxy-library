@@ -12,12 +12,11 @@ import { Alert } from "@/ui/form";
 import { LocalTime } from "@/ui/local-time";
 import { removeWishAction, setWishlistSharingAction } from "./actions";
 import { offerLabel } from "./labels";
-import { BuyWishForm, EditWishForm, RemoveWishButton } from "./wish-forms";
+import { BuyWishForm, EditWishForm, RemoveWishButton, WishArt, WishPrinting } from "./wish-forms";
 import { readPage } from "@/server/page-instance";
 import { Button } from "@/ui/button";
 import { Page } from "@/ui/page";
 import { Price } from "@/ui/mtg/price";
-import { CardImage } from "@/ui/mtg/card-image";
 
 // The Wishlist page (design doc 26, section 9): each wish at today's price, how far your money
 // is from it, and buying it.
@@ -154,75 +153,66 @@ function WishRow(props: { line: WishLine }) {
 
   return (
     <li className={`flex gap-3 rounded-lg border p-3 ${highlight}`}>
-      {printingId !== null ? (
-        <CardImage
-          src={`/api/images/${printingId}/small/front`}
-          decorative
-          width={146}
-          height={204}
-          loading="lazy"
-          className="bg-surface-raised aspect-[146/204] w-16 shrink-0 self-start rounded-[4.5%] sm:w-20"
-        />
-      ) : (
-        <div className="bg-surface-raised aspect-[146/204] w-16 shrink-0 self-start rounded-[4.5%] sm:w-20" />
-      )}
+      <WishPrinting printingId={printingId}>
+        <WishArt />
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h2 className="font-medium">
-            {printingId !== null ? (
-              <Link href={`/cards/${printingId}`} className="hover:underline">
-                {line.name}
-              </Link>
-            ) : (
-              line.name
-            )}
-          </h2>
-          <span className="text-muted text-xs tabular-nums">
-            own {line.owned} of {wish.quantity}
-          </span>
-        </div>
-        <p className="text-muted text-xs">
-          {targetText(wish.target)}
-          {wish.note && <> · &ldquo;{wish.note}&rdquo;</>}
-        </p>
-
-        {offer !== null && line.missing > 0 && (
-          <p className="tabular-nums">
-            {offerLabel(offer)} ·{" "}
-            <strong>
-              <Price cents={offer.price} />
-            </strong>{" "}
-            each
-            <PriceChange cents={line.changeSinceSaved} />
-            {wish.targetPrice !== null && (
-              <span className={line.atTarget ? "text-success-text" : "text-muted"}>
-                {" "}
-                · target {Cents.format(wish.targetPrice)}
-                {line.atTarget && " ✓"}
-              </span>
-            )}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="font-medium">
+              {printingId !== null ? (
+                <Link href={`/cards/${printingId}`} className="hover:underline">
+                  {line.name}
+                </Link>
+              ) : (
+                line.name
+              )}
+            </h2>
+            <span className="text-muted text-xs tabular-nums">
+              own {line.owned} of {wish.quantity}
+            </span>
+          </div>
+          <p className="text-muted text-xs">
+            {targetText(wish.target)}
+            {wish.note && <> · &ldquo;{wish.note}&rdquo;</>}
           </p>
-        )}
 
-        <Status status={line.status} total={line.total} missing={line.missing} />
+          {offer !== null && line.missing > 0 && (
+            <p className="tabular-nums">
+              {offerLabel(offer)} ·{" "}
+              <strong>
+                <Price cents={offer.price} />
+              </strong>{" "}
+              each
+              <PriceChange cents={line.changeSinceSaved} />
+              {wish.targetPrice !== null && (
+                <span className={line.atTarget ? "text-success-text" : "text-muted"}>
+                  {" "}
+                  · target {Cents.format(wish.targetPrice)}
+                  {line.atTarget && " ✓"}
+                </span>
+              )}
+            </p>
+          )}
 
-        {line.missing > 0 && line.options.length > 0 && (
-          <BuyWishForm
-            wishId={wish.id}
-            options={line.options}
-            missing={line.missing}
-            name={line.name}
-          />
-        )}
-        <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-          <EditWishForm wish={wish} />
-          <form action={removeWishAction}>
-            <input type="hidden" name="wishId" value={wish.id} />
-            <RemoveWishButton />
-          </form>
+          <Status status={line.status} total={line.total} missing={line.missing} />
+
+          {line.missing > 0 && line.options.length > 0 && (
+            <BuyWishForm
+              wishId={wish.id}
+              options={line.options}
+              missing={line.missing}
+              name={line.name}
+            />
+          )}
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <EditWishForm wish={wish} />
+            <form action={removeWishAction}>
+              <input type="hidden" name="wishId" value={wish.id} />
+              <RemoveWishButton />
+            </form>
+          </div>
         </div>
-      </div>
+      </WishPrinting>
     </li>
   );
 }

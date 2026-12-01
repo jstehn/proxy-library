@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { createContext, useActionState, useContext, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { FinishPreference, Offer, Wish } from "@/modules/wishlist";
 import type { FormState } from "@/server/form-action";
@@ -10,6 +10,7 @@ import { Alert, SubmitButton } from "@/ui/form";
 import { addWishAction, buyWishAction, updateWishAction, wishForShortCardsAction } from "./actions";
 import { FINISH_NAMES, offerLabel } from "./labels";
 import { Input, Select } from "@/ui/field";
+import { CardImage } from "@/ui/mtg/card-image";
 
 // The wishlist's forms (design doc 26, section 9): buying a wish, changing it, and adding one
 // from a card's page.
@@ -23,6 +24,37 @@ const PREFERENCE_OPTIONS: readonly (readonly [FinishPreference, string])[] = [
 ];
 
 const offerKey = (offer: Offer) => `${offer.printingId}/${offer.finish}`;
+
+/** The printing a wish row shows: the one picked in its buy menu, so the art previews the choice. */
+type ShownPrinting = Readonly<{ printingId: string | null; show: (printingId: string) => void }>;
+const ShownPrintingContext = createContext<ShownPrinting | null>(null);
+
+/** Holds the printing a wish row's art shows; starts at today's offer (or the printing wished for). */
+export function WishPrinting(props: { printingId: string | null; children: ReactNode }) {
+  const [printingId, setPrintingId] = useState(props.printingId);
+  return (
+    <ShownPrintingContext.Provider value={{ printingId, show: setPrintingId }}>
+      {props.children}
+    </ShownPrintingContext.Provider>
+  );
+}
+
+/** The wish row's card art, following the printing chosen in its buy menu. */
+export function WishArt() {
+  const printingId = useContext(ShownPrintingContext)?.printingId ?? null;
+  const box = "bg-surface-raised aspect-[146/204] w-16 shrink-0 self-start rounded-[4.5%] sm:w-20";
+  if (printingId === null) return <div className={box} />;
+  return (
+    <CardImage
+      src={`/api/images/${printingId}/small/front`}
+      decorative
+      width={146}
+      height={204}
+      loading="lazy"
+      className={box}
+    />
+  );
+}
 
 function Numbers(props: {
   max: number;
@@ -59,6 +91,7 @@ export function BuyWishForm(props: {
 }) {
   const [state, formAction] = useActionState(buyWishAction, initialState);
   const [chosenKey, setChosenKey] = useState(offerKey(props.options[0]));
+  const shownPrinting = useContext(ShownPrintingContext);
   const [quantity, setQuantity] = useState(props.missing);
   // The best offer can change after a purchase or a sync; fall back to it if the choice went.
   const chosen = props.options.find((option) => offerKey(option) === chosenKey) ?? props.options[0];
@@ -76,7 +109,11 @@ export function BuyWishForm(props: {
           <Select
             aria-label={`Which printing of ${props.name} to buy`}
             value={offerKey(chosen)}
-            onChange={(event) => setChosenKey(event.target.value)}
+            onChange={(event) => {
+              setChosenKey(event.target.value);
+              const option = props.options.find((each) => offerKey(each) === event.target.value);
+              if (option !== undefined) shownPrinting?.show(option.printingId);
+            }}
             className="max-w-full"
           >
             {props.options.map((option) => (

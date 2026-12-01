@@ -1,5 +1,5 @@
 "use client";
-import type { Dispatch } from "react";
+import { useState, type Dispatch } from "react";
 import type { Format, SuggestionCard } from "@/modules/decks";
 import { copyLimitFor, formatRules } from "@/modules/decks/client";
 import {
@@ -42,6 +42,10 @@ export function SelectionSheet(props: {
   const selectedCopyLimit =
     selection.copyLimit ?? copyLimitFor(props.format, deck.rules[selection.oracleId]);
   const ownLines = deck.lines.filter((line) => line.oracleId === selection.oracleId);
+  // The printing just chosen in the picker, so the card above shows its art (for this card only).
+  const [preview, setPreview] = useState<{ oracleId: string; printingId: string } | null>(null);
+  const shownPrintingId =
+    preview?.oracleId === selection.oracleId ? preview.printingId : selection.printingId;
 
   return (
     <>
@@ -61,7 +65,11 @@ export function SelectionSheet(props: {
         }
       >
         <SelectedCard
-          selection={{ ...selection, inDeck: copiesOnBoards(deck, selection.oracleId) }}
+          selection={{
+            ...selection,
+            printingId: shownPrintingId,
+            inDeck: copiesOnBoards(deck, selection.oracleId),
+          }}
           detail={selected.detail}
           quantity={selected.quantity}
           onQuantity={(quantity) => dispatch({ type: "quantityChosen", quantity })}
@@ -115,6 +123,11 @@ export function SelectionSheet(props: {
               lines={ownLines}
               onChosen={changes.printingChosen}
               onError={(text) => changes.showMessage({ tone: "error", text })}
+              onPreview={(printingId) =>
+                setPreview(
+                  printingId === null ? null : { oracleId: selection.oracleId, printingId },
+                )
+              }
             />
           </div>
         )}

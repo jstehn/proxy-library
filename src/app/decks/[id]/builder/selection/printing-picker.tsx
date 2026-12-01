@@ -34,9 +34,11 @@ type Props = Readonly<{
   lines: readonly DeckLine[];
   onChosen: (deck: BuilderDeck, message: string) => void;
   onError: (message: string) => void;
+  /** Shows the chosen printing's art on the selected card; null goes back to its own. */
+  onPreview: (printingId: string | null) => void;
 }>;
 
-export function PrintingPicker({ deckId, lines, onChosen, onError }: Props) {
+export function PrintingPicker({ deckId, lines, onChosen, onError, onPreview }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [printings, setPrintings] = useState<PrintingOption[] | "loading" | null>(null);
   const [board, setBoard] = useState<Board>(lines[0].board);
@@ -67,6 +69,7 @@ export function PrintingPicker({ deckId, lines, onChosen, onError }: Props) {
     setSaving(value);
     const [printingId, finish] = value.split(":") as [string, PrintingFinish];
     const pinned = value === AUTOMATIC ? null : { printingId, finish };
+    onPreview(pinned === null ? null : printingId);
     startSaving(async () => {
       const result = settle(
         await choosePrintingAction({ deckId, oracleId, board: line.board, pinned }),
@@ -74,6 +77,7 @@ export function PrintingPicker({ deckId, lines, onChosen, onError }: Props) {
       );
       setSaving(null);
       if (!result.ok) {
+        onPreview(null);
         onError(result.error.message);
         return;
       }

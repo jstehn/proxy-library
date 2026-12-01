@@ -20,7 +20,7 @@ import { STANDARD_FIRST } from "@/modules/decks/core";
 /** A color of Magic: "W", "U", "B", "R" or "G". */
 
 const BROWSE_PAGE_SIZE = 60;
-export const BROWSE_SORTS = ["name", "manaValue", "color", "type", "newest"] as const;
+export const BROWSE_SORTS = ["name", "manaValue", "color", "type", "newest", "value"] as const;
 export type BrowseSort = (typeof BROWSE_SORTS)[number];
 /** What the grid searches: the cards you own, or every card for sale (design doc 29). */
 export const BROWSE_SOURCES = ["mine", "all"] as const;
@@ -89,11 +89,12 @@ export async function deckBrowseContext(
 }
 
 /**
- * The grid's ORDER BY for a printing "p" of each card. `newest` is the card's "newest" date (when
- * you last got one, or for every card the newest set it's in), and `oracleId` breaks name ties so
- * no card lands on two pages.
+ * The grid's ORDER BY for a printing "p" of each card. `keys.newest` is the card's "newest" date
+ * (when you last got one, or for every card the newest set it's in), `keys.value` its price in
+ * cents, and `keys.oracleId` breaks name ties so no card lands on two pages.
  */
-function orderBy(sort: BrowseSort, newest: SQL, oracleId: SQL): SQL {
+function orderBy(sort: BrowseSort, sortKeys: SortKeys): SQL {
+  const { newest, value, oracleId } = sortKeys;
   const keys: Record<BrowseSort, SQL> = {
     name: sql`p.name`,
     manaValue: sql`p.mana_value, p.name`,
@@ -111,9 +112,13 @@ function orderBy(sort: BrowseSort, newest: SQL, oracleId: SQL): SQL {
                 when p.type_line ~ '\\mLand\\M' then 7
                 else 8 end, p.mana_value, p.name`,
     newest: sql`${newest} desc nulls last, p.name`,
+    value: sql`${value} desc nulls last, p.name`,
   };
   return sql`${keys[sort]}, ${oracleId}`;
 }
+
+/** The per-card columns the sorts read besides the printing's own (see `orderBy`). */
+type SortKeys = Readonly<{ newest: SQL; value: SQL; oracleId: SQL }>;
 
 /** One page of the cards that match the search and colors, for one of your decks. */
 export async function browseCollection(
@@ -153,49 +158,69 @@ export async function browseCollection(
 
   // One page of candidates: (oracle_id, printing_id shown, owned, owned_real, newest, total).
   const needOwnedNewest = input.source === "mine" && input.sort === "newest";
-  // Your cards: the printing shown is your most special copy, and it's the one searched.
+  // A price lookup per card is only worth it when sorting by value.
+  const sortsByValue = input.sort === "value";
+  // Your cards: the printing shown is your most special copy, and it's the one searched and valued.
+  const mineValue = sortsByValue
+    ? latestPrice("owned.printing_id", "owned.finish")
+    : sql`null::bigint`;
   const mineCandidates = sql`
     candidates as (
       select owned.oracle_id, owned.printing_id, owned.finish as owned_finish,
-             owned.owned, owned.owned_real, owned.newest,
+             owned.owned, owned.owned_real, owned.newest, ${mineValue} as value,
              count(*) over ()::int as total
         from owned join printings p on p.id = owned.printing_id
        where ${matches}
-       order by ${orderBy(input.sort, sql`owned.newest`, sql`owned.oracle_id`)}
+       order by ${orderBy(input.sort, { newest: sql`owned.newest`, value: mineValue, oracleId: sql`owned.oracle_id` })}
        limit ${BROWSE_PAGE_SIZE} offset ${offset}
     )`;
   // Every card for sale (design doc 29, section 9): group the matching printings by card, page
-  // the groups, and only then choose a printing for each of the 60 cards on the page.
+  // the groups, and only then choose a printing for each of the 60 cards on the page. Sorted by
+  // value, a card is worth your copy's price if you own it, or else its cheapest matching
+  // printing's in the finish the grid shows; that printing is then the one shown, so the prices on
+  // screen follow the order.
+  const allValue = sortsByValue
+    ? latestPrice(
+        "p.id",
+        sql`case when 'nonfoil' = any(p.finishes) then 'nonfoil' else p.finishes[1] end`,
+      )
+    : sql`null::bigint`;
+  const ownedValue = sortsByValue
+    ? sql`coalesce(${latestPrice("owned.printing_id", "owned.finish")}, p.value)`
+    : sql`null::bigint`;
   const allCandidates = sql`
     matching as (
-      -- One row per card: its newest matching printing. Every printing of a card has the same
-      -- name, mana value, colors and types, so this row can sort the card, and it carries only
-      -- the columns sorting needs (a narrow sort stays in memory).
+      -- One row per card: its newest matching printing (its cheapest when sorting by
+      -- value). Every printing of a card has the same name, mana value, colors and types, so this
+      -- row can sort the card, and it carries only the columns sorting needs (a narrow sort stays
+      -- in memory).
       select distinct on (p.oracle_id)
-             p.oracle_id, p.name, p.mana_value, p.color_identity, p.type_line,
-             s.release_date as newest
+             p.oracle_id, p.id as printing_id, p.name, p.mana_value, p.color_identity, p.type_line,
+             s.release_date as newest, ${allValue} as value
         from printings p join card_sets s on s.code = p.set_code and s.is_enabled
        where ${matches}
-       order by p.oracle_id, s.release_date desc nulls last
+       order by p.oracle_id, ${sortsByValue ? sql`${allValue} asc nulls last` : sql`s.release_date desc nulls last`}
     ),
     paged as (
       -- "p" here is the matching row, so the grid's ORDER BY (written for a printing) applies.
-      select p.oracle_id, p.newest, count(*) over ()::int as total
-        from matching p
-       order by ${orderBy(input.sort, sql`p.newest`, sql`p.oracle_id`)}
+      select p.oracle_id, p.printing_id, p.newest, ${ownedValue} as value,
+             count(*) over ()::int as total
+        from matching p left join owned on owned.oracle_id = p.oracle_id
+       order by ${orderBy(input.sort, { newest: sql`p.newest`, value: ownedValue, oracleId: sql`p.oracle_id` })}
        limit ${BROWSE_PAGE_SIZE} offset ${offset}
     ),
     candidates as (
       select paged.oracle_id,
-             -- Yours: your most special copy (rule 3). Otherwise the standard art among the
-             -- printings that match, so "s:mh3" shows the MH3 one (design doc 24, rule 2).
-             coalesce(owned.printing_id, (
+             -- Yours: your most special copy (rule 3). Sorted by value, the printing valued.
+             -- Otherwise the standard art among the printings that match, so "s:mh3" shows the
+             -- MH3 one (design doc 24, rule 2).
+             coalesce(owned.printing_id, ${sortsByValue ? sql`paged.printing_id` : sql`null`}, (
                select p.id from printings p join card_sets s on s.code = p.set_code and s.is_enabled
                 where p.oracle_id = paged.oracle_id and ${matches}
                 order by ${STANDARD_FIRST} limit 1)) as printing_id,
              owned.finish as owned_finish,
              coalesce(owned.owned, 0) as owned, coalesce(owned.owned_real, 0) as owned_real,
-             paged.newest, paged.total
+             paged.newest, paged.value, paged.total
         from paged left join owned on owned.oracle_id = paged.oracle_id
     )`;
 
@@ -286,7 +311,7 @@ export async function browseCollection(
                  case when 'nonfoil' = any(p.finishes) then 'nonfoil' else p.finishes[1] end
                ) as finish
       ) shown
-     order by ${orderBy(input.sort, sql`card.newest`, sql`card.oracle_id`)}
+     order by ${orderBy(input.sort, { newest: sql`card.newest`, value: sql`card.value`, oracleId: sql`card.oracle_id` })}
   `);
 
   const total = rows.rows[0]?.total ?? 0;

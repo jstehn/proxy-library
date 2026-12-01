@@ -15,6 +15,7 @@ const SORT_LABELS: Readonly<Record<BrowseSort, string>> = {
   color: "Color",
   type: "Type",
   newest: "Newest",
+  value: "Most valuable",
 };
 
 /** Quick filters: each button adds or removes a term in the search box. */
