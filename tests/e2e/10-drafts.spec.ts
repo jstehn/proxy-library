@@ -103,3 +103,24 @@ test("an admin tests a draft alone against a bot, which picks at once", async ({
   await expect(admin.getByText(/and the \d+ cards your bots picked/)).toBeVisible();
   await context.close();
 });
+
+test("an admin plays Sealed alone: six packs straight into a deck (design doc 77)", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext();
+  const admin = await context.newPage();
+  await signIn(admin, "admin");
+  await admin.getByRole("link", { name: "Drafts", exact: true }).click();
+  const host = admin.locator("form").filter({ hasText: "Format" });
+  await host.getByLabel("Format").selectOption("sealed");
+  await host.getByLabel("Players, at most").selectOption("1");
+  await host.getByRole("button", { name: "Host and pay the fee" }).click();
+  await expect(admin.getByRole("heading", { name: /Bloomburrow sealed/ })).toBeVisible();
+  await expect(admin.getByText("no pick timer")).toBeVisible();
+  await admin.getByRole("button", { name: "Open the packs" }).click();
+  await expect(admin.getByText(/Your \d+ cards are in your collection/)).toBeVisible();
+  await admin.getByRole("link", { name: "Open your deck" }).click();
+  await expect(admin.getByText(/Limited/).first()).toBeVisible();
+  await context.close();
+});
