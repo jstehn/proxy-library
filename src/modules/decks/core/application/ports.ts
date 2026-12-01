@@ -2,6 +2,7 @@ import type { PrintingId } from "@/modules/catalog";
 import { type Clock, type UnitOfWork, type UserId } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
 import type { Deck, DeckId, DeckOrigin, Format, PrintingFacts } from "../domain/deck";
+import type { DeckFolder, DeckFolderId, DeckOrganization } from "../domain/folders";
 
 // Ports: what the deck use cases need from outside (design doc 09, section 6).
 
@@ -29,6 +30,10 @@ export interface DeckRepository {
    * headings tidied to match the entries (`tidyHeadings`, design doc 34).
    */
   save(deck: Deck, at: Date): Promise<void>;
+  /** The deck's organization fields, locked until the transaction ends, or null if not owned. */
+  lockOrganization(deckId: DeckId, ownerId: UserId): Promise<DeckOrganization | null>;
+  /** Updates organization fields without touching `updated_at` or `deck_entries` (design doc 75). */
+  saveOrganization(deckId: DeckId, organization: DeckOrganization): Promise<void>;
   delete(deckId: DeckId): Promise<void>;
   /** Deletes every deck a player has. Returns how many. */
   deleteAllOf(ownerId: UserId): Promise<number>;
@@ -87,6 +92,25 @@ export interface CardLookup {
   ): Promise<Map<number, ResolvedCard>>;
 }
 
+export interface DeckFolderRepository {
+  countFor(ownerId: UserId): Promise<number>;
+  findOwned(folderId: DeckFolderId, ownerId: UserId): Promise<DeckFolder | null>;
+  nameExists(ownerId: UserId, name: string, excludeId?: DeckFolderId): Promise<boolean>;
+  create(input: { ownerId: UserId; name: string; at: Date }): Promise<DeckFolderId>;
+  rename(folderId: DeckFolderId, name: string): Promise<void>;
+  delete(folderId: DeckFolderId): Promise<void>;
+}
+
 export type DecksServices = { decks: DeckRepository; cards: CardLookup };
 
 export type DecksDependencies = { unitOfWork: UnitOfWork<DecksServices>; clock: Clock };
+
+export type DeckOrganizationServices = {
+  decks: DeckRepository;
+  deckFolders: DeckFolderRepository;
+};
+
+export type DeckOrganizationDependencies = {
+  unitOfWork: UnitOfWork<DeckOrganizationServices>;
+  clock: Clock;
+};

@@ -20,6 +20,24 @@ import { printings, tokenPrintings } from "../../../catalog/cards/infrastructure
 import type { DeckPlan } from "../domain/deck-profile";
 import { timestamptz } from "@/shared/db";
 
+/** Player-owned folders for organizing decks (design doc 75). */
+export const deckFolders = pgTable(
+  "deck_folders",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => players.userId),
+    name: text("name").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [
+    index("deck_folders_owner_idx").on(table.ownerId),
+    uniqueIndex("deck_folders_owner_name_idx").on(table.ownerId, sql`lower(${table.name})`),
+    check("deck_folders_name_length", sql`char_length(${table.name}) between 1 and 40`),
+  ],
+);
+
 export const decks = pgTable(
   "decks",
   {
@@ -51,11 +69,22 @@ export const decks = pgTable(
     profileJson: jsonb("profile_json").$type<DeckPlan | null>(),
     // Free-form Markdown primer supporting [[Card Name]] links.
     primer: text("primer"),
+    // Deck list organization (design doc 75): optional folder, freeform tags, pinned, archived.
+    folderId: bigint("folder_id", { mode: "number" }).references(() => deckFolders.id, {
+      onDelete: "set null",
+    }),
+    tags: text("tags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    pinned: boolean("pinned").notNull().default(false),
+    archived: boolean("archived").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
   },
   (table) => [
     index("decks_owner_idx").on(table.ownerId),
+    index("decks_folder_idx").on(table.folderId),
     index("decks_visibility_idx").on(table.visibility),
     uniqueIndex("decks_public_token_idx").on(table.publicToken),
     check("decks_visibility_known", sql`${table.visibility} in ('private', 'shared')`),

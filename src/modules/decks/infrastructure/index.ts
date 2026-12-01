@@ -1,6 +1,7 @@
 // Real implementations of the decks ports. Only composition roots import this file.
 export {
   drizzleCardLookup,
+  drizzleDeckFolderRepository,
   drizzleDeckRepository,
 } from "../core/infrastructure/drizzle-repositories";
 export { drizzleDeckTokenRepository } from "../proxies/infrastructure/drizzle-deck-tokens";

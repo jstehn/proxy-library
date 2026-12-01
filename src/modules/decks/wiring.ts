@@ -46,7 +46,7 @@ import {
 } from "@/modules/decks/scoring";
 import { makeDrawSample } from "@/modules/decks/play";
 import { makePreviewCastCurves } from "./preview-curves";
-import type { Decks } from "@/modules/decks/core";
+import type { DeckOrganizationUseCases, Decks } from "@/modules/decks/core";
 import type { DeckSharing } from "@/modules/decks/sharing";
 import {
   deckChangePreview,
@@ -75,6 +75,7 @@ export type DeckWiringDependencies = Readonly<{
     fetchSpellbookCombos: CombosReader;
   }>;
   decks: Decks;
+  deckOrganization: DeckOrganizationUseCases;
   deckSharing: DeckSharing;
   deckSnapshots: DeckSnapshots;
   chooseToken: ReturnType<typeof makeTokenChoices>;
@@ -84,7 +85,8 @@ export type DeckWiringDependencies = Readonly<{
 }>;
 
 export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
-  const { db, clock, textEmbedder, outsideData, decks, previews, newPreviewId } = dependencies;
+  const { db, clock, textEmbedder, outsideData, decks, deckOrganization, previews, newPreviewId } =
+    dependencies;
   const { deckSharing, deckSnapshots, chooseToken, proxySheet } = dependencies;
 
   // The readers several capabilities share, each written once.
@@ -178,6 +180,7 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
         "orderHeadings",
       ),
       ...pick(deckSnapshots, "saveSnapshot", "restoreSnapshot", "deleteSnapshot"),
+      ...pick(deckOrganization, "createFolder", "renameFolder", "deleteFolder", "organizeDeck"),
     },
     deckSharing: pick(
       deckSharing,

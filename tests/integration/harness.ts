@@ -19,6 +19,7 @@ import {
 import { drizzleCollectionRepository } from "@/modules/collection/infrastructure";
 import {
   drizzleCardLookup,
+  drizzleDeckFolderRepository,
   drizzleDeckRepository,
   drizzleDeckSharing,
   drizzleSnapshotRepository,
@@ -79,6 +80,7 @@ function servicesFor(transaction: DbExecutor) {
     storeSettings: drizzleStoreSettings(transaction),
     productValues: drizzleProductValues(transaction),
     decks: drizzleDeckRepository(transaction),
+    deckFolders: drizzleDeckFolderRepository(transaction),
     cards: drizzleCardLookup(transaction),
     deckTokens: drizzleDeckTokenRepository(transaction),
     deckSharing: drizzleDeckSharing(transaction),

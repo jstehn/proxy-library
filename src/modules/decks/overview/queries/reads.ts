@@ -17,6 +17,7 @@ import {
   decksFor as decksOf,
   decksUsing as decksUsingPrintings,
   deckView as viewOfOwnDeck,
+  foldersFor as foldersOf,
   otherDecksHolding as otherDecksOf,
   cardPrintings,
 } from "@/modules/decks/core";
@@ -45,6 +46,11 @@ export function decksUsing(db: DbExecutor, actor: Actor, printingIds: readonly s
 /** The actor's decks, most recently changed first (R25). */
 export function decksFor(db: DbExecutor, actor: Actor) {
   return decksOf(db, actor.userId);
+}
+
+/** The actor's deck folders, alphabetically (design doc 75). */
+export function foldersFor(db: DbExecutor, actor: Actor) {
+  return foldersOf(db, actor.userId);
 }
 
 /** The cards the actor's decks are short of (R27). */

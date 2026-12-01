@@ -40,6 +40,7 @@ import {
 } from "@/modules/catalog/infrastructure";
 import { drizzleCollectionRepository } from "@/modules/collection/infrastructure";
 import {
+  makeDeckOrganization,
   makeDecks,
   makeDeckSharing,
   makeDeckSnapshots,
@@ -48,6 +49,7 @@ import {
 } from "@/modules/decks";
 import {
   drizzleCardLookup,
+  drizzleDeckFolderRepository,
   drizzleDeckRepository,
   drizzleDeckSharing,
   drizzleSnapshotRepository,
@@ -157,6 +159,7 @@ export function buildCore(config: Config) {
       storeSettings: drizzleStoreSettings(transaction),
       productValues: drizzleProductValues(transaction),
       decks: drizzleDeckRepository(transaction),
+      deckFolders: drizzleDeckFolderRepository(transaction),
       cards: drizzleCardLookup(transaction),
       deckTokens: drizzleDeckTokenRepository(transaction),
       deckSharing: drizzleDeckSharing(transaction),
@@ -252,6 +255,7 @@ export function buildCore(config: Config) {
   const inventory = makeInventory({ unitOfWork, clock, seeds });
   const store = makeStore({ unitOfWork, clock });
   const decks = makeDecks({ unitOfWork, clock });
+  const deckOrganization = makeDeckOrganization({ unitOfWork, clock });
   const deckSnapshots = makeDeckSnapshots({ unitOfWork, clock });
   const deckSharing = makeDeckSharing({
     unitOfWork,
@@ -342,6 +346,7 @@ export function buildCore(config: Config) {
       accounts,
       catalog,
       decks,
+      deckOrganization,
       deckSharing,
       deckSnapshots,
       chooseToken,

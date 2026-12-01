@@ -1,4 +1,4 @@
-import { and, count, eq, or, sql } from "drizzle-orm";
+import { and, count, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PrintingId } from "@/modules/catalog";
 import { type DbExecutor, newestDayPrices } from "@/shared/db";
@@ -8,6 +8,7 @@ import type {
   CardLookup,
   CardQuery,
   CopyDeckSource,
+  DeckFolderRepository,
   DeckRepository,
   ResolvedCard,
   ResolveOptions,
@@ -25,9 +26,10 @@ import {
   type PrintingFacts,
 } from "../domain/deck";
 import { isBracket } from "../domain/brackets";
+import { DeckFolderId, type DeckFolder, type DeckOrganization } from "../domain/folders";
 import { tidyHeadings } from "../domain/headings";
 
-import { deckEntries, decks } from "./schema";
+import { deckEntries, deckFolders, decks } from "./schema";
 
 export function drizzleDeckRepository(db: DbExecutor): DeckRepository {
   async function create(input: {
@@ -145,6 +147,41 @@ export function drizzleDeckRepository(db: DbExecutor): DeckRepository {
     }
   }
 
+  async function lockOrganization(
+    deckId: DeckId,
+    ownerId: UserId,
+  ): Promise<DeckOrganization | null> {
+    const [row] = await db
+      .select({
+        folderId: decks.folderId,
+        tags: decks.tags,
+        pinned: decks.pinned,
+        archived: decks.archived,
+      })
+      .from(decks)
+      .where(and(eq(decks.id, deckId), eq(decks.ownerId, ownerId)))
+      .for("update");
+    if (row === undefined) return null;
+    return {
+      folderId: row.folderId === null ? null : DeckFolderId.of(row.folderId),
+      tags: row.tags,
+      pinned: row.pinned,
+      archived: row.archived,
+    };
+  }
+
+  async function saveOrganization(deckId: DeckId, organization: DeckOrganization): Promise<void> {
+    await db
+      .update(decks)
+      .set({
+        folderId: organization.folderId,
+        tags: [...organization.tags],
+        pinned: organization.pinned,
+        archived: organization.archived,
+      })
+      .where(eq(decks.id, deckId));
+  }
+
   async function remove(deckId: DeckId): Promise<void> {
     await db.delete(decks).where(eq(decks.id, deckId)); // entries go with it (on delete cascade)
   }
@@ -163,9 +200,77 @@ export function drizzleDeckRepository(db: DbExecutor): DeckRepository {
     lockOwned,
     findReadable,
     save,
+    lockOrganization,
+    saveOrganization,
     delete: remove,
     deleteAllOf,
   };
+}
+
+export function drizzleDeckFolderRepository(db: DbExecutor): DeckFolderRepository {
+  async function countFor(ownerId: UserId): Promise<number> {
+    const [row] = await db
+      .select({ total: count() })
+      .from(deckFolders)
+      .where(eq(deckFolders.ownerId, ownerId));
+    return row.total;
+  }
+
+  async function findOwned(folderId: DeckFolderId, ownerId: UserId): Promise<DeckFolder | null> {
+    const [row] = await db
+      .select()
+      .from(deckFolders)
+      .where(and(eq(deckFolders.id, folderId), eq(deckFolders.ownerId, ownerId)))
+      .for("update");
+    if (row === undefined) return null;
+    return {
+      id: DeckFolderId.of(row.id),
+      ownerId: UserId.of(row.ownerId),
+      name: row.name,
+    };
+  }
+
+  async function nameExists(
+    ownerId: UserId,
+    name: string,
+    excludeId?: DeckFolderId,
+  ): Promise<boolean> {
+    const conditions = [
+      eq(deckFolders.ownerId, ownerId),
+      sql`lower(${deckFolders.name}) = lower(${name})`,
+    ];
+    if (excludeId !== undefined) {
+      conditions.push(ne(deckFolders.id, excludeId));
+    }
+    const rows = await db
+      .select({ id: deckFolders.id })
+      .from(deckFolders)
+      .where(and(...conditions))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async function create(input: { ownerId: UserId; name: string; at: Date }): Promise<DeckFolderId> {
+    const [row] = await db
+      .insert(deckFolders)
+      .values({
+        ownerId: input.ownerId,
+        name: input.name,
+        createdAt: input.at,
+      })
+      .returning({ id: deckFolders.id });
+    return DeckFolderId.of(row.id);
+  }
+
+  async function rename(folderId: DeckFolderId, name: string): Promise<void> {
+    await db.update(deckFolders).set({ name }).where(eq(deckFolders.id, folderId));
+  }
+
+  async function remove(folderId: DeckFolderId): Promise<void> {
+    await db.delete(deckFolders).where(eq(deckFolders.id, folderId));
+  }
+
+  return { countFor, findOwned, nameExists, create, rename, delete: remove };
 }
 
 export function drizzleCardLookup(db: DbExecutor): CardLookup {

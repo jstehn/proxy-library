@@ -9,6 +9,8 @@ import {
   deckView,
   decksFor,
   fingerprint,
+  foldersFor,
+  makeDeckOrganization,
   makeDecks,
   type DeckId,
 } from "@/modules/decks/core";
@@ -36,6 +38,7 @@ import {
 afterAll(close);
 
 const decks = makeDecks({ unitOfWork, clock });
+const deckOrganization = makeDeckOrganization({ unitOfWork, clock });
 const snapshots = makeDeckSnapshots({ unitOfWork, clock });
 const store = makeStore({ unitOfWork, clock });
 const jack = actor("jack");
@@ -680,5 +683,59 @@ describe("token and emblem checklist (design doc 42)", () => {
     expect(filterTokenChecklist(items, { board: "played" }).map((item) => item.name)).toEqual([
       "Rabbit",
     ]);
+  });
+});
+
+describe("deck organization and enriched deck summaries (design doc 75)", () => {
+  beforeAll(loadFixtureCatalog);
+
+  it("persists folders, tags, pinning, archiving, and enriches decksFor with commanders and colors", async () => {
+    const created = await decks.createDeck(jack, { name: "Beza's Bounty", format: "commander" });
+    if (!created.ok) throw new Error(created.error.kind);
+    const deckId = created.value;
+    await decks.importList(jack, {
+      deckId,
+      text: "Commander\n1 Beza, the Bounding Spring\nDeck\n35 Plains",
+    });
+    await decks.updateDeck(jack, { deckId, targetBracket: 3 });
+
+    const [before] = await decksFor(db, jack.userId);
+    expect(before.commanders).toHaveLength(1);
+    expect(before.commanders[0].name).toBe("Beza, the Bounding Spring");
+    expect(before.commanders[0].printingId).toBeTruthy();
+    expect(before.colorIdentity).toEqual(["W"]);
+    expect(before.targetBracket).toBe(3);
+
+    const folder = await deckOrganization.createFolder(jack, { name: "Friday Night" });
+    if (!folder.ok) throw new Error("expected folder");
+    expect(await foldersFor(db, jack.userId)).toEqual([
+      { id: Number(folder.value), name: "Friday Night" },
+    ]);
+
+    const organized = await deckOrganization.organizeDeck(jack, {
+      deckId,
+      folderId: folder.value,
+      tags: ["Playgroup", "playgroup", "Budget"],
+      pinned: true,
+      archived: true,
+    });
+    expect(organized).toEqual({ ok: true, value: undefined });
+
+    const [after] = await decksFor(db, jack.userId);
+    expect(after.folderId).toBe(Number(folder.value));
+    expect(after.tags).toEqual(["Playgroup", "Budget"]);
+    expect(after.pinned).toBe(true);
+    expect(after.archived).toBe(true);
+    // Organizing a deck does not bump updatedAt (design doc 75, invariant 7).
+    expect(after.updatedAt).toBe(before.updatedAt);
+
+    // Deleting a folder unfiles its decks without deleting them (invariant 5).
+    expect(await deckOrganization.deleteFolder(jack, folder.value)).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    const [afterDelete] = await decksFor(db, jack.userId);
+    expect(afterDelete.folderId).toBeNull();
+    expect(await foldersFor(db, jack.userId)).toEqual([]);
   });
 });

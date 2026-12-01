@@ -5,6 +5,7 @@ import type { OutsideDataService } from "@/modules/catalog/infrastructure";
 import { wireCatalogCapabilities } from "@/modules/catalog/wiring";
 import {
   findCard,
+  type DeckOrganizationUseCases,
   type Decks,
   type DeckSharing,
   type DeckSnapshots,
@@ -62,6 +63,7 @@ type CapabilityDependencies = Readonly<{
   accounts: Accounts;
   catalog: Catalog;
   decks: Decks;
+  deckOrganization: DeckOrganizationUseCases;
   deckSharing: DeckSharing;
   deckSnapshots: DeckSnapshots;
   chooseToken: ReturnType<typeof makeTokenChoices>;

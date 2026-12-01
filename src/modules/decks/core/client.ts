@@ -64,6 +64,13 @@ export type {
   OtherDeckUse,
   StoredDeckProfile,
 } from "./domain/deck-view";
+export {
+  DeckFolderId,
+  MAX_DECK_ORGANIZATION_TAGS,
+  MAX_DECK_ORGANIZATION_TAG_LENGTH,
+  MAX_FOLDER_NAME_LENGTH,
+  normalizeDeckTags,
+} from "./domain/folders";
 export type {
   CardNotFound,
   CommentInvalid,

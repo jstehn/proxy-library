@@ -50,3 +50,11 @@ export type SnapshotNotFound = Readonly<{ kind: "SnapshotNotFound" }>;
 export type SnapshotLabelInvalid = Readonly<{ kind: "SnapshotLabelInvalid"; maximum: number }>;
 /** A deck already has the maximum number of saved snapshots (design doc 41). */
 export type TooManySnapshots = Readonly<{ kind: "TooManySnapshots"; maximum: number }>;
+/** A deck folder doesn't exist or belongs to someone else (design doc 75). */
+export type FolderNotFound = Readonly<{ kind: "FolderNotFound" }>;
+/** A folder name is empty or longer than the limit (design doc 75). */
+export type FolderNameInvalid = Readonly<{ kind: "FolderNameInvalid"; maximum: number }>;
+/** The player already has a folder with that name (design doc 75). */
+export type FolderNameTaken = Readonly<{ kind: "FolderNameTaken"; name: string }>;
+/** The player already has the maximum number of folders (design doc 75). */
+export type TooManyFolders = Readonly<{ kind: "TooManyFolders"; maximum: number }>;

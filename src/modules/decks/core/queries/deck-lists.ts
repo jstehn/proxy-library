@@ -2,16 +2,34 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { type DbExecutor } from "@/shared/db";
 import { UserId } from "@/shared/kernel";
-import { ColorSchema } from "@/shared/mtg";
+import { COLORS, ColorSchema, type ManaColor } from "@/shared/mtg";
+import { isBracket, type Bracket } from "../domain/brackets";
 import { DeckOrigin, FORMATS, VISIBILITIES, type Format, type Visibility } from "../domain/deck";
 import type { DeckSource } from "../domain/deck-view";
 import type { CardRules } from "../domain/rules";
-import { ownedCopies } from "./owned";
+import { ownedCopies, STANDARD_FIRST } from "./owned";
 
-// Read models for the deck screens (design doc 09, section 8). Ownership is counted by oracle
-// card across every printing and finish (ADR 0011); basic lands never count as short (rule 1).
+// Read models for the deck screens (design doc 09, section 8; design doc 75). Ownership is counted
+// by oracle card across every printing and finish (ADR 0011); basic lands never count as short (rule 1).
 
 const IS_BASIC_LAND = sql`p.type_line ~ '^Basic\\y.*\\yLand\\y'`;
+
+export type DeckFolderSummary = Readonly<{
+  id: number;
+  name: string;
+}>;
+
+export type DeckCommanderSummary = Readonly<{
+  name: string;
+  printingId: string;
+}>;
+
+const CommandersSchema = z.array(
+  z.object({
+    name: z.string(),
+    printingId: z.string(),
+  }),
+);
 
 export type DeckSummary = Readonly<{
   id: number;
@@ -26,7 +44,35 @@ export type DeckSummary = Readonly<{
   visibility: Visibility;
   /** "Use my real cards" (design doc 16). */
   usesRealCards: boolean;
+  /** Target Commander bracket (1–5), or null (design doc 31). */
+  targetBracket: Bracket | null;
+  /** Player-owned folder id, or null if unfiled (design doc 75). */
+  folderId: number | null;
+  /** Freeform deck organization tags (design doc 75). */
+  tags: readonly string[];
+  pinned: boolean;
+  archived: boolean;
+  commanders: readonly DeckCommanderSummary[];
+  /** Canonical WUBRG color identity (empty for colorless or empty decks). */
+  colorIdentity: readonly ManaColor[];
 }>;
+
+/** A player's deck folders, ordered alphabetically (case-insensitive). */
+export async function foldersFor(db: DbExecutor, userId: UserId): Promise<DeckFolderSummary[]> {
+  const rows = await db.execute<{ id: number; name: string }>(sql`
+    select id, name
+      from deck_folders
+     where owner_id = ${userId}
+     order by lower(name), id
+  `);
+  return rows.rows.map((row) => ({ id: Number(row.id), name: row.name }));
+}
+
+function sortColorsWubrg(rawColors: readonly string[] | null): ManaColor[] {
+  if (rawColors === null || rawColors.length === 0) return [];
+  const present = new Set(rawColors);
+  return COLORS.filter((color) => present.has(color));
+}
 
 /** A player's decks, most recently changed first, with how many cards each is short. */
 export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSummary[]> {
@@ -40,6 +86,14 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
     origin: string | null;
     visibility: string;
     uses_real_cards: boolean;
+    target_bracket: number | null;
+    folder_id: number | null;
+    tags: string[] | null;
+    pinned: boolean;
+    archived: boolean;
+    commanders: unknown;
+    commander_colors: string[] | null;
+    deck_colors: string[] | null;
   }>(sql`
     with needs as (
       select e.deck_id, e.oracle_id, sum(e.quantity) as quantity
@@ -50,15 +104,21 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
     needed_oracles as (
       select distinct oracle_id from needs
     ),
-    -- Check basic lands only for the cards actually in the player's decks (indexed by oracle_id),
-    -- instead of scanning every printing in the catalog.
-    basic_oracles as (
-      select no.oracle_id
+    oracle_facts as (
+      select no.oracle_id,
+             exists (
+               select 1 from printings p
+                where p.oracle_id = no.oracle_id and ${IS_BASIC_LAND}
+             ) as is_basic,
+             coalesce(rep.color_identity, '{}'::text[]) as color_identity
         from needed_oracles no
-       where exists (
-         select 1 from printings p
-          where p.oracle_id = no.oracle_id and ${IS_BASIC_LAND}
-       )
+        left join lateral (
+          select p.color_identity
+            from printings p join card_sets s on s.code = p.set_code
+           where p.oracle_id = no.oracle_id
+           order by s.release_date desc
+           limit 1
+        ) rep on true
     ),
     owned as (
       select p.oracle_id,
@@ -73,7 +133,7 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
              sum(n.quantity)::int as cards,
              -- Real copies count only in decks with the switch on (design doc 16, rule 2).
              coalesce(sum(
-               case when bo.oracle_id is not null then 0
+               case when f.is_basic then 0
                     else greatest(0, n.quantity - coalesce(o.game, 0)
                                      - case when d.uses_real_cards then coalesce(o.real, 0) else 0 end)
                end
@@ -81,28 +141,84 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
         from needs n
         join decks d on d.id = n.deck_id
         left join owned o on o.oracle_id = n.oracle_id
-        left join basic_oracles bo on bo.oracle_id = n.oracle_id
+        left join oracle_facts f on f.oracle_id = n.oracle_id
        group by n.deck_id
+    ),
+    deck_colors as (
+      select n.deck_id, array_agg(distinct color) as colors
+        from needs n
+        join oracle_facts f on f.oracle_id = n.oracle_id
+        cross join unnest(f.color_identity) as color
+       group by n.deck_id
+    ),
+    commander_rows as (
+      select e.deck_id, shown.name, shown.id as printing_id, f.color_identity
+        from deck_entries e
+        join decks d on d.id = e.deck_id
+        left join oracle_facts f on f.oracle_id = e.oracle_id
+        left join lateral (
+          select p.id
+            from printings p join card_sets s on s.code = p.set_code
+           where e.printing_id is null and p.oracle_id = e.oracle_id
+           order by ${STANDARD_FIRST}
+           limit 1
+        ) standard_printing on true
+        join printings shown on shown.id = coalesce(e.printing_id, standard_printing.id)
+       where d.owner_id = ${userId} and e.board = 'commander'
+    ),
+    commander_summaries as (
+      select cr.deck_id,
+             json_agg(
+               json_build_object('name', cr.name, 'printingId', cr.printing_id)
+               order by cr.name
+             ) as commanders
+        from commander_rows cr
+       group by cr.deck_id
+    ),
+    commander_colors as (
+      select cr.deck_id, array_agg(distinct color) as colors
+        from commander_rows cr
+        cross join unnest(coalesce(cr.color_identity, '{}'::text[])) as color
+       group by cr.deck_id
     )
     select d.id, d.name, d.format, d.updated_at, d.origin, d.visibility, d.uses_real_cards,
+           d.target_bracket, d.folder_id, d.tags, d.pinned, d.archived,
            coalesce(t.cards, 0)::int as cards,
-           coalesce(t.short, 0)::int as short
+           coalesce(t.short, 0)::int as short,
+           cs.commanders,
+           cc.colors as commander_colors,
+           dc.colors as deck_colors
       from decks d
       left join deck_totals t on t.deck_id = d.id
+      left join commander_summaries cs on cs.deck_id = d.id
+      left join commander_colors cc on cc.deck_id = d.id
+      left join deck_colors dc on dc.deck_id = d.id
      where d.owner_id = ${userId}
      order by d.updated_at desc, d.id desc
   `);
-  return rows.rows.map((row) => ({
-    id: Number(row.id),
-    name: row.name,
-    format: z.enum(FORMATS).parse(row.format),
-    cards: row.cards,
-    short: row.short,
-    updatedAt: new Date(row.updated_at).toISOString(),
-    origin: DeckOrigin.parse(row.origin),
-    visibility: z.enum(VISIBILITIES).parse(row.visibility),
-    usesRealCards: row.uses_real_cards,
-  }));
+  return rows.rows.map((row) => {
+    const commanders = CommandersSchema.parse(row.commanders ?? []);
+    const rawColors = commanders.length > 0 ? row.commander_colors : row.deck_colors;
+    return {
+      id: Number(row.id),
+      name: row.name,
+      format: z.enum(FORMATS).parse(row.format),
+      cards: row.cards,
+      short: row.short,
+      updatedAt: new Date(row.updated_at).toISOString(),
+      origin: DeckOrigin.parse(row.origin),
+      visibility: z.enum(VISIBILITIES).parse(row.visibility),
+      usesRealCards: row.uses_real_cards,
+      targetBracket:
+        row.target_bracket !== null && isBracket(row.target_bracket) ? row.target_bracket : null,
+      folderId: row.folder_id === null ? null : Number(row.folder_id),
+      tags: row.tags ?? [],
+      pinned: row.pinned,
+      archived: row.archived,
+      commanders,
+      colorIdentity: sortColorsWubrg(rawColors),
+    };
+  });
 }
 
 export type DeckRef = Readonly<{ id: number; name: string; quantity: number }>;

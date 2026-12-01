@@ -1263,6 +1263,44 @@ dialog::backdrop {
   }
 }
 
+/* Viewport-aware deck quick-actions popover (design doc 75). Gate inset:auto behind @supports
+   so browsers without CSS anchor positioning keep default centered popover placement instead of
+   stranding the panel at (0, 0). */
+@supports (position-area: block-end) {
+  [popover].deck-actions-popover {
+    inset: auto;
+    margin: 0.25rem 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  [popover].deck-actions-popover {
+    margin: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [popover].deck-actions-popover {
+    opacity: 0;
+    transition:
+      opacity 0.12s ease,
+      display 0.12s ease,
+      overlay 0.12s ease;
+    transition-behavior: allow-discrete;
+  }
+  [popover].deck-actions-popover:popover-open {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 /* Rule 5: with "reduce motion" on, cards appear without flipping, tearing or shaking. */
 @media (prefers-reduced-motion: reduce) {
   .flip-inner {

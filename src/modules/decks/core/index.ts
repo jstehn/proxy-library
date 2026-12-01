@@ -17,6 +17,10 @@ export {
 export { deleteAllDecks } from "./application/delete-all-decks";
 export { describeDeckError, type DeckError } from "./application/describe-error";
 export { makeListDecks } from "./application/list-decks";
+export {
+  makeDeckOrganization,
+  type DeckOrganizationUseCases,
+} from "./application/deck-organization";
 export { makeDecks, type Decks } from "./application/make-decks";
 export type { DeckRepository, DecksServices } from "./application/ports";
 export { cardFeaturesOf, withFeatures, type FeaturesOf } from "./queries/card-features";
@@ -26,9 +30,12 @@ export {
   addDeckSource,
   decksFor,
   decksUsing,
+  foldersFor,
   listDeckSources,
   preconCommanders,
+  type DeckFolderSummary,
   type DeckRef,
+  type DeckSummary,
 } from "./queries/deck-lists";
 export { deckView, loadEdhrecSignals, otherDecksHolding } from "./queries/decks";
 export { MOST_SPECIAL_FIRST, STANDARD_FIRST, ownedCopies } from "./queries/owned";

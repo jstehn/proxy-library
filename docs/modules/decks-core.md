@@ -146,6 +146,16 @@ status comes only from stored Scryfall data, never a list in our code.
     the floor above it (`fitsTarget`). `bracketWarning` is null exactly when the floor is within
     the target or there is no target. (doc 31 §4 rules 8-11; `brackets.test.ts`)
 
+## Organization
+
+30. **Folders, deck tags, pinning, and archiving:** a player owns at most 30 flat folders (`MAX_FOLDERS`)
+    with unique case-insensitive names of 1-40 characters (`checkFolderName`). Each deck belongs to
+    at most one folder owned by the same player; deleting a folder unfiles its decks (`ON DELETE SET NULL`)
+    without deleting them. Deck tags are trimmed, deduplicated case-insensitively, capped at 10 tags
+    of 1-30 characters (`normalizeDeckTags`). Organization changes (`folderId`, `tags`, `pinned`,
+    `archived`) preserve `updated_at`, and copied decks start unpinned, unarchived, unfiled, and
+    untagged. (doc 75 §4; `folders.test.ts`, `deck-organization.test.ts`, `decks.int.test.ts`)
+
 ## Open decisions (found while writing this page)
 
 - Doc 09 decision 5 allows up to two commanders with no pair check; doc 40 added the pair check and

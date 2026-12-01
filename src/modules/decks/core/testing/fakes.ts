@@ -1,7 +1,13 @@
 import { PrintingId } from "@/modules/catalog";
 import { type UserId } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
-import type { CardLookup, CardQuery, DeckRepository, ResolvedCard } from "../application/ports";
+import type {
+  CardLookup,
+  CardQuery,
+  DeckFolderRepository,
+  DeckRepository,
+  ResolvedCard,
+} from "../application/ports";
 import {
   DeckId,
   canViewDeck,
@@ -9,12 +15,14 @@ import {
   type Deck,
   type Visibility,
 } from "../domain/deck";
+import { DeckFolderId, type DeckFolder, type DeckOrganization } from "../domain/folders";
 import { tidyHeadings } from "../domain/headings";
 
 // In-memory stand-ins for the decks ports.
 
 export function inMemoryDeckRepository() {
   const decks = new Map<DeckId, Deck>();
+  const organizations = new Map<DeckId, DeckOrganization>();
   const sharingMeta = new Map<DeckId, { visibility: Visibility; publicToken: string | null }>();
   let lastId = 0;
 
@@ -32,6 +40,7 @@ export function inMemoryDeckRepository() {
         headings: [],
         entries: [],
       });
+      organizations.set(id, { folderId: null, tags: [], pinned: false, archived: false });
       return id;
     },
     async countFor(ownerId) {
@@ -57,13 +66,25 @@ export function inMemoryDeckRepository() {
     async save(deck) {
       decks.set(deck.id, tidyHeadings(deck));
     },
+    async lockOrganization(deckId, ownerId) {
+      const deck = decks.get(deckId);
+      if (deck === undefined || deck.ownerId !== ownerId) return null;
+      return (
+        organizations.get(deckId) ?? { folderId: null, tags: [], pinned: false, archived: false }
+      );
+    },
+    async saveOrganization(deckId, organization) {
+      organizations.set(deckId, { ...organization, tags: [...organization.tags] });
+    },
     async delete(deckId) {
       decks.delete(deckId);
+      organizations.delete(deckId);
     },
     async deleteAllOf(ownerId) {
       const owned = [...decks.values()].filter((deck) => deck.ownerId === ownerId);
       for (const deck of owned) {
         decks.delete(deck.id);
+        organizations.delete(deck.id);
       }
       return owned.length;
     },
@@ -78,6 +99,54 @@ export function inMemoryDeckRepository() {
       });
     },
     get: (deckId: DeckId) => decks.get(deckId),
+    getOrganization: (deckId: DeckId) => organizations.get(deckId),
+    unfileFolder(folderId: DeckFolderId) {
+      for (const [deckId, organization] of organizations) {
+        if (organization.folderId === folderId) {
+          organizations.set(deckId, { ...organization, folderId: null });
+        }
+      }
+    },
+  };
+}
+
+export function inMemoryDeckFolderRepository(
+  onDelete?: (folderId: DeckFolderId) => void,
+): DeckFolderRepository & { all(): DeckFolder[] } {
+  const folders = new Map<DeckFolderId, DeckFolder>();
+  let lastId = 0;
+
+  return {
+    async countFor(ownerId) {
+      return [...folders.values()].filter((folder) => folder.ownerId === ownerId).length;
+    },
+    async findOwned(folderId, ownerId) {
+      const folder = folders.get(folderId);
+      return folder !== undefined && folder.ownerId === ownerId ? folder : null;
+    },
+    async nameExists(ownerId, name, excludeId) {
+      const lowered = name.toLowerCase();
+      return [...folders.values()].some(
+        (folder) =>
+          folder.ownerId === ownerId &&
+          folder.id !== excludeId &&
+          folder.name.toLowerCase() === lowered,
+      );
+    },
+    async create(input) {
+      const id = DeckFolderId.of(++lastId);
+      folders.set(id, { id, ownerId: input.ownerId, name: input.name });
+      return id;
+    },
+    async rename(folderId, name) {
+      const existing = folders.get(folderId);
+      if (existing !== undefined) folders.set(folderId, { ...existing, name });
+    },
+    async delete(folderId) {
+      folders.delete(folderId);
+      onDelete?.(folderId);
+    },
+    all: () => [...folders.values()],
   };
 }
 
