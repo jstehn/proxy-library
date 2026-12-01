@@ -50,7 +50,11 @@ async function recordedDecks(pool: pg.Pool, path: string): Promise<Deck[]> {
   const recorded = JSON.parse(readFileSync(path, "utf8")) as RecordedDeck[];
   const names = [...new Set(recorded.flatMap((deck) => deck.cards.map((card) => card.name)))];
   const { rows } = await pool.query<{ name: string; id: string }>(
-    `SELECT DISTINCT ON (name) name, id FROM printings WHERE name = ANY($1::text[]) ORDER BY name, id`,
+    // Decklists name a double-faced card by its front face; the catalog stores "Front // Back".
+    `SELECT DISTINCT ON (front) front AS name, id
+       FROM (SELECT split_part(name, ' // ', 1) AS front, id FROM printings) faces
+      WHERE front = ANY($1::text[])
+      ORDER BY front, id`,
     [names],
   );
   const printingOf = new Map(rows.map((row) => [row.name, row.id]));

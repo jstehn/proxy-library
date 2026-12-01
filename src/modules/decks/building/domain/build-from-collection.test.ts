@@ -467,9 +467,9 @@ describe("buildFromCollection properties", () => {
     // 60-card role targets are satisfied using multi-copy playsets.
     expect(draft.roleSummary).toEqual([
       { tag: "ramp", target: 4, existing: 0, ownedAdded: 4, storeAdded: 0, total: 4 },
-      { tag: "draw", target: 6, existing: 0, ownedAdded: 6, storeAdded: 0, total: 6 },
-      { tag: "removal", target: 6, existing: 0, ownedAdded: 6, storeAdded: 0, total: 6 },
-      { tag: "wipe", target: 2, existing: 0, ownedAdded: 2, storeAdded: 0, total: 2 },
+      { tag: "draw", target: 7, existing: 0, ownedAdded: 6, storeAdded: 0, total: 6 },
+      { tag: "removal", target: 7, existing: 0, ownedAdded: 6, storeAdded: 0, total: 6 },
+      { tag: "wipe", target: 0, existing: 0, ownedAdded: 0, storeAdded: 0, total: 0 },
     ]);
   });
 

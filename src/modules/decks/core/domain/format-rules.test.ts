@@ -5,7 +5,7 @@ import { FORMAT_RULES, formatRules } from "./format-rules";
 // What each format answered before the rules moved into one table (refactor P10, step A2): every
 // answer below was recorded from the scattered checks it replaced.
 
-const SIXTY_CARD_TARGETS = { ramp: 4, draw: 6, removal: 6, wipe: 2 };
+const SIXTY_CARD_TARGETS = { ramp: 4, draw: 7, removal: 7, wipe: 0 };
 const CONSTRUCTED = ["standard", "pioneer", "modern", "legacy", "vintage", "pauper"] as const;
 
 describe("formatRules", () => {

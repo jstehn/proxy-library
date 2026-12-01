@@ -214,9 +214,9 @@ describe("draftForDeck", () => {
     expect(draft.totalAfterDraft).toBe(60);
     expect(draft.roleSummary.map((r) => ({ tag: r.tag, target: r.target }))).toEqual([
       { tag: "ramp", target: 4 },
-      { tag: "draw", target: 6 },
-      { tag: "removal", target: 6 },
-      { tag: "wipe", target: 2 },
+      { tag: "draw", target: 7 },
+      { tag: "removal", target: 7 },
+      { tag: "wipe", target: 0 },
     ]);
 
     const carrotCake = draft.spells.find((spell) => spell.name === "Carrot Cake");

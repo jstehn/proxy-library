@@ -90,9 +90,8 @@ describe("deckProfile", () => {
     expect(deckProfile(lines, "limited").gaps).toEqual([]);
     expect(deckProfile(lines, "standard").gaps).toEqual([
       { tag: "ramp", count: 0, target: 4 },
-      { tag: "draw", count: 0, target: 6 },
-      { tag: "removal", count: 1, target: 6 },
-      { tag: "wipe", count: 0, target: 2 },
+      { tag: "draw", count: 0, target: 7 },
+      { tag: "removal", count: 1, target: 7 },
     ]);
     expect(deckProfile(lines, "commander").gaps.map((gap) => gap.tag)).toEqual([
       "ramp",

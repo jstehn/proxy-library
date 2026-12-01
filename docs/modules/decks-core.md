@@ -53,7 +53,7 @@ modern, legacy, vintage, pauper, commander and limited.
     not count toward the size (CR 905.4). (doc 09 §4 rule 4, doc 17 §4; `FORMAT_RULES`,
     `rules.test.ts`)
 11. **Role targets exist for Commander (10 ramp, 10 draw, 8 removal, 3 wipe) and for the 60-card
-    formats (4, 6, 6, 2); Limited has none.** Guides, not rules; see "Role targets (sources)".
+    formats (4, 7, 7, 0); Limited has none.** Guides, not rules; see "Role targets (sources)".
     (doc 19 §13.2, doc 44 §4 rule 1; `FORMAT_RULES`)
 12. **"Which 60-card formats is this legal in"** counts main plus sideboard against each of
     standard, pioneer, modern, legacy, vintage and pauper. (doc 44 §3.2; `rules.test.ts`)
@@ -162,19 +162,37 @@ status comes only from stored Scryfall data, never a list in our code.
   the code follows doc 40. Not a conflict now, listed so doc 09's line is not read as current.
 - Rule 11: doc 19 §13.2 says role targets for Commander only; doc 44 and the code give 60-card
   formats 4/6/6/2. Decided 2026-11-20 (owner): research targets; see "Role targets (sources)".
+  Since 2026-11-30 (doc 76 step 6) the 60-card numbers are 4/7/7/0, from real decklists.
 
 ## Role targets (sources)
 
-Researched 2026-11-21 (P36). Targets are **guides, not rules**. The sources give ranges by deck type
-(aggro, midrange, control), never by format, so every 60-card format shares one guide number.
+Researched 2026-11-21 (P36); ramp, draw, removal and sweepers measured 2026-11-30 (doc 76, step 6).
+Targets are **guides, not rules**. Every 60-card format shares one guide number: the formats differ
+less than the deck types inside them.
+
+**Measured:** the medians of 48 top-finishing main decks (16 each from Standard, Pioneer and
+Modern; MTGO Challenges, Nationals and store events from 19-29 November 2026, read on
+mtgtop8.com), counted with the app's own role tags by `scripts/dev/sixty-card-role-targets.ts`.
+The lists, each with its source link, are in `scripts/dev/fixtures/tournament-decklists-2026-11.json`.
+
+| Group              | Ramp | Draw | Removal | Sweepers |
+| ------------------ | ---- | ---- | ------- | -------- |
+| Standard (16)      | 3.5  | 6.5  | 7       | 0        |
+| Pioneer (16)       | 4    | 9    | 8       | 0        |
+| Modern (16)        | 4.5  | 6.5  | 8       | 0        |
+| Control decks (10) | 4    | 10.5 | 7       | 0        |
+| Everything else    | 4    | 7    | 7       | 0        |
+| **All 48 (guide)** | 4    | 7    | 7       | 0        |
+
+The older, published ranges, kept for comparison:
 
 | Role      | Guide                 | What the sources say                                                                                                                                                                                                                                                     |
 | --------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Lands     | 24 (`suggestedLands`) | Draftsim: aggro 23-24, midrange 24-25, control 26+; Modern 18-23, Legacy about 18, Pauper 18-23. Karsten: 19.59 + 1.90 x average mana value - 0.28 per cheap draw or ramp spell. The count follows the curve already. Limited (40 cards): 17, as few as 15-16 for aggro. |
-| Removal   | 6 (range 4-8)         | Casual Planeswalker: 4-6, and 6-8 "at least"; gamertagmythras: about 8 in control, 14 in midrange (burn included).                                                                                                                                                       |
-| Card draw | 6 (house guide)       | Only control is sourced: about 8 (gamertagmythras).                                                                                                                                                                                                                      |
-| Ramp      | 4 (house guide)       | No 60-card count found; ramp is optional in fast aggro. Karsten: one land less per 3-4 cheap ramp or draw spells.                                                                                                                                                        |
-| Sweepers  | 2 (house guide)       | No 60-card count found (the 2-4 figures are Commander).                                                                                                                                                                                                                  |
+| Removal   | 7 (range 4-8)         | Casual Planeswalker: 4-6, and 6-8 "at least"; gamertagmythras: about 8 in control, 14 in midrange (burn included).                                                                                                                                                       |
+| Card draw | 7 (measured)          | Only control is sourced: about 8 (gamertagmythras).                                                                                                                                                                                                                      |
+| Ramp      | 4 (measured)          | No 60-card count found; ramp is optional in fast aggro. Karsten: one land less per 3-4 cheap ramp or draw spells.                                                                                                                                                        |
+| Sweepers  | 0 (measured)          | No 60-card count found (the 2-4 figures are Commander).                                                                                                                                                                                                                  |
 
 Sources (read 2026-11-21):
 
