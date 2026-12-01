@@ -1,7 +1,7 @@
 # Design: limited ratings, Sealed and Cube
 
 - **Phase:** 77
-- **Status:** Draft, waiting for review (Tududi project 5, task 170)
+- **Status:** Approved 2026-12-01 with the four recommendations in §10 (Tududi project 5)
 - **Related ADRs:** 0007 (external data behind an ACL), 0008 (injected randomness), 0025 (a bulk
   third-party sync, the pattern copied here), new ADR 0032 (17Lands public data)
 - **Lesson:** yes (streaming a big file: Node streams, gunzip, `for await` over lines, parsing CSV

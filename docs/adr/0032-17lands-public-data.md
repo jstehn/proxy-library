@@ -1,6 +1,6 @@
 # 0032. Rate limited cards from 17Lands' public data dumps
 
-- **Status:** Proposed (design doc 77)
+- **Status:** Accepted (design doc 77)
 - **Date:** 2026-11-30
 
 ## Context
