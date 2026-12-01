@@ -152,13 +152,17 @@ function WishRow(props: { line: WishLine }) {
     : "border-border-subtle";
 
   return (
-    <li className={`flex gap-3 rounded-lg border p-3 ${highlight}`}>
+    // A grid so the art can be large: on a phone the art sits beside the card's details and the
+    // forms take the full width below; from `sm` up the art spans both rows on the left.
+    <li
+      className={`grid grid-cols-[9rem_minmax(0,1fr)] gap-3 rounded-lg border p-3 sm:grid-cols-[15rem_minmax(0,1fr)] sm:grid-rows-[auto_1fr] sm:gap-x-5 ${highlight}`}
+    >
       <WishPrinting printingId={printingId}>
-        <WishArt />
+        <WishArt name={line.name} className="sm:row-span-2" />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
+        <div className="flex min-w-0 flex-col gap-1.5 text-sm">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 className="font-medium">
+            <h2 className="text-base font-semibold">
               {printingId !== null ? (
                 <Link href={`/cards/${printingId}`} className="hover:underline">
                   {line.name}
@@ -195,7 +199,9 @@ function WishRow(props: { line: WishLine }) {
           )}
 
           <Status status={line.status} total={line.total} missing={line.missing} />
+        </div>
 
+        <div className="col-span-2 flex min-w-0 flex-col gap-3 text-sm sm:col-span-1 sm:col-start-2">
           {line.missing > 0 && line.options.length > 0 && (
             <BuyWishForm
               wishId={wish.id}

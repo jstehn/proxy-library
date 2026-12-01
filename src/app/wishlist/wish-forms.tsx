@@ -39,20 +39,26 @@ export function WishPrinting(props: { printingId: string | null; children: React
   );
 }
 
-/** The wish row's card art, following the printing chosen in its buy menu. */
-export function WishArt() {
+/**
+ * The wish row's card art, big enough to read, following the printing chosen in its buy menu.
+ * It links to that printing's page. The "normal" image (488 px wide) keeps the text sharp; the
+ * small one (146 px) was too soft once the art grew.
+ */
+export function WishArt(props: { name: string; className?: string }) {
   const printingId = useContext(ShownPrintingContext)?.printingId ?? null;
-  const box = "bg-surface-raised aspect-[146/204] w-16 shrink-0 self-start rounded-[4.5%] sm:w-20";
-  if (printingId === null) return <div className={box} />;
+  const box = "bg-surface-raised block aspect-[146/204] w-full rounded-[4.5%]";
+  if (printingId === null) return <div className={`${box} ${props.className ?? ""}`} />;
   return (
-    <CardImage
-      src={`/api/images/${printingId}/small/front`}
-      decorative
-      width={146}
-      height={204}
-      loading="lazy"
-      className={box}
-    />
+    <Link href={`/cards/${printingId}`} className={`self-start ${props.className ?? ""}`}>
+      <CardImage
+        src={`/api/images/${printingId}/normal/front`}
+        alt={props.name}
+        width={488}
+        height={680}
+        loading="lazy"
+        className={box}
+      />
+    </Link>
   );
 }
 
