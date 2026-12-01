@@ -11,6 +11,7 @@ import {
 } from "@/modules/drafts";
 import { formRedirect } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
+import type { Result } from "@/shared/kernel";
 import { COLORS } from "@/shared/mtg";
 import { revalidateDeckList } from "../decks/paths";
 import { DRAFTS_PATH, draftPath, revalidateDraft, revalidateDraftOnly } from "./paths";
@@ -55,14 +56,24 @@ export const createDraftAction = formRedirect(
       setCode: SetCode.of(setCode),
       boosterType,
       maxSeats,
-      secondsPerPick: secondsPerPick === "off" ? null : Number(secondsPerPick),
+      secondsPerPick: pickSeconds(secondsPerPick),
     });
-    if (!result.ok) return backTo(DRAFTS_PATH, result.error);
-    revalidateDraft(result.value);
-    return draftPath(result.value);
+    return afterCreate(result);
   },
   FORM_UNREADABLE,
 );
+
+/** The pick timer field: "off" turns the timer off. */
+function pickSeconds(field: string): number | null {
+  return field === "off" ? null : Number(field);
+}
+
+/** Where a new lobby sends its host: into it, or back to the drafts page with the error. */
+function afterCreate(result: Result<DraftId, DraftError>): string {
+  if (!result.ok) return backTo(DRAFTS_PATH, result.error);
+  revalidateDraft(result.value);
+  return draftPath(result.value);
+}
 
 /** Hosts a cube draft from one of your decks (design doc 77). */
 export const createCubeDraftAction = formRedirect(
@@ -76,11 +87,9 @@ export const createCubeDraftAction = formRedirect(
       style: "cube",
       deckId,
       maxSeats,
-      secondsPerPick: secondsPerPick === "off" ? null : Number(secondsPerPick),
+      secondsPerPick: pickSeconds(secondsPerPick),
     });
-    if (!result.ok) return backTo(DRAFTS_PATH, result.error);
-    revalidateDraft(result.value);
-    return draftPath(result.value);
+    return afterCreate(result);
   },
   FORM_UNREADABLE,
 );

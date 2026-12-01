@@ -15,7 +15,7 @@ import type {
   TokenLine,
 } from "@/modules/decks";
 import { bracketLine, estimateBracket } from "@/modules/decks/client";
-import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
+import { usePreviewStepping } from "./builder/list/use-preview-stepping";
 import { BracketPanel } from "./builder/bracket/bracket-panel";
 import { DeckList } from "./builder/list/deck-list";
 import { deckOrder } from "./builder/list/groups";
@@ -66,29 +66,10 @@ export function SharedDeckView(props: {
   );
   const [showTestHand, setShowTestHand] = useState(false);
   const [showTokens, setShowTokens] = useState(false);
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const previewOrder = deckOrder(props.lines, props.grouping, props.headings).filter(
     (line) => props.cards[line.printingId] !== undefined,
   );
-  const activePreviewLine = previewIndex !== null ? (previewOrder[previewIndex] ?? null) : null;
-  const activePreviewCard =
-    activePreviewLine !== null ? (props.cards[activePreviewLine.printingId] ?? null) : null;
-  const previewStepping: CardStepping | null =
-    previewIndex !== null && previewOrder.length > 1
-      ? {
-          position: previewIndex + 1,
-          total: previewOrder.length,
-          onPrevious: () =>
-            setPreviewIndex((current) => wrapIndex(current ?? 0, -1, previewOrder.length)),
-          onNext: () =>
-            setPreviewIndex((current) => wrapIndex(current ?? 0, 1, previewOrder.length)),
-        }
-      : null;
-
-  function openPreview(line: DeckLine) {
-    const index = previewOrder.findIndex((candidate) => candidate.oracleId === line.oracleId);
-    if (index !== -1) setPreviewIndex(index);
-  }
+  const preview = usePreviewStepping(previewOrder, props.cards);
 
   const problems = problemsOf(props.format, props.lines, props.rules);
   const problemsByName = new Map<string, string[]>();
@@ -106,7 +87,7 @@ export function SharedDeckView(props: {
           cards={props.cards}
           problemsByName={problemsByName}
           onChange={() => undefined}
-          onSelect={openPreview}
+          onSelect={preview.open}
           busy={false}
           highlighted={highlighted}
           highlightedNames={highlightedNames}
@@ -201,12 +182,12 @@ export function SharedDeckView(props: {
           <TokensPanel tokens={props.tokens} onClose={() => setShowTokens(false)} />
         )}
       </aside>
-      {activePreviewCard !== null && (
+      {preview.card !== null && (
         <CardPreviewDialog
-          printing={activePreviewCard}
-          open={activePreviewCard !== null}
-          onClose={() => setPreviewIndex(null)}
-          stepping={previewStepping}
+          printing={preview.card}
+          open={preview.card !== null}
+          onClose={preview.close}
+          stepping={preview.stepping}
         />
       )}
     </div>

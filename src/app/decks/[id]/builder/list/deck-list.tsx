@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CardPreviewDialog, CardWithPreview } from "@/app/_components/card-preview";
 import type { PrintingCard } from "@/modules/catalog";
 import type { Board, DeckLine, Grouping } from "@/modules/decks";
-import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
+import { usePreviewStepping } from "./use-preview-stepping";
 import { deckOrder, groupsByHeading, groupsByRole, groupsOf } from "./groups";
 import { HeadingTitle } from "./heading-title";
 import { LineControls, ListLine } from "./list-line";
@@ -98,31 +98,12 @@ export function DeckList(props: {
     (props.highlighted !== null && line.roles.includes(props.highlighted)) ||
     (props.highlightedNames?.has(line.name) ?? false);
 
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const previewOrder = !props.readOnly
     ? deckOrder(shownLines, props.grouping, props.headings).filter(
         (line) => props.cards[line.printingId] !== undefined,
       )
     : [];
-  const activePreviewLine = previewIndex !== null ? (previewOrder[previewIndex] ?? null) : null;
-  const activePreviewCard =
-    activePreviewLine !== null ? (props.cards[activePreviewLine.printingId] ?? null) : null;
-  const previewStepping: CardStepping | null =
-    previewIndex !== null && previewOrder.length > 1
-      ? {
-          position: previewIndex + 1,
-          total: previewOrder.length,
-          onPrevious: () =>
-            setPreviewIndex((current) => wrapIndex(current ?? 0, -1, previewOrder.length)),
-          onNext: () =>
-            setPreviewIndex((current) => wrapIndex(current ?? 0, 1, previewOrder.length)),
-        }
-      : null;
-
-  function openPreview(line: DeckLine) {
-    const index = previewOrder.findIndex((candidate) => candidate.oracleId === line.oracleId);
-    if (index !== -1) setPreviewIndex(index);
-  }
+  const preview = usePreviewStepping(previewOrder, props.cards);
 
   return (
     <section aria-label="Deck list" className="flex flex-col gap-4">
@@ -170,7 +151,7 @@ export function DeckList(props: {
                   <CardWithPreview
                     printing={card}
                     onOpenPreview={() =>
-                      props.readOnly ? props.onSelect(line) : openPreview(line)
+                      props.readOnly ? props.onSelect(line) : preview.open(line)
                     }
                   />
                   {!props.readOnly && (
@@ -277,12 +258,12 @@ export function DeckList(props: {
           </div>
         );
       })}
-      {!props.readOnly && activePreviewCard !== null && (
+      {!props.readOnly && preview.card !== null && (
         <CardPreviewDialog
-          printing={activePreviewCard}
-          open={activePreviewCard !== null}
-          onClose={() => setPreviewIndex(null)}
-          stepping={previewStepping}
+          printing={preview.card}
+          open={preview.card !== null}
+          onClose={preview.close}
+          stepping={preview.stepping}
         />
       )}
     </section>
