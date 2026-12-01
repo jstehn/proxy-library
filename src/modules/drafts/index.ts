@@ -21,7 +21,6 @@ export type { DraftsServices } from "./application/ports";
 export { removeFromLobbies } from "./application/remove-from-lobbies";
 
 export { DEFAULT_PICK_SECONDS, DraftId, MAX_SEATS, MIN_SEATS, type Draft } from "./domain/draft";
-export { DRAFT_STYLE_NAMES, type DraftStyleName } from "./domain/style";
 export { guessedRight, type CardRef, type Note } from "./domain/abilities";
 export type {
   DealSeen,
