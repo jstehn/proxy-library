@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { CardTile } from "@/app/_components/card-tile";
 import { Cents } from "@/shared/kernel";
 import { Dialog } from "@/ui/dialog";
@@ -146,16 +147,23 @@ function ContentsBody(props: { data: HydratedProductContents }) {
               <h3 className="text-muted text-xs font-medium tracking-wide uppercase">
                 Top chase cards
               </h3>
-              <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {pack.chaseCards.map((chase) => (
-                  <CardTile
-                    key={chase.printing.id}
-                    printing={chase.printing}
-                    href={`/cards/${chase.printing.id}`}
-                    priceLine={Cents.format(Cents.of(chase.unitPriceCents))}
-                  />
-                ))}
-              </ol>
+              <CardPreviewGroup
+                cards={pack.chaseCards.map((chase) => ({
+                  printing: chase.printing,
+                  href: `/cards/${chase.printing.id}`,
+                }))}
+              >
+                <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {pack.chaseCards.map((chase) => (
+                    <CardTile
+                      key={chase.printing.id}
+                      printing={chase.printing}
+                      href={`/cards/${chase.printing.id}`}
+                      priceLine={Cents.format(Cents.of(chase.unitPriceCents))}
+                    />
+                  ))}
+                </ol>
+              </CardPreviewGroup>
             </div>
           )}
         </section>
@@ -168,17 +176,25 @@ function ContentsBody(props: { data: HydratedProductContents }) {
       {data.cards.length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold">Included cards ({data.cards.length})</h2>
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {data.cards.map((card) => (
-              <CardTile
-                key={`${card.printing.id}/${card.finish}`}
-                printing={card.printing}
-                href={`/cards/${card.printing.id}`}
-                finish={card.finish}
-                priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${card.finish === "nonfoil" ? "" : `${card.finish} · `}${Cents.format(Cents.of(card.unitPriceCents))}`}
-              />
-            ))}
-          </ol>
+          <CardPreviewGroup
+            cards={data.cards.map((card) => ({
+              printing: card.printing,
+              finish: card.finish,
+              href: `/cards/${card.printing.id}`,
+            }))}
+          >
+            <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {data.cards.map((card) => (
+                <CardTile
+                  key={`${card.printing.id}/${card.finish}`}
+                  printing={card.printing}
+                  href={`/cards/${card.printing.id}`}
+                  finish={card.finish}
+                  priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${card.finish === "nonfoil" ? "" : `${card.finish} · `}${Cents.format(Cents.of(card.unitPriceCents))}`}
+                />
+              ))}
+            </ol>
+          </CardPreviewGroup>
         </section>
       )}
 
@@ -374,17 +390,25 @@ function DeckListSection(props: { deck: DeckData }) {
       )}
 
       {mode === "grid" && (
-        <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {byValue.map((card, idx) => (
-            <CardTile
-              key={`${card.printing.id}-${card.finish}-${idx}`}
-              printing={card.printing}
-              href={`/cards/${card.printing.id}`}
-              finish={card.finish}
-              priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${Cents.format(Cents.of(card.unitPriceCents))}`}
-            />
-          ))}
-        </ol>
+        <CardPreviewGroup
+          cards={byValue.map((card) => ({
+            printing: card.printing,
+            finish: card.finish,
+            href: `/cards/${card.printing.id}`,
+          }))}
+        >
+          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {byValue.map((card, idx) => (
+              <CardTile
+                key={`${card.printing.id}-${card.finish}-${idx}`}
+                printing={card.printing}
+                href={`/cards/${card.printing.id}`}
+                finish={card.finish}
+                priceLine={`${card.count > 1 ? `${card.count}× · ` : ""}${Cents.format(Cents.of(card.unitPriceCents))}`}
+              />
+            ))}
+          </ol>
+        </CardPreviewGroup>
       )}
     </section>
   );

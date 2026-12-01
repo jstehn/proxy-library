@@ -1,3 +1,4 @@
+import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { CardTile } from "@/app/_components/card-tile";
 import { SetCode, type PrintingCard } from "@/modules/catalog";
 import {
@@ -211,20 +212,27 @@ async function Report(props: {
       {report.bestPulls.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Best pulls</h2>
-          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {report.bestPulls.map((pull) => {
+          <CardPreviewGroup
+            cards={report.bestPulls.flatMap((pull) => {
               const printing = cards.get(pull.printingId);
-              if (printing === undefined) return null;
-              return (
-                <CardTile
-                  key={`${pull.printingId}/${pull.finish}`}
-                  printing={printing}
-                  finish={pull.finish}
-                  priceLine={`${FINISH_NAMES[pull.finish]}${Cents.format(pull.price)} · pulled ${pull.timesPulled}×`}
-                />
-              );
+              return printing === undefined ? [] : [{ printing, finish: pull.finish }];
             })}
-          </ul>
+          >
+            <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {report.bestPulls.map((pull) => {
+                const printing = cards.get(pull.printingId);
+                if (printing === undefined) return null;
+                return (
+                  <CardTile
+                    key={`${pull.printingId}/${pull.finish}`}
+                    printing={printing}
+                    finish={pull.finish}
+                    priceLine={`${FINISH_NAMES[pull.finish]}${Cents.format(pull.price)} · pulled ${pull.timesPulled}×`}
+                  />
+                );
+              })}
+            </ul>
+          </CardPreviewGroup>
         </section>
       )}
 
@@ -246,20 +254,27 @@ function SamplePack(props: { pack: Pack; number: number; cards: Map<string, Prin
           {pack.cards.length} cards in reveal order · worth {Cents.format(value)}
         </span>
       </h2>
-      <ol className="grid grid-cols-3 gap-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
-        {pack.cards.map((card, position) => {
+      <CardPreviewGroup
+        cards={pack.cards.flatMap((card) => {
           const printing = cards.get(card.printingId);
-          if (printing === undefined) return null;
-          return (
-            <CardTile
-              key={position}
-              printing={printing}
-              finish={card.finish}
-              priceLine={`${FINISH_NAMES[card.finish]}${Cents.format(priceOf(card, printing))}`}
-            />
-          );
+          return printing === undefined ? [] : [{ printing, finish: card.finish }];
         })}
-      </ol>
+      >
+        <ol className="grid grid-cols-3 gap-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
+          {pack.cards.map((card, position) => {
+            const printing = cards.get(card.printingId);
+            if (printing === undefined) return null;
+            return (
+              <CardTile
+                key={position}
+                printing={printing}
+                finish={card.finish}
+                priceLine={`${FINISH_NAMES[card.finish]}${Cents.format(priceOf(card, printing))}`}
+              />
+            );
+          })}
+        </ol>
+      </CardPreviewGroup>
     </section>
   );
 }

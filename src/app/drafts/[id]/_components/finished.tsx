@@ -3,6 +3,7 @@ import type { PrintingCard } from "@/modules/catalog";
 import type { DraftSeen, DraftView } from "@/modules/drafts";
 import { buttonClass } from "@/ui/button";
 import { SubmitButton } from "@/ui/form";
+import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { CardTile } from "@/app/_components/card-tile";
 import { makeDraftDeckAction } from "../../actions";
 import { basicCount, Picks, refKey } from "./pool-view";
@@ -47,27 +48,36 @@ export function Finished(props: {
           <Picks cards={seen.pool} printings={printings} />
           <section className="flex flex-col gap-2">
             <h2 className="font-medium">Everything you drafted, in order</h2>
-            <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-7">
-              {seen.pile.map((card) => {
+            <CardPreviewGroup
+              cards={seen.pile.flatMap((card) => {
                 const printing = printings.get(card.printingId);
-                const state = card.pick?.state;
-                const where =
-                  state === "removedFaceDown" || state === "removedFaceUp"
-                    ? " · removed from the draft"
-                    : state === "returned"
-                      ? " · put back into a pack"
-                      : "";
-                return printing === undefined ? null : (
-                  <CardTile
-                    key={refKey(card)}
-                    printing={printing}
-                    finish={card.finish}
-                    href={`/cards/${printing.id}`}
-                    priceLine={`Pick ${card.pick?.pickNumber ?? ""}${card.pick?.auto ? " (auto)" : ""}${where}`}
-                  />
-                );
+                return printing === undefined
+                  ? []
+                  : [{ printing, finish: card.finish, href: `/cards/${printing.id}` }];
               })}
-            </ul>
+            >
+              <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-7">
+                {seen.pile.map((card) => {
+                  const printing = printings.get(card.printingId);
+                  const state = card.pick?.state;
+                  const where =
+                    state === "removedFaceDown" || state === "removedFaceUp"
+                      ? " · removed from the draft"
+                      : state === "returned"
+                        ? " · put back into a pack"
+                        : "";
+                  return printing === undefined ? null : (
+                    <CardTile
+                      key={refKey(card)}
+                      printing={printing}
+                      finish={card.finish}
+                      href={`/cards/${printing.id}`}
+                      priceLine={`Pick ${card.pick?.pickNumber ?? ""}${card.pick?.auto ? " (auto)" : ""}${where}`}
+                    />
+                  );
+                })}
+              </ul>
+            </CardPreviewGroup>
           </section>
         </>
       )}

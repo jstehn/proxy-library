@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CardWithPreview } from "@/app/_components/card-preview";
+import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { Cents } from "@/shared/kernel";
 import { ProductArt, shapeForCategory } from "@/ui/mtg/product-art";
 import { KeyArt, ProductImage } from "@/ui/mtg/product-image";
@@ -149,71 +150,80 @@ export default async function StorePage(props: PageProps<"/store">) {
                   Products ({result.products.length}
                   {result.products.length === 60 ? "+" : ""})
                 </h2>
-                <ul className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
-                  {result.products.map((product) => {
+                <CardPreviewGroup
+                  cards={result.products.flatMap((product) => {
                     const commander = product.featured
                       ? commanders.get(product.featured.printingId)
                       : undefined;
-                    return (
-                      <li key={product.id} className="flex flex-col gap-2">
-                        {commander ? (
-                          <CardWithPreview
-                            printing={commander}
-                            caption={`Commander: ${commander.name}`}
-                          />
-                        ) : (
-                          <Link href={`/store/${product.setCode}`}>
-                            <ProductImage
-                              photoIds={product.photoIds}
-                              setCode={product.setCode}
-                              setName={product.setName}
-                              keyruneCode={product.keyruneCode}
-                              label={productLabel(product.name, product.setName)}
-                              shape={shapeForCategory(product.category)}
-                              featuredPrintingId={
-                                (product.featured ?? product.setFeatured)?.printingId
-                              }
-                              artist={(product.featured ?? product.setFeatured)?.artist}
-                            />
-                          </Link>
-                        )}
-                        <Link
-                          href={`/store/${product.setCode}`}
-                          className="text-sm leading-tight font-medium hover:underline"
-                        >
-                          {product.name}
-                        </Link>
-                        <Link
-                          href={`/store/${product.setCode}`}
-                          className="text-muted flex items-center gap-1.5 text-xs hover:underline"
-                        >
-                          <SetSymbol
-                            keyruneCode={product.keyruneCode}
-                            fallbackCode={product.parentKeyruneCode}
-                            className="text-base"
-                          />
-                          <span>
-                            {product.setName} · {categoryLabel(product.category)}
-                          </span>
-                        </Link>
-                        {product.msrp > product.listPrice ? (
-                          <span className="text-sm tabular-nums">
-                            {Cents.format(product.msrp)}{" "}
-                            <s className="text-muted">
-                              <Price cents={product.listPrice} />
-                            </s>
-                          </span>
-                        ) : (
-                          <span className="text-sm tabular-nums">
-                            <Price cents={product.msrp} />
-                          </span>
-                        )}
-                        <BuyForm productId={product.id} productName={product.name} />
-                        <ProductContentsModal productId={product.id} productName={product.name} />
-                      </li>
-                    );
+                    return commander ? [{ printing: commander }] : [];
                   })}
-                </ul>
+                >
+                  <ul className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
+                    {result.products.map((product) => {
+                      const commander = product.featured
+                        ? commanders.get(product.featured.printingId)
+                        : undefined;
+                      return (
+                        <li key={product.id} className="flex flex-col gap-2">
+                          {commander ? (
+                            <CardWithPreview
+                              printing={commander}
+                              caption={`Commander: ${commander.name}`}
+                            />
+                          ) : (
+                            <Link href={`/store/${product.setCode}`}>
+                              <ProductImage
+                                photoIds={product.photoIds}
+                                setCode={product.setCode}
+                                setName={product.setName}
+                                keyruneCode={product.keyruneCode}
+                                label={productLabel(product.name, product.setName)}
+                                shape={shapeForCategory(product.category)}
+                                featuredPrintingId={
+                                  (product.featured ?? product.setFeatured)?.printingId
+                                }
+                                artist={(product.featured ?? product.setFeatured)?.artist}
+                              />
+                            </Link>
+                          )}
+                          <Link
+                            href={`/store/${product.setCode}`}
+                            className="text-sm leading-tight font-medium hover:underline"
+                          >
+                            {product.name}
+                          </Link>
+                          <Link
+                            href={`/store/${product.setCode}`}
+                            className="text-muted flex items-center gap-1.5 text-xs hover:underline"
+                          >
+                            <SetSymbol
+                              keyruneCode={product.keyruneCode}
+                              fallbackCode={product.parentKeyruneCode}
+                              className="text-base"
+                            />
+                            <span>
+                              {product.setName} · {categoryLabel(product.category)}
+                            </span>
+                          </Link>
+                          {product.msrp > product.listPrice ? (
+                            <span className="text-sm tabular-nums">
+                              {Cents.format(product.msrp)}{" "}
+                              <s className="text-muted">
+                                <Price cents={product.listPrice} />
+                              </s>
+                            </span>
+                          ) : (
+                            <span className="text-sm tabular-nums">
+                              <Price cents={product.msrp} />
+                            </span>
+                          )}
+                          <BuyForm productId={product.id} productName={product.name} />
+                          <ProductContentsModal productId={product.id} productName={product.name} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </CardPreviewGroup>
               </section>
             )}
           </div>

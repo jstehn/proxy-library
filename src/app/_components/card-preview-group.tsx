@@ -1,11 +1,14 @@
 "use client";
 // Context wrapper for any grid of CardTiles (design doc 73): holds one shared CardPreviewDialog
 // so clicking or tapping any tile opens a carousel that steps through the entire grid.
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { PrintingCard } from "@/modules/catalog";
 import type { Finish } from "@/shared/mtg";
 import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
 import { CardPreviewDialog, type CardPreviewVariant } from "./card-preview";
+import { CardPreviewGroupContext, useCardPreviewGroup } from "./card-preview-context";
+
+export { useCardPreviewGroup };
 
 export type CardPreviewItem = Readonly<{
   printing: PrintingCard;
@@ -13,16 +16,6 @@ export type CardPreviewItem = Readonly<{
   href?: string;
   variants?: readonly CardPreviewVariant[];
 }>;
-
-type CardPreviewGroupContextValue = Readonly<{
-  openCard: (printingId: string) => void;
-}>;
-
-const CardPreviewGroupContext = createContext<CardPreviewGroupContextValue | null>(null);
-
-export function useCardPreviewGroup(): CardPreviewGroupContextValue | null {
-  return useContext(CardPreviewGroupContext);
-}
 
 export function CardPreviewGroup(props: {
   cards: readonly CardPreviewItem[];

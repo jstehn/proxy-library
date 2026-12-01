@@ -129,6 +129,7 @@ export function DeckBuilder(props: {
       const target = event.target as HTMLElement | null;
       const typing = target?.closest("input, textarea, select") !== null;
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector("dialog[open]") !== null) return;
       if (event.key === "/") {
         event.preventDefault();
         searchRef.current?.focus();

@@ -151,11 +151,19 @@ export function OpenedResults(props: OpenedResultsProps) {
             <h2 className="text-sm font-semibold tracking-wide uppercase">Top pulls</h2>
             <span className="text-muted text-xs">Mythics &amp; $5+ hits</span>
           </div>
-          <ol className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-            {summary.highlights.map((item) => (
-              <OpenedCardTile key={`hl-${item.key}`} item={item} />
-            ))}
-          </ol>
+          <CardPreviewGroup
+            cards={summary.highlights.map((item) => ({
+              printing: item.printing,
+              finish: item.finish,
+              href: `/cards/${item.printing.id}`,
+            }))}
+          >
+            <ol className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+              {summary.highlights.map((item) => (
+                <OpenedCardTile key={`hl-${item.key}`} item={item} />
+              ))}
+            </ol>
+          </CardPreviewGroup>
         </section>
       )}
 

@@ -2,10 +2,11 @@
 
 import { type Tag } from "@/shared/mtg";
 import { useState } from "react";
-import { CardWithPreview } from "@/app/_components/card-preview";
+import { CardPreviewDialog, CardWithPreview } from "@/app/_components/card-preview";
 import type { PrintingCard } from "@/modules/catalog";
 import type { Board, DeckLine, Grouping } from "@/modules/decks";
-import { groupsByHeading, groupsByRole, groupsOf } from "./groups";
+import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
+import { deckOrder, groupsByHeading, groupsByRole, groupsOf } from "./groups";
 import { HeadingTitle } from "./heading-title";
 import { LineControls, ListLine } from "./list-line";
 import { Eyebrow } from "@/ui/eyebrow";
@@ -97,6 +98,32 @@ export function DeckList(props: {
     (props.highlighted !== null && line.roles.includes(props.highlighted)) ||
     (props.highlightedNames?.has(line.name) ?? false);
 
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const previewOrder = !props.readOnly
+    ? deckOrder(shownLines, props.grouping, props.headings).filter(
+        (line) => props.cards[line.printingId] !== undefined,
+      )
+    : [];
+  const activePreviewLine = previewIndex !== null ? (previewOrder[previewIndex] ?? null) : null;
+  const activePreviewCard =
+    activePreviewLine !== null ? (props.cards[activePreviewLine.printingId] ?? null) : null;
+  const previewStepping: CardStepping | null =
+    previewIndex !== null && previewOrder.length > 1
+      ? {
+          position: previewIndex + 1,
+          total: previewOrder.length,
+          onPrevious: () =>
+            setPreviewIndex((current) => wrapIndex(current ?? 0, -1, previewOrder.length)),
+          onNext: () =>
+            setPreviewIndex((current) => wrapIndex(current ?? 0, 1, previewOrder.length)),
+        }
+      : null;
+
+  function openPreview(line: DeckLine) {
+    const index = previewOrder.findIndex((candidate) => candidate.oracleId === line.oracleId);
+    if (index !== -1) setPreviewIndex(index);
+  }
+
   return (
     <section aria-label="Deck list" className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -142,7 +169,9 @@ export function DeckList(props: {
                 <div key={line.oracleId} className="flex flex-col gap-1">
                   <CardWithPreview
                     printing={card}
-                    onOpenPreview={props.readOnly ? () => props.onSelect(line) : undefined}
+                    onOpenPreview={() =>
+                      props.readOnly ? props.onSelect(line) : openPreview(line)
+                    }
                   />
                   {!props.readOnly && (
                     <div className="flex flex-wrap items-center justify-between gap-1">
@@ -248,6 +277,14 @@ export function DeckList(props: {
           </div>
         );
       })}
+      {!props.readOnly && activePreviewCard !== null && (
+        <CardPreviewDialog
+          printing={activePreviewCard}
+          open={activePreviewCard !== null}
+          onClose={() => setPreviewIndex(null)}
+          stepping={previewStepping}
+        />
+      )}
     </section>
   );
 }

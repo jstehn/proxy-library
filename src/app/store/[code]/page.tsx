@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { CardWithPreview } from "@/app/_components/card-preview";
+import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { type PrintingCard } from "@/modules/catalog";
 import { type ProductForSale } from "@/modules/store";
 import { Cents } from "@/shared/kernel";
@@ -72,62 +73,69 @@ export default async function StoreSetPage(props: PageProps<"/store/[code]">) {
       {[...groups].map(([label, products]) => (
         <section key={label} className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">{label}</h2>
-          <ul className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
-            {products.map((product) => {
+          <CardPreviewGroup
+            cards={products.flatMap((product) => {
               const commander = commanderOf(product);
-              return (
-                <li key={product.id} className="flex flex-col gap-2">
-                  {commander ? (
-                    <CardWithPreview
-                      printing={commander}
-                      caption={`Commander: ${commander.name}`}
-                    />
-                  ) : (
-                    <ProductImage
-                      photoIds={product.photoIds}
-                      setCode={set.code}
-                      setName={set.name}
-                      keyruneCode={set.keyruneCode}
-                      label={productLabel(product.name, set.name)}
-                      shape={shapeForCategory(product.category)}
-                      featuredPrintingId={(product.featured ?? set.featured)?.printingId}
-                      artist={(product.featured ?? set.featured)?.artist}
-                    />
-                  )}
-                  <span className="text-sm leading-tight font-medium">{product.name}</span>
-                  {product.msrp > product.listPrice ? (
-                    <span className="flex flex-col text-sm tabular-nums">
-                      <span>
-                        {Cents.format(product.msrp)}{" "}
-                        <s className="text-muted">
-                          <Price cents={product.listPrice} />
-                        </s>
-                      </span>
-                      <span className="text-muted text-xs">
-                        Priced at what its contents sell back for
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="text-sm tabular-nums">
-                      <Price cents={product.msrp} />
-                    </span>
-                  )}
-                  {isUpcoming(product.releaseDate, today) && (
-                    <span className="text-warning-text text-xs">
-                      Releases {formatDay(product.releaseDate)}
-                    </span>
-                  )}
-                  <BuyForm productId={product.id} productName={product.name} />
-                  <RealProductForm
-                    productId={product.id}
-                    productName={product.name}
-                    ownedForReal={ownedForReal.get(product.id) ?? 0}
-                  />
-                  <ProductContentsModal productId={product.id} productName={product.name} />
-                </li>
-              );
+              return commander ? [{ printing: commander }] : [];
             })}
-          </ul>
+          >
+            <ul className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-4">
+              {products.map((product) => {
+                const commander = commanderOf(product);
+                return (
+                  <li key={product.id} className="flex flex-col gap-2">
+                    {commander ? (
+                      <CardWithPreview
+                        printing={commander}
+                        caption={`Commander: ${commander.name}`}
+                      />
+                    ) : (
+                      <ProductImage
+                        photoIds={product.photoIds}
+                        setCode={set.code}
+                        setName={set.name}
+                        keyruneCode={set.keyruneCode}
+                        label={productLabel(product.name, set.name)}
+                        shape={shapeForCategory(product.category)}
+                        featuredPrintingId={(product.featured ?? set.featured)?.printingId}
+                        artist={(product.featured ?? set.featured)?.artist}
+                      />
+                    )}
+                    <span className="text-sm leading-tight font-medium">{product.name}</span>
+                    {product.msrp > product.listPrice ? (
+                      <span className="flex flex-col text-sm tabular-nums">
+                        <span>
+                          {Cents.format(product.msrp)}{" "}
+                          <s className="text-muted">
+                            <Price cents={product.listPrice} />
+                          </s>
+                        </span>
+                        <span className="text-muted text-xs">
+                          Priced at what its contents sell back for
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-sm tabular-nums">
+                        <Price cents={product.msrp} />
+                      </span>
+                    )}
+                    {isUpcoming(product.releaseDate, today) && (
+                      <span className="text-warning-text text-xs">
+                        Releases {formatDay(product.releaseDate)}
+                      </span>
+                    )}
+                    <BuyForm productId={product.id} productName={product.name} />
+                    <RealProductForm
+                      productId={product.id}
+                      productName={product.name}
+                      ownedForReal={ownedForReal.get(product.id) ?? 0}
+                    />
+                    <ProductContentsModal productId={product.id} productName={product.name} />
+                  </li>
+                );
+              })}
+            </ul>
+          </CardPreviewGroup>
         </section>
       ))}
     </Page>

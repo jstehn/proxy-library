@@ -15,6 +15,7 @@ import {
 import { CardView } from "@/ui/mtg/card-view";
 import { ManaText } from "@/ui/mtg/mana";
 import { CardImage } from "@/ui/mtg/card-image";
+import { useCardPreviewGroup } from "./card-preview-context";
 
 const NO_IMAGE_BOX =
   "bg-surface-raised flex aspect-[488/680] w-full items-center justify-center rounded-[4.5%] p-2 text-center text-xs";
@@ -302,6 +303,7 @@ export function CardWithPreview(props: {
   onOpenPreview?: () => void;
 }) {
   const { printing, onOpenPreview } = props;
+  const previewGroup = useCardPreviewGroup();
   const [isOpen, setIsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [align, setAlign] = useState<"center" | "left" | "right">("center");
@@ -328,6 +330,8 @@ export function CardWithPreview(props: {
     setIsOpen(false);
     if (onOpenPreview !== undefined) {
       onOpenPreview();
+    } else if (previewGroup !== null) {
+      previewGroup.openCard(printing.id);
     } else {
       setIsDialogOpen(true);
     }
@@ -365,7 +369,7 @@ export function CardWithPreview(props: {
       </button>
       {props.caption && <p className="text-muted mt-1 text-xs">{props.caption}</p>}
       {isOpen && <EnlargedCard printing={printing} align={align} />}
-      {onOpenPreview === undefined && isDialogOpen && (
+      {onOpenPreview === undefined && previewGroup === null && isDialogOpen && (
         <CardPreviewDialog
           printing={printing}
           open={isDialogOpen}
