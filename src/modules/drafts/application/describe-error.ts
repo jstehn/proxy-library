@@ -48,7 +48,7 @@ export function describeDraftError(error: DraftError): string {
     case "NotHost":
       return "Only the host can do that.";
     case "TooFewPlayers":
-      return `A draft needs at least ${error.minimum} players.`;
+      return `This needs at least ${error.minimum} players.`;
     case "StalePick":
       return "That pick is out of date: here's your pack now.";
     case "NotAway":
@@ -83,6 +83,10 @@ export function describeDraftError(error: DraftError): string {
       return "That card isn't in your collection any more, so it can't change hands.";
     case "LorePackUnavailable":
       return `That pack can't be added: ${error.reason}.`;
+    case "CubeNotFound":
+      return "That deck isn't one of yours.";
+    case "CubeTooSmall":
+      return `A cube needs ${error.needed} cards that aren't basic lands (45 a player); that deck has ${error.cards}.`;
     case "TooManyDecks":
       return `You have ${error.maximum} decks, the most allowed. Delete one first.`;
     default:

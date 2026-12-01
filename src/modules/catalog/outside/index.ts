@@ -12,6 +12,7 @@ export type {
 } from "./domain/outside-data";
 export { makeEdhrecSync, type EdhrecSyncSummary } from "./application/edhrec";
 export { makeSpellbookSync, type SpellbookSyncSummary } from "./application/spellbook";
+export { makeLimitedRatingsSync } from "./application/limited-ratings";
 export { makeEmbedCards } from "./application/embed";
 export type {
   EdhrecGateway,

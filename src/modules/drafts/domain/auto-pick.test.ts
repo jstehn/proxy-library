@@ -131,3 +131,27 @@ describe("the curve gap bonus reads the one mana curve (0 to 7+)", () => {
     expect(pickScore(half, [...pool, ...twoDrops])).toBeLessThan(pickScore(half, pool));
   });
 });
+
+describe("cardStrength with 17Lands ratings (design doc 77)", () => {
+  it("rates a card by its GIH WR against the set, not by its rarity", () => {
+    const bombCommon = sampleCardFacts({ rarity: "common", limitedScore: 2 });
+    const weakMythic = sampleCardFacts({ rarity: "mythic", limitedScore: -1 });
+    expect(cardStrength(bombCommon)).toBeCloseTo(3.4, 5);
+    expect(cardStrength(weakMythic)).toBeCloseTo(1, 5);
+    expect(cardStrength(bombCommon)).toBeGreaterThan(cardStrength(weakMythic));
+  });
+
+  it("keeps the rarity-and-price strength for unrated cards, and basics stay worthless", () => {
+    expect(cardStrength(sampleCardFacts({ rarity: "rare", limitedScore: null }))).toBe(2.4);
+    const basic = sampleCardFacts({ typeLine: "Basic Land — Forest", limitedScore: 3 });
+    expect(cardStrength(basic)).toBe(0);
+  });
+
+  it("auto-picks the better-rated card first", () => {
+    const pack = [
+      sampleCardFacts({ rarity: "rare", limitedScore: -0.5 }),
+      sampleCardFacts({ rarity: "common", limitedScore: 1.5 }),
+    ];
+    expect(choose(pack, [])).toBe(1);
+  });
+});

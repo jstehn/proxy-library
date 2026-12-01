@@ -3,6 +3,8 @@ import type { Actor } from "@/modules/accounts";
 import type { DbExecutor } from "@/shared/db";
 import { Cents, type UserId } from "@/shared/kernel";
 import { DRAFT_STYLE_NAMES, DRAFT_STYLES, DRAFTABLE_BOOSTER_TYPES } from "../domain/style";
+import { CUBE_PACK_SIZE, cubeSeatsFor } from "../domain/draft";
+import { MIN_GAMES_IN_HAND } from "../domain/limited-score";
 import { AWAY_AFTER_SECONDS } from "../domain/timers";
 
 // Read models for the draft screens (design doc 17, section 9). What a player may see is decided
@@ -12,10 +14,13 @@ export type DraftStatusName = "lobby" | "drafting" | "dealing" | "finished" | "c
 
 export type DraftSummary = Readonly<{
   id: number;
-  setCode: string;
+  /** Null for a cube draft; `setName` is then the cube's name. */
+  setCode: string | null;
   setName: string;
   keyruneCode: string;
   boosterType: string;
+  /** "booster" or "sealed" (design doc 77). */
+  style: string;
   status: DraftStatusName;
   hostName: string;
   seats: number;
@@ -31,10 +36,11 @@ export type DraftSummary = Readonly<{
 
 type SummaryRow = {
   id: number;
-  set_code: string;
+  set_code: string | null;
   set_name: string;
   keyrune_code: string;
   booster_type: string;
+  style: string;
   status: DraftStatusName;
   host_name: string;
   seats: number;
@@ -48,7 +54,8 @@ type SummaryRow = {
 };
 
 const SUMMARY_COLUMNS = (userId: UserId) => sql`
-  d.id, d.set_code, s.name as set_name, s.keyrune_code, d.booster_type, d.status,
+  d.id, d.set_code, coalesce(s.name, d.cube->>'name') as set_name,
+  coalesce(s.keyrune_code, '') as keyrune_code, d.booster_type, d.style, d.status,
   h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick, d.created_at,
   d.finished_at,
   (select count(*)::int from draft_seats x where x.draft_id = d.id) as seats,
@@ -64,6 +71,7 @@ function toSummary(row: SummaryRow): DraftSummary {
     setName: row.set_name,
     keyruneCode: row.keyrune_code,
     boosterType: row.booster_type,
+    style: row.style,
     status: row.status,
     hostName: row.host_name,
     seats: row.seats,
@@ -89,7 +97,7 @@ export async function overview(db: DbExecutor, actor: Actor): Promise<DraftsOver
   const open = await db.execute<SummaryRow>(sql`
     select ${SUMMARY_COLUMNS(userId)}
       from drafts d
-      join card_sets s on s.code = d.set_code
+      left join card_sets s on s.code = d.set_code
       join auth_users h on h.id = d.host_id
      where d.status in ('lobby', 'drafting', 'dealing')
      order by seated desc, d.status = 'lobby' desc, d.created_at desc
@@ -97,7 +105,7 @@ export async function overview(db: DbExecutor, actor: Actor): Promise<DraftsOver
   const finished = await db.execute<SummaryRow>(sql`
     select ${SUMMARY_COLUMNS(userId)}
       from drafts d
-      join card_sets s on s.code = d.set_code
+      left join card_sets s on s.code = d.set_code
       join auth_users h on h.id = d.host_id
      where d.status = 'finished'
        and exists (select 1 from draft_seats x
@@ -201,10 +209,13 @@ export type YourSeat = Readonly<{
 
 export type DraftView = Readonly<{
   id: number;
-  setCode: string;
+  /** Null for a cube draft; `setName` is then the cube's name. */
+  setCode: string | null;
   setName: string;
   keyruneCode: string;
   boosterType: string;
+  /** "booster" or "sealed" (design doc 77). */
+  style: string;
   status: DraftStatusName;
   isHost: boolean;
   hostName: string;
@@ -214,6 +225,8 @@ export type DraftView = Readonly<{
   round: number;
   packsPerPlayer: number;
   passDirection: "left" | "right";
+  /** Bots and auto-pick rate this set's cards with 17Lands data: the page must say so (ADR 0032). */
+  ratedBy17Lands: boolean;
   version: number;
   seats: SeatView[];
   /** Null when you're watching, not seated. */
@@ -230,7 +243,7 @@ export async function view(
   const userId = actor.userId;
   const drafts = await db.execute<{
     id: number;
-    set_code: string;
+    set_code: string | null;
     set_name: string;
     keyrune_code: string;
     booster_type: string;
@@ -243,12 +256,24 @@ export async function view(
     round: number;
     style: string;
     version: number;
+    rated: boolean;
   }>(sql`
-    select d.id, d.set_code, s.name as set_name, s.keyrune_code, d.booster_type, d.status,
+    select d.id, d.set_code, coalesce(s.name, d.cube->>'name') as set_name,
+           coalesce(s.keyrune_code, '') as keyrune_code, d.booster_type, d.status,
            d.host_id, h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick,
-           d.round, d.style, d.version
+           d.round, d.style, d.version,
+           case when d.cube is null
+                then exists (select 1 from limited_ratings r
+                              where r.set_code = d.set_code
+                                and r.games_in_hand >= ${MIN_GAMES_IN_HAND})
+                -- A cube's cards are rated from the set each was most played in.
+                else exists (select 1 from limited_ratings r
+                               join printings p on p.oracle_id = r.oracle_id
+                              where p.id in (select jsonb_array_elements_text(d.cube->'printings'))
+                                and r.games_in_hand >= ${MIN_GAMES_IN_HAND})
+           end as rated
       from drafts d
-      join card_sets s on s.code = d.set_code
+      left join card_sets s on s.code = d.set_code
       join auth_users h on h.id = d.host_id
      where d.id = ${draftId}
   `);
@@ -293,6 +318,7 @@ export async function view(
     setName: draft.set_name,
     keyruneCode: draft.keyrune_code,
     boosterType: draft.booster_type,
+    style: draft.style,
     status: draft.status,
     isHost: draft.host_id === userId,
     hostName: draft.host_name,
@@ -302,6 +328,7 @@ export async function view(
     round: draft.round,
     packsPerPlayer: style.packsPerPlayer,
     passDirection: style.passDirection(Math.max(1, draft.round)),
+    ratedBy17Lands: draft.rated,
     version: Number(draft.version),
     seats: seats.rows.map((seat) => ({
       seatNumber: seat.seat_number,
@@ -375,5 +402,32 @@ export async function boosterOptions(db: DbExecutor): Promise<BoosterOption[]> {
     setCode: row.set_code,
     setName: row.set_name,
     boosterType: row.booster_type,
+  }));
+}
+
+export type CubeChoice = Readonly<{ deckId: number; name: string; cards: number; seats: number }>;
+
+/**
+ * The actor's decks big enough to be a cube (design doc 77): 45 cards a player that aren't basic
+ * lands, for two players at least. Biggest first.
+ */
+export async function cubeChoices(db: DbExecutor, actor: Actor): Promise<CubeChoice[]> {
+  const rows = await db.execute<{ id: number; name: string; cards: number }>(sql`
+    select d.id, d.name, sum(e.quantity)::int as cards
+      from decks d
+      join deck_entries e on e.deck_id = d.id and e.board in ('main', 'commander')
+     where d.owner_id = ${actor.userId}
+       and not exists (select 1 from printings p
+                        where p.oracle_id = e.oracle_id
+                          and p.type_line ~ '^Basic\\y.*\\yLand\\y')
+     group by d.id, d.name
+    having sum(e.quantity) >= ${CUBE_PACK_SIZE * DRAFT_STYLES.cube.packsPerPlayer * DRAFT_STYLES.cube.minSeats}
+     order by cards desc, d.name
+  `);
+  return rows.rows.map((row) => ({
+    deckId: Number(row.id),
+    name: row.name,
+    cards: row.cards,
+    seats: cubeSeatsFor(row.cards),
   }));
 }

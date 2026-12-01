@@ -431,3 +431,75 @@ describe("Conspiracy state survives a round trip through Postgres (design doc 18
     expect(comparable(loaded)).toEqual(comparable(changed.value));
   });
 });
+
+describe("Sealed and cube drafts in Postgres (design doc 77)", () => {
+  it("runs a one-player Sealed to a finished pool and deck", async () => {
+    const created = await drafts.createDraft(alice, {
+      style: "sealed",
+      setCode: SetCode.of("BLB"),
+      boosterType: "play",
+      maxSeats: 1,
+      secondsPerPick: null,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    expect(await drafts.startDraft(alice, created.value)).toEqual({ ok: true, value: undefined });
+    const draft = await load(created.value);
+    expect(draft.status).toBe("finished");
+    expect(draft.packs).toHaveLength(6);
+    expect(
+      await count("draft_cards", `draft_id = ${created.value} and picked_by_seat is null`),
+    ).toBe(0);
+    expect(await count("decks", `origin = 'draft:${created.value}'`)).toBe(1);
+  });
+
+  it("saves a free cube draft from a deck, deals its packs and keeps picks out of collections", async () => {
+    const cards = await db.execute<{ id: string; oracle_id: string }>(sql`
+      select distinct on (oracle_id) id, oracle_id from printings
+       where type_line not like 'Basic%'
+       order by oracle_id, id limit 90
+    `);
+    // A fixture catalog may hold fewer cards: copies make up the rest.
+    const lines = Array.from({ length: 90 }, (_, index) => cards.rows[index % cards.rows.length]);
+    const quantities = new Map<string, { id: string; oracle_id: string; quantity: number }>();
+    for (const line of lines) {
+      const found = quantities.get(line.oracle_id);
+      quantities.set(line.oracle_id, { ...line, quantity: (found?.quantity ?? 0) + 1 });
+    }
+    const deck = await db.execute<{ id: number }>(sql`
+      insert into decks (owner_id, name, format, created_at, updated_at)
+      values ('alice', 'Garage Cube', 'limited', now(), now()) returning id
+    `);
+    const deckId = Number(deck.rows[0].id);
+    for (const card of quantities.values()) {
+      await db.execute(sql`
+        insert into deck_entries (deck_id, oracle_id, board, quantity, printing_id)
+        values (${deckId}, ${card.oracle_id}, 'main', ${card.quantity}, ${card.id})
+      `);
+    }
+    const created = await drafts.createDraft(alice, {
+      style: "cube",
+      deckId,
+      maxSeats: 8,
+      secondsPerPick: null,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const lobby = await load(created.value);
+    expect(lobby.setCode).toBeNull();
+    expect(lobby.cube?.printings).toHaveLength(90);
+    expect(lobby.maxSeats).toBe(2);
+    expect((await drafts.joinDraft(bob, created.value)).ok).toBe(true);
+    expect((await drafts.startDraft(alice, created.value)).ok).toBe(true);
+    expect(await count("draft_cards", `draft_id = ${created.value}`)).toBe(90);
+
+    const choice = await frontCard(created.value, 0);
+    if (choice === null) throw new Error("no pack");
+    expect(await drafts.makePick(alice, choice)).toMatchObject({ ok: true });
+    const kept = await db.execute<{ total: number }>(sql`
+      select count(*)::int as total from acquisitions
+       where ref = ${`draft:${created.value}`}
+    `);
+    expect(kept.rows[0].total).toBe(0);
+    // Free: nobody paid anything to sit down.
+    expect(await count("ledger_entries", `ref = 'draft:${created.value}'`)).toBe(0);
+  });
+});

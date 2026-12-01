@@ -8,6 +8,8 @@ import { ColorSchema, FinishSchema, RaritySchema } from "@/shared/mtg";
 import type { DraftCatalog } from "../application/ports";
 import type { DraftCardFacts } from "../domain/auto-pick";
 import type { OwnedBasic } from "../domain/basics";
+import type { CubeList } from "../domain/draft";
+import { limitedScore, MIN_GAMES_IN_HAND } from "../domain/limited-score";
 import { DRAFTABLE_BOOSTER_TYPES } from "../domain/style";
 
 const BASIC_COLORS: Readonly<Record<string, Color>> = {
@@ -55,7 +57,7 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
     return packMsrp(db, setCode, boosterType);
   }
 
-  async function cardFacts(printingIds: readonly PrintingId[]) {
+  async function cardFacts(printingIds: readonly PrintingId[], ratingsFrom: SetCode | null) {
     const facts = new Map<PrintingId, DraftCardFacts>();
     if (printingIds.length === 0) return facts;
     const rows = await db.execute<{
@@ -68,12 +70,34 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
       type_line: string;
       produced_mana: string[];
       price: number | null;
+      games_in_hand: number | null;
+      win_rate_in_hand: number | null;
+      mean: number | null;
+      deviation: number | null;
     }>(sql`
+      with spreads as (
+        -- Each set's average GIH WR and spread, over cards with enough games (design doc 77).
+        select set_code, avg(win_rate_in_hand) as mean, stddev_pop(win_rate_in_hand) as deviation
+          from limited_ratings
+         where games_in_hand >= ${MIN_GAMES_IN_HAND}
+         group by set_code
+      )
       select p.id, p.name, p.rarity, p.colors, p.mana_cost, p.mana_value, p.type_line,
              p.produced_mana,
              -- The newest price, nonfoil first: auto-pick uses it only as a hint.
-             ${nonfoilFirstPrice("p.id")} as price
+             ${nonfoilFirstPrice("p.id")} as price,
+             r.games_in_hand, r.win_rate_in_hand, s.mean, s.deviation
         from printings p
+        -- The draft's own set's rating; with no set (a cube), the set the card was most played in.
+        left join lateral (
+          select r.set_code, r.games_in_hand, r.win_rate_in_hand
+            from limited_ratings r
+           where r.oracle_id = p.oracle_id
+             and (${ratingsFrom}::text is null or r.set_code = ${ratingsFrom})
+           order by r.games_in_hand desc
+           limit 1
+        ) r on true
+        left join spreads s on s.set_code = r.set_code
        where p.id = any(${sql.param([...printingIds])}::text[])
     `);
     for (const row of rows.rows) {
@@ -87,12 +111,24 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
         typeLine: row.type_line,
         producedMana: colorsOf(row.produced_mana),
         marketPrice: row.price === null ? null : Cents.of(Number(row.price)),
+        limitedScore:
+          row.games_in_hand === null || row.win_rate_in_hand === null
+            ? null
+            : limitedScore(
+                {
+                  gamesInHand: Number(row.games_in_hand),
+                  winRateInHand: Number(row.win_rate_in_hand),
+                },
+                row.mean === null || row.deviation === null
+                  ? undefined
+                  : { mean: Number(row.mean), deviation: Number(row.deviation) },
+              ),
       });
     }
     return facts;
   }
 
-  async function basicLands(setCode: SetCode): Promise<Map<Color, PrintingId>> {
+  async function basicLands(setCode: SetCode | null): Promise<Map<Color, PrintingId>> {
     const rows = await db.execute<{ name: string; id: string }>(sql`
       select distinct on (p.name) p.name, p.id
         from printings p
@@ -100,7 +136,8 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
        where p.name in ('Plains', 'Island', 'Swamp', 'Mountain', 'Forest')
          and p.type_line ~ '^Basic\\y.*\\yLand\\y'
        -- This set's own basics first, then plain-frame ones from the newest set.
-       order by p.name, (p.set_code = ${setCode}) desc, p.is_full_art, s.release_date desc, p.id
+       order by p.name, (p.set_code is not distinct from ${setCode}) desc, p.is_full_art,
+                s.release_date desc, p.id
     `);
     const lands = new Map<Color, PrintingId>();
     for (const row of rows.rows) {
@@ -140,5 +177,34 @@ export function drizzleDraftCatalog(db: DbExecutor): DraftCatalog {
     return owned;
   }
 
-  return { draftable, setName, packPrice, cardFacts, basicLands, ownedBasics };
+  async function cubeList(ownerId: UserId, deckId: number): Promise<CubeList | null> {
+    const deck = await db.execute<{ name: string }>(
+      sql`select name from decks where id = ${deckId} and owner_id = ${ownerId}`,
+    );
+    const name = deck.rows[0]?.name;
+    if (name === undefined) return null;
+    // A printing per copy: the line's own, or the newest printing of the card when it has none.
+    const rows = await db.execute<{ printing_id: string; quantity: number }>(sql`
+      select coalesce(e.printing_id, (
+               select p.id from printings p
+                 join card_sets s on s.code = p.set_code
+                where p.oracle_id = e.oracle_id
+                order by s.release_date desc, p.id limit 1)) as printing_id,
+             e.quantity
+        from deck_entries e
+       where e.deck_id = ${deckId} and e.board in ('main', 'commander')
+         and not exists (select 1 from printings p
+                          where p.oracle_id = e.oracle_id
+                            and p.type_line ~ '^Basic\\y.*\\yLand\\y')
+       order by e.oracle_id
+    `);
+    const printings = rows.rows.flatMap((row) =>
+      row.printing_id === null
+        ? []
+        : Array.from({ length: Number(row.quantity) }, () => PrintingId.of(row.printing_id)),
+    );
+    return { deckId, name, printings };
+  }
+
+  return { draftable, setName, packPrice, cardFacts, basicLands, ownedBasics, cubeList };
 }

@@ -44,6 +44,7 @@ const DRAFT_FACTS = new Map<PrintingId, DraftCardFacts>(
         : "Creature — Sample",
       producedMana: [],
       marketPrice: facts.marketPrice.nonfoil ?? null,
+      limitedScore: null,
     },
   ]),
 );
@@ -71,6 +72,20 @@ const BASIC_COLOR_OF: Readonly<Record<string, Color>> = {
   "basic-forest": "G",
 };
 
+/** Alice's deck 7 as a cube: the sample cards that aren't basics, repeated to 100 cards. */
+const CUBE_CARDS = [...SAMPLE_FACTS].filter(([, facts]) => !facts.isBasicLand).map(([id]) => id);
+const CUBES = new Map([
+  [
+    "alice/7",
+    {
+      deckId: 7,
+      name: "Garage Cube",
+      printings: Array.from({ length: 100 }, (_, index) => CUBE_CARDS[index % CUBE_CARDS.length]),
+    },
+  ],
+  ["alice/8", { deckId: 8, name: "Tiny", printings: CUBE_CARDS.slice(0, 10) }],
+]);
+
 /** The basics a player owns, read from the collection fake. */
 function ownedBasicsOf(userId: UserId): Map<Color, OwnedBasic[]> {
   const owned = new Map<Color, OwnedBasic[]>();
@@ -96,7 +111,7 @@ beforeEach(async () => {
   wallet = inMemoryWalletServices(["alice", "bob", "carol", "broke"]);
   collection = inMemoryCollectionRepository();
   repository = inMemoryDraftRepository();
-  catalog = inMemoryDraftCatalog(DRAFT_FACTS, ownedBasicsOf);
+  catalog = inMemoryDraftCatalog(DRAFT_FACTS, ownedBasicsOf, CUBES);
   notifier = recordingNotifier();
   deckRepository = inMemoryDeckRepository();
   events = inMemoryEventRecorder();
@@ -518,5 +533,99 @@ describe("drafting with bots (an admin's test, rule 16)", () => {
     // One deck, Alice's; and the feed stays quiet about a test.
     expect(repository.deckOf(draftId, alice.userId)).toBeDefined();
     expect(events.recorded).toEqual([]);
+  });
+});
+
+describe("Sealed (design doc 77)", () => {
+  it("charges six packs, starts with one player, and gives a deck of the whole pool", async () => {
+    const created = await drafts.createDraft(alice, {
+      style: "sealed",
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 1,
+      secondsPerPick: 90,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+    expect(draftOf(draftId).entryFee).toBe(2 * FEE);
+    // Nobody picks in Sealed: the timer is off whatever the host chose.
+    expect(draftOf(draftId).timer).toEqual({ kind: "off" });
+
+    expect(await drafts.startDraft(alice, draftId)).toEqual({ ok: true, value: undefined });
+    const draft = draftOf(draftId);
+    expect(draft.status).toBe("finished");
+    expect(draft.packs).toHaveLength(6);
+    const pool = poolOf(draft, 0);
+    expect(pool.length + draft.basicsHandedOut.length).toBe(6 * 14);
+    // Every card went into Alice's collection.
+    for (const card of pool) {
+      expect(collection.quantity(alice.userId, card.printingId, card.finish)).toBeGreaterThan(0);
+    }
+    const deckId = repository.deckOf(draftId, alice.userId);
+    const deck = deckId === undefined ? undefined : deckRepository.get(deckId);
+    expect(deck?.name).toBe("Test Set sealed, 2 Oct");
+    const main = (deck?.entries ?? []).filter((entry) => entry.board === "main");
+    expect(main.reduce((sum, entry) => sum + entry.quantity, 0)).toBe(40);
+  });
+
+  it("still needs two players for a booster draft", async () => {
+    expect(
+      await drafts.createDraft(alice, {
+        setCode: SetCode.of("TST"),
+        boosterType: "play",
+        maxSeats: 1,
+        secondsPerPick: 90,
+      }),
+    ).toEqual({ ok: false, error: { kind: "SeatsInvalid", minimum: 2, maximum: 8 } });
+  });
+});
+
+describe("cube drafts (design doc 77)", () => {
+  async function hostCube(deckId = 7) {
+    return drafts.createDraft(alice, { style: "cube", deckId, maxSeats: 8, secondsPerPick: 90 });
+  }
+
+  it("is free, seats as many as the cube has packs for, and refuses decks too small or not yours", async () => {
+    const created = await hostCube();
+    if (!created.ok) throw new Error(created.error.kind);
+    const draft = draftOf(created.value);
+    expect(draft.entryFee).toBe(0);
+    expect(draft.maxSeats).toBe(2);
+    expect(draft.setCode).toBeNull();
+    expect(await balance(alice)).toBe(5000);
+
+    await drafts.leaveDraft(alice, created.value);
+    expect(await hostCube(8)).toEqual({
+      ok: false,
+      error: { kind: "CubeTooSmall", cards: 10, needed: 90 },
+    });
+    expect(await hostCube(99)).toEqual({ ok: false, error: { kind: "CubeNotFound" } });
+  });
+
+  it("deals from the cube, keeps picks out of collections, and still makes everyone a deck", async () => {
+    const created = await hostCube();
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+    expect((await drafts.joinDraft(bob, draftId)).ok).toBe(true);
+    expect(await balance(bob)).toBe(5000);
+    expect(await drafts.startDraft(alice, draftId)).toEqual({ ok: true, value: undefined });
+    const started = draftOf(draftId);
+    expect(started.packs.every((pack) => pack.cards.length === 15)).toBe(true);
+    expect(started.basicsHandedOut).toEqual([]);
+
+    for (let turn = 0; turn < 200 && draftOf(draftId).status === "drafting"; turn += 1) {
+      for (const player of [alice, bob]) {
+        const choice = firstChoice(draftId, player);
+        if (choice !== null) await drafts.makePick(player, choice);
+      }
+    }
+    const draft = draftOf(draftId);
+    expect(draft.status).toBe("finished");
+    for (const card of poolOf(draft, 0)) {
+      expect(collection.quantity(alice.userId, card.printingId, card.finish)).toBe(0);
+    }
+    const deckId = repository.deckOf(draftId, bob.userId);
+    const deck = deckId === undefined ? undefined : deckRepository.get(deckId);
+    expect(deck?.name).toBe("Garage Cube cube draft, 2 Oct");
   });
 });

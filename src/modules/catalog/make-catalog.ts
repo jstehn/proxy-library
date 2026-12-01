@@ -3,6 +3,7 @@ import { makeCatalogAdmin, makeSync, type CardsDependencies, type CardsServices 
 import {
   makeEdhrecSync,
   makeEmbedCards,
+  makeLimitedRatingsSync,
   makeSpellbookSync,
   type OutsideDependencies,
 } from "./outside";
@@ -24,6 +25,7 @@ export function makeCatalog(dependencies: CatalogDependencies) {
     ...makeEdhrecSync(dependencies),
     ...makeEmbedCards(dependencies),
     ...makeSpellbookSync(dependencies),
+    ...makeLimitedRatingsSync(dependencies),
     ...makeComprehensiveRulesSync(dependencies),
   };
 }

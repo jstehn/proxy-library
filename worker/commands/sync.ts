@@ -68,6 +68,22 @@ export const syncRules: Command = async (container) => {
 };
 
 /**
+ * `pnpm worker sync-limited-ratings <EXPANSION> [SET] [--trad]`: one set's 17Lands GIH WR from
+ * their public game data dump (design doc 77, ADR 0032). EXPANSION is 17Lands' code; SET is ours
+ * when it differs. `--trad` reads Traditional Draft games instead of Premier Draft. By hand only:
+ * each run downloads one large file.
+ */
+export const syncLimitedRatings: Command = async (container) => {
+  const [expansion, setCode] = process.argv.slice(3).filter((arg) => !arg.startsWith("--"));
+  if (expansion === undefined) {
+    throw new Error("usage: pnpm worker sync-limited-ratings <EXPANSION> [SET] [--trad]");
+  }
+  const format = process.argv.includes("--trad") ? "TradDraft" : "PremierDraft";
+  const summary = await container.catalog.syncLimitedRatings({ expansion, setCode, format });
+  console.log(JSON.stringify(summary));
+};
+
+/**
  * `pnpm worker sync-spellbook [--force]`: refresh Commander Spellbook two-card combos
  * (`spellbook_two_card_combos`, ADR 0025).
  */

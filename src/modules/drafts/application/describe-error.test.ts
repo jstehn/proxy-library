@@ -15,7 +15,7 @@ describe("describeDraftError", () => {
     ],
     [{ kind: "NotSeated" }, "You're not playing in that draft."],
     [{ kind: "NotHost" }, "Only the host can do that."],
-    [{ kind: "TooFewPlayers", minimum: 2 }, "A draft needs at least 2 players."],
+    [{ kind: "TooFewPlayers", minimum: 2 }, "This needs at least 2 players."],
     [{ kind: "StalePick" }, "That pick is out of date: here's your pack now."],
     [{ kind: "NotAway" }, "That player is still here. Give them a moment."],
     [{ kind: "NothingToPick" }, "That player has no pack waiting."],

@@ -26,6 +26,7 @@ import {
   drizzleCardFeatureStore,
   drizzleEmbeddingRepository,
   drizzleSpellbookRepository,
+  drizzleLimitedRatingsRepository,
   drizzleSyncRunRepository,
   httpComprehensiveRulesGateway,
   httpEdhrecGateway,
@@ -34,6 +35,7 @@ import {
   httpMtgjsonGateway,
   httpScryfallGateway,
   httpSpellbookGateway,
+  httpSeventeenLandsGateway,
   httpWpnGateway,
   huggingFaceTextEmbedder,
   makeOutsideData,
@@ -146,6 +148,7 @@ export function buildCore(config: Config) {
       artwork: drizzleArtworkRepository(transaction),
       edhrec: drizzleEdhrecRepository(transaction),
       spellbook: drizzleSpellbookRepository(transaction),
+      limitedRatings: drizzleLimitedRatingsRepository(transaction),
       embeddings: drizzleEmbeddingRepository(transaction),
       cardFeatures: drizzleCardFeatureStore(transaction),
       comprehensiveRules: drizzleComprehensiveRulesRepository(transaction),
@@ -244,6 +247,8 @@ export function buildCore(config: Config) {
     // EDHREC pages one a second (design doc 45, invariant 5).
     edhrec: httpEdhrecGateway(politeFetch(1)),
     spellbook: httpSpellbookGateway(politeFetch(1)),
+    // One file per run, by hand (ADR 0032).
+    seventeenLands: httpSeventeenLandsGateway(politeFetch(1)),
     comprehensiveRules: httpComprehensiveRulesGateway(politeFetch(1)),
     textEmbedder,
     clock,

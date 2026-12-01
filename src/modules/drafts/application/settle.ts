@@ -3,10 +3,11 @@ import type { PrintingId } from "@/modules/catalog";
 import { giveUpCards, receiveCards, type CardGain } from "@/modules/collection";
 import { createDeckInTransaction, type DeckCardInput } from "@/modules/decks";
 import { err, ok, type Result, type UserId } from "@/shared/kernel";
-import type { DraftCardFacts, FactsLookup } from "../domain/auto-pick";
+import { asCubeCard, type DraftCardFacts, type FactsLookup } from "../domain/auto-pick";
 import { planBasicLands } from "../domain/basics";
 import { isBot, poolOf, type Draft, type DraftCard, type Seat } from "../domain/draft";
 import type { CardNoLongerOwned } from "../domain/errors";
+import { DRAFT_STYLES } from "../domain/style";
 import { suggestBuild } from "../domain/suggested-build";
 import type { DeckId, TooManyDecks } from "@/modules/decks";
 import type { DraftsServices } from "./ports";
@@ -26,8 +27,25 @@ function printingsIn(draft: Draft): PrintingId[] {
 export async function loadFacts(services: DraftsServices, draft: Draft): Promise<FactsLookup> {
   const facts: Map<PrintingId, DraftCardFacts> = await services.draftCatalog.cardFacts(
     printingsIn(draft),
+    draft.setCode,
   );
-  return (printingId) => facts.get(printingId);
+  if (draft.cube === null) return (printingId) => facts.get(printingId);
+  // In a cube rarity says nothing about strength (design doc 77, section 4).
+  return (printingId) => {
+    const found = facts.get(printingId);
+    return found === undefined ? undefined : asCubeCard(found);
+  };
+}
+
+/** A table's set or cube name: "Bloomburrow", "My Cube". */
+export async function tableTitle(services: DraftsServices, draft: Draft): Promise<string> {
+  if (draft.cube !== null) return draft.cube.name;
+  return draft.setCode === null ? "Cube" : services.draftCatalog.setName(draft.setCode);
+}
+
+/** What players call a table: "Bloomburrow draft", "Bloomburrow sealed", "My Cube cube draft". */
+export async function tableName(services: DraftsServices, draft: Draft): Promise<string> {
+  return `${await tableTitle(services, draft)} ${DRAFT_STYLES[draft.style].noun}`;
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
@@ -54,9 +72,7 @@ export async function makeDeckFor(
   const build = suggestBuild(poolOf(draft, seat.seatNumber), facts);
   // One after another: a transaction has one database connection, and pg 9 won't queue
   // overlapping queries on it.
-  const setName = prefetched
-    ? prefetched.setName
-    : await services.draftCatalog.setName(draft.setCode);
+  const setName = prefetched ? prefetched.setName : await tableName(services, draft);
   const ownedBasics = await services.draftCatalog.ownedBasics(seat.userId);
   const catalogBasics = prefetched
     ? prefetched.basicLands
@@ -78,7 +94,7 @@ export async function makeDeckFor(
   });
   const made = await createDeckInTransaction(services, {
     ownerId: seat.userId,
-    name: `${setName} draft, ${DATE_FORMAT.format(draft.startedAt ?? now)}`,
+    name: `${setName}, ${DATE_FORMAT.format(draft.startedAt ?? now)}`,
     format: "limited",
     origin: { kind: "draft", draftId: draft.id },
     cards: [
@@ -95,7 +111,8 @@ export async function makeDeckFor(
 async function finish(services: DraftsServices, draft: Draft, now: Date): Promise<void> {
   // One after another (see makeDeckFor): the connection runs one query at a time.
   const facts = await loadFacts(services, draft);
-  const setName = await services.draftCatalog.setName(draft.setCode);
+  const title = await tableTitle(services, draft);
+  const setName = `${title} ${DRAFT_STYLES[draft.style].noun}`;
   const basicLands = await services.draftCatalog.basicLands(draft.setCode);
   // A player at the deck limit gets no deck now; the draft page offers "Make a deck" later.
   for (const seat of draft.seats.filter((each) => !isBot(each))) {
@@ -108,7 +125,7 @@ async function finish(services: DraftsServices, draft: Draft, now: Date): Promis
     {
       kind: "draft",
       actorId: draft.hostId,
-      setName,
+      setName: title,
       players: draft.seats.length,
     },
     now,
@@ -129,6 +146,8 @@ type Move = Readonly<{
  * players. A bot's cards belong to the admin who added it.
  */
 function collectionMoves(before: Draft, after: Draft): Move[] {
+  // A cube is a practice draft with the host's cards: picks stay out of collections (doc 77).
+  if (after.cube !== null) return [];
   const userOf = (seat: number) => {
     const found = after.seats.find((each) => each.seatNumber === seat);
     if (found === undefined) throw new Error(`seat ${seat} isn't at the table`);

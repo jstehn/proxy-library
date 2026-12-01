@@ -65,7 +65,11 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
           <form action={startDraftAction}>
             {hidden("draftId", view.id)}
             <SubmitButton pendingText="Opening packs…">
-              {view.seats.length < 2 ? "Start (needs another player)" : "Start the draft"}
+              {view.style === "sealed"
+                ? "Open the packs"
+                : view.seats.length < 2
+                  ? "Start (needs another player)"
+                  : "Start the draft"}
             </SubmitButton>
           </form>
         )}

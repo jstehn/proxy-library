@@ -4,7 +4,7 @@ import { Cents, type UserId } from "@/shared/kernel";
 import type { DraftCatalog, DraftNotifier, DraftRepository } from "../application/ports";
 import type { DraftCardFacts } from "../domain/auto-pick";
 import type { OwnedBasic } from "../domain/basics";
-import { DraftId, isUnfinished, type Draft, type NewDraft } from "../domain/draft";
+import { DraftId, isUnfinished, type CubeList, type Draft, type NewDraft } from "../domain/draft";
 
 // In-memory stand-ins for the drafts ports.
 
@@ -81,6 +81,8 @@ export function inMemoryDraftCatalog(
   facts: ReadonlyMap<PrintingId, DraftCardFacts>,
   /** The basics a player owns; tests usually read them from a collection fake. */
   ownedBasicsOf: (userId: UserId) => Map<Color, OwnedBasic[]> = () => new Map(),
+  /** Each player's cube decks, by deck id. */
+  cubes: ReadonlyMap<string, CubeList> = new Map(),
 ) {
   const prices = new Map<string, Cents>([["TST/play", Cents.of(549)]]);
   const catalog: DraftCatalog = {
@@ -106,6 +108,9 @@ export function inMemoryDraftCatalog(
     },
     async ownedBasics(userId) {
       return ownedBasicsOf(userId);
+    },
+    async cubeList(ownerId, deckId) {
+      return cubes.get(`${ownerId}/${deckId}`) ?? null;
     },
   };
   return {

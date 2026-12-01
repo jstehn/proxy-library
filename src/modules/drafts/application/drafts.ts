@@ -12,10 +12,13 @@ import { dealBasics, takeOutBasics } from "../domain/basics";
 import { acceptDeal, endDeals as endDealsNow, offerForDeal, revealForDeal } from "../domain/deals";
 import {
   addBot as addBotSeat,
+  CUBE_PACK_SIZE,
   cardAt,
   checkCanStart,
   checkSeats,
   checkTimer,
+  cubeSeatsFor,
+  dealCube,
   isBot,
   joinDraft as joinTable,
   leaveDraft as leaveTable,
@@ -26,6 +29,7 @@ import {
   startDraft as startTable,
   type Draft,
   type DraftId,
+  type NewDraft,
   type OpenedPack,
 } from "../domain/draft";
 import type {
@@ -35,6 +39,8 @@ import type {
   BotNotFound,
   BotsForAdminsOnly,
   CardNoLongerOwned,
+  CubeNotFound,
+  CubeTooSmall,
   DraftFull,
   DraftNotFinished,
   DraftNotFound,
@@ -60,7 +66,7 @@ import {
   type StepContext,
   type StepError,
 } from "../domain/steps";
-import { DRAFT_STYLES } from "../domain/style";
+import { DRAFT_STYLES, type DraftStyleName } from "../domain/style";
 import {
   AWAY_AFTER_SECONDS,
   markPresence as markSeatPresence,
@@ -71,19 +77,27 @@ import {
 } from "../domain/timers";
 import { visibleTo, type DraftSeen } from "../domain/visibility";
 import type { DraftsDependencies, DraftsServices } from "./ports";
-import { loadFacts, makeDeckFor, settle } from "./settle";
+import { loadFacts, makeDeckFor, settle, tableName } from "./settle";
 
 // Draft use cases (design docs 17 and 18). Each runs in one transaction that starts by locking
 // the draft, so two actions at the same moment take turns (lock order: draft, wallets, cards,
 // decks). Every change goes through the pure domain, then bots act, then `settle` saves it.
 
 export type CreateDraftInput = Readonly<{
-  setCode: SetCode;
-  boosterType: string;
   maxSeats: number;
   /** null turns the pick timer off. */
   secondsPerPick: number | null;
-}>;
+}> &
+  (
+    | Readonly<{
+        /** Booster draft (the default) or Sealed (design doc 77). */
+        style?: Exclude<DraftStyleName, "cube">;
+        setCode: SetCode;
+        boosterType: string;
+      }>
+    /** A cube draft dealt from one of the host's decks (design doc 77). */
+    | Readonly<{ style: "cube"; deckId: number }>
+  );
 
 /** Where a Lore Seeker's added pack comes from (design doc 18, decision 2). */
 export type LorePackSource =
@@ -107,6 +121,8 @@ export type DealAnswer =
   | Readonly<{ draftId: DraftId; step: "accept"; offerSeat: number | null }>;
 
 export type CreateDraftError =
+  | CubeNotFound
+  | CubeTooSmall
   | BoosterNotDraftable
   | PriceUnavailable
   | SeatsInvalid
@@ -164,12 +180,14 @@ async function chargeFee(
   actor: Actor,
   now: Date,
   forWhom = "",
-) {
+): Promise<Result<unknown, InsufficientFunds>> {
+  // A cube draft is free: there's nothing to pay.
+  if (draft.entryFee <= 0) return ok(undefined);
   return spend(services, {
     userId: actor.userId,
     amount: draft.entryFee,
     kind: "draft_entry",
-    note: `${await services.draftCatalog.setName(draft.setCode)} draft${forWhom}`,
+    note: `${await tableName(services, draft)}${forWhom}`,
     ref: `draft:${draft.id}`,
     now,
   });
@@ -264,6 +282,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     }
     const facts = await services.draftCatalog.cardFacts(
       opened.cards.map((card) => card.printingId),
+      draft.setCode,
     );
     const { packs, basics } = takeOutBasics([[opened]], (printingId) => {
       const card = facts.get(printingId);
@@ -285,7 +304,8 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     context: StepContext,
   ): Promise<Result<StepChoices, LorePackUnavailable | InsufficientFunds>> {
     const { addPack, ...rest } = choices ?? {};
-    if (addPack === undefined || drafting === null) return ok(rest);
+    // A cube is a practice draft whose picks nobody keeps: no buying or opening packs into it.
+    if (addPack === undefined || drafting === null || draft.cube !== null) return ok(rest);
     const card = cardAt(draft, drafting);
     // Only a Lore Seeker adds a pack: anything else ignores the request (and nothing is spent).
     if (
@@ -303,28 +323,25 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     actor: Actor,
     input: CreateDraftInput,
   ): Promise<Result<DraftId, CreateDraftError>> {
-    const maxSeats = checkSeats(input.maxSeats);
+    const style = input.style ?? "booster";
+    const maxSeats = checkSeats(input.maxSeats, style);
     if (!maxSeats.ok) return maxSeats;
-    const timer = checkTimer(input.secondsPerPick);
+    // Nobody picks in Sealed, so there's nothing to time.
+    const timer = checkTimer(DRAFT_STYLES[style].drafted ? input.secondsPerPick : null);
     if (!timer.ok) return timer;
 
     return unitOfWork.run<DraftId, CreateDraftError>(async (services) => {
       const free = await checkNotInADraft(services, actor);
       if (!free.ok) return free;
-      if ((await services.draftCatalog.draftable(input.setCode, input.boosterType)) === null) {
-        return err({ kind: "BoosterNotDraftable" });
-      }
-      const packPrice = await services.draftCatalog.packPrice(input.setCode, input.boosterType);
-      if (packPrice === null) return err({ kind: "PriceUnavailable" });
+      const table = await tableFor(services, actor, input, maxSeats.value);
+      if (!table.ok) return table;
 
       const now = clock.now();
       const fresh = newDraft({
         hostId: actor.userId,
-        setCode: input.setCode,
-        boosterType: input.boosterType,
-        maxSeats: maxSeats.value,
+        style,
+        ...table.value,
         timer: timer.value,
-        entryFee: Cents.of(packPrice * DRAFT_STYLES.booster.packsPerPlayer),
         now,
       });
       const draftId = await services.drafts.create(fresh);
@@ -332,6 +349,54 @@ export function makeDrafts(dependencies: DraftsDependencies) {
       const paid = await chargeFee(services, { ...fresh, id: draftId }, actor, now);
       if (!paid.ok) return paid;
       return ok(draftId);
+    });
+  }
+
+  /**
+   * Where a new table's packs come from and what it costs: boosters at store price, or a cube
+   * copied from one of the host's decks, free, seating as many as it has packs for.
+   */
+  async function tableFor(
+    services: DraftsServices,
+    actor: Actor,
+    input: CreateDraftInput,
+    maxSeats: number,
+  ): Promise<
+    Result<
+      Pick<NewDraft, "setCode" | "cube" | "boosterType" | "maxSeats" | "entryFee">,
+      CubeNotFound | CubeTooSmall | BoosterNotDraftable | PriceUnavailable
+    >
+  > {
+    if (input.style === "cube") {
+      const cube = await services.draftCatalog.cubeList(actor.userId, input.deckId);
+      if (cube === null) return err({ kind: "CubeNotFound" });
+      const fits = cubeSeatsFor(cube.printings.length);
+      if (fits < DRAFT_STYLES.cube.minSeats) {
+        return err({
+          kind: "CubeTooSmall",
+          cards: cube.printings.length,
+          needed: DRAFT_STYLES.cube.minSeats * CUBE_PACK_SIZE * DRAFT_STYLES.cube.packsPerPlayer,
+        });
+      }
+      return ok({
+        setCode: null,
+        cube,
+        boosterType: "cube",
+        maxSeats: Math.min(maxSeats, fits),
+        entryFee: Cents.of(0),
+      });
+    }
+    if ((await services.draftCatalog.draftable(input.setCode, input.boosterType)) === null) {
+      return err({ kind: "BoosterNotDraftable" });
+    }
+    const packPrice = await services.draftCatalog.packPrice(input.setCode, input.boosterType);
+    if (packPrice === null) return err({ kind: "PriceUnavailable" });
+    return ok({
+      setCode: input.setCode,
+      cube: null,
+      boosterType: input.boosterType,
+      maxSeats,
+      entryFee: Cents.of(packPrice * DRAFT_STYLES[input.style ?? "booster"].packsPerPlayer),
     });
   }
 
@@ -357,14 +422,14 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     return withDraft<void, LeaveDraftError>(draftId, async (services, draft, now) => {
       const left = leaveTable(draft, actor.userId);
       if (!left.ok) return left;
-      const setName =
-        left.value.refunds.length > 0 ? await services.draftCatalog.setName(draft.setCode) : "";
-      for (const refund of left.value.refunds) {
+      const refunds = left.value.refunds.filter((refund) => refund.amount > 0);
+      const name = refunds.length > 0 ? await tableName(services, draft) : "";
+      for (const refund of refunds) {
         await receive(services, {
           userId: refund.userId,
           amount: refund.amount,
           kind: "draft_refund",
-          note: `${setName} draft`,
+          note: name,
           ref: `draft:${draft.id}`,
           now,
         });
@@ -382,6 +447,14 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     return withDraft<void, StartDraftError>(draftId, async (services, draft, now) => {
       const ready = checkCanStart(draft, actor.userId);
       if (!ready.ok) return ready;
+      if (draft.cube !== null) {
+        // A cube's packs are dealt from its list; it has no basic lands to hand out.
+        const seed = seeds.newSeed();
+        const dealtPacks = dealCube(draft.cube, draft.seats.length, seededRng(seed), seed);
+        await save(services, draft, startTable(draft, dealtPacks, now), now);
+        return ok();
+      }
+      if (draft.setCode === null) return err({ kind: "BoosterNotDraftable" });
       const loaded = await loadBooster(services, {
         setCode: draft.setCode,
         boosterType: draft.boosterType,
@@ -401,6 +474,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
       // Basic lands leave the packs and are dealt to the people at the table (rule 15).
       const facts = await services.draftCatalog.cardFacts(
         opened.flat().flatMap((pack) => pack.cards.map((card) => card.printingId)),
+        draft.setCode,
       );
       const { packs, basics } = takeOutBasics(opened, (printingId) => {
         const card = facts.get(printingId);
@@ -657,7 +731,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
         userId: removed.value.refund.userId,
         amount: removed.value.refund.amount,
         kind: "draft_refund",
-        note: `${await services.draftCatalog.setName(draft.setCode)} draft (Bot ${input.botNumber})`,
+        note: `${await tableName(services, draft)} (Bot ${input.botNumber})`,
         ref: `draft:${draft.id}`,
         now,
       });

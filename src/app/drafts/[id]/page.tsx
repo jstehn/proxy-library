@@ -7,7 +7,7 @@ import { Alert } from "@/ui/form";
 import { Page } from "@/ui/page";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
 import { DRAFTS_PATH } from "../paths";
-import { boosterLabel, timerLabel } from "../labels";
+import { boosterLabel, styleLabel, timerLabel } from "../labels";
 import { Dealing, RevealLog, type Names } from "./_components/conspiracy";
 import { Drafting } from "./_components/drafting";
 import { loreSources, printingIdsIn } from "./_components/draft-sources";
@@ -62,13 +62,31 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
         </Link>
         <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
           <SetSymbol keyruneCode={view.keyruneCode} />
-          {view.setName} draft
+          {view.setName} {styleLabel(view.style)}
           {isLive && <LiveUpdates draftId={view.id} version={view.version} />}
         </h1>
         <p className="text-muted text-sm">
-          {STATUS_TEXT[view.status]} · {boosterLabel(view.boosterType)} · hosted by {view.hostName}{" "}
-          · {Cents.format(view.entryFee)} to enter · {timerLabel(view.secondsPerPick)}
+          {STATUS_TEXT[view.status]} ·{" "}
+          {view.style === "cube" ? "15-card packs from a deck" : boosterLabel(view.boosterType)} ·
+          hosted by {view.hostName} ·{" "}
+          {view.entryFee > 0 ? `${Cents.format(view.entryFee)} to enter` : "free"} ·{" "}
+          {timerLabel(view.secondsPerPick)}
         </p>
+        {view.ratedBy17Lands && (
+          // 17Lands asks for a visible credit with a link (ADR 0032).
+          <p className="text-muted text-sm">
+            Bot and auto-pick card ratings from{" "}
+            <a
+              href="https://www.17lands.com/public_datasets"
+              className="underline"
+              target="_blank"
+              rel="noreferrer"
+            >
+              17Lands
+            </a>{" "}
+            public data (CC BY 4.0).
+          </p>
+        )}
       </header>
       {typeof error === "string" && <Alert tone="error">{error}</Alert>}
 

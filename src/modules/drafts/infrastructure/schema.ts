@@ -26,9 +26,8 @@ export const drafts = pgTable(
     hostId: text("host_id")
       .notNull()
       .references(() => players.userId),
-    setCode: text("set_code")
-      .notNull()
-      .references(() => cardSets.code),
+    // Null for a cube draft, whose packs come from `cube` (design doc 77).
+    setCode: text("set_code").references(() => cardSets.code),
     boosterType: text("booster_type").notNull(),
     style: text("style").notNull(),
     status: text("status").notNull(),
@@ -47,6 +46,8 @@ export const drafts = pgTable(
     deals: jsonb("deals"),
     /** The current deal step's deadline, for the worker to find. */
     dealDeadline: timestamptz("deal_deadline"),
+    /** A cube draft's card list (CubeList), copied from the host's deck; null otherwise. */
+    cube: jsonb("cube"),
   },
   (table) => [
     index("drafts_status_idx").on(table.status),
@@ -57,8 +58,13 @@ export const drafts = pgTable(
       "drafts_status_known",
       sql`${table.status} in ('lobby', 'drafting', 'dealing', 'finished', 'cancelled')`,
     ),
-    check("drafts_style_known", sql`${table.style} in ('booster')`),
-    check("drafts_seats", sql`${table.maxSeats} between 2 and 8`),
+    check("drafts_style_known", sql`${table.style} in ('booster', 'sealed', 'cube')`),
+    // One seat is enough for Sealed (design doc 77).
+    check("drafts_seats", sql`${table.maxSeats} between 1 and 8`),
+    check(
+      "drafts_cube_has_list",
+      sql`(${table.style} = 'cube') = (${table.cube} is not null and ${table.setCode} is null)`,
+    ),
     check(
       "drafts_timer",
       sql`${table.secondsPerPick} is null or ${table.secondsPerPick} between 30 and 300`,

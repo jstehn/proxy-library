@@ -1,13 +1,15 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { UserId } from "@/shared/kernel";
+import { UserId, seededRng } from "@/shared/kernel";
 import { samplePacks, sampleLobby, samplePrintingId, START } from "../testing/samples";
 import {
   addBot,
   checkCanStart,
   checkSeats,
   checkTimer,
+  cubeSeatsFor,
   currentPack,
+  dealCube,
   joinDraft,
   leaveDraft,
   poolOf,
@@ -306,5 +308,64 @@ describe("dealt basics", () => {
     ];
     const draft = startDraft(sampleLobby(["alice", "bob"]), samplePacks(2, 3), at(60), basics);
     expect(draft.basicsHandedOut).toEqual(basics);
+  });
+});
+
+describe("Sealed (design doc 77)", () => {
+  it("puts every card in its opener's pool, in order, and finishes at once", () => {
+    const lobby = sampleLobby(["alice"], { style: "sealed" });
+    expect(checkCanStart(lobby, UserId.of("alice")).ok).toBe(true);
+    const sealed = startDraft(lobby, samplePacks(1, 6), at(60));
+    expect(sealed.status).toBe("finished");
+    expect(sealed.finishedAt).toEqual(at(60));
+    const pool = poolOf(sealed, 0);
+    expect(pool).toHaveLength(18);
+    expect(pool.map((card) => card.pick?.pickNumber)).toEqual(
+      Array.from({ length: 18 }, (_, index) => index + 1),
+    );
+    expect(queueOf(sealed, 0)).toEqual([]);
+  });
+
+  it("allows one seat for Sealed only", () => {
+    expect(checkSeats(1, "sealed").ok).toBe(true);
+    expect(checkSeats(1, "booster").ok).toBe(false);
+    const alone = sampleLobby(["alice"]);
+    expect(checkCanStart(alone, UserId.of("alice"))).toEqual({
+      ok: false,
+      error: { kind: "TooFewPlayers", minimum: 2 },
+    });
+  });
+});
+
+describe("cube drafts (design doc 77)", () => {
+  const cube = (cards: number) => ({
+    deckId: 7,
+    name: "Garage Cube",
+    printings: Array.from({ length: cards }, (_, index) => samplePrintingId(`cube${index}`)),
+  });
+
+  it("seats 45 cards a player, at most eight", () => {
+    expect(cubeSeatsFor(89)).toBe(1);
+    expect(cubeSeatsFor(90)).toBe(2);
+    expect(cubeSeatsFor(540)).toBe(8);
+  });
+
+  it("deals three 15-card packs a seat with no card twice, the same for the same seed", () => {
+    const list = cube(100);
+    const dealt = dealCube(list, 2, seededRng("s"), "s");
+    expect(dealt).toHaveLength(2);
+    expect(dealt.every((row) => row.length === 3)).toBe(true);
+    const cards = dealt.flat().flatMap((pack) => pack.cards.map((card) => card.printingId));
+    expect(cards).toHaveLength(90);
+    expect(new Set(cards).size).toBe(90);
+    expect(dealCube(list, 2, seededRng("s"), "s")).toEqual(dealt);
+    expect(() => dealCube(list, 3, seededRng("s"), "s")).toThrow(RangeError);
+  });
+
+  it("starts like a booster draft from the dealt packs", () => {
+    const lobby = sampleLobby(["alice", "bob"], { style: "cube" });
+    const started = startDraft(lobby, dealCube(cube(90), 2, seededRng("x"), "x"), at(60));
+    expect(started.status).toBe("drafting");
+    expect(currentPack(started, 0)?.cards).toHaveLength(15);
   });
 });
