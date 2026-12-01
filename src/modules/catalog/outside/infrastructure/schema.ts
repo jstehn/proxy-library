@@ -88,3 +88,27 @@ export const cardEmbeddings = pgTable(
     index("card_embeddings_hnsw_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
   ],
 );
+
+/**
+ * 17Lands GIH WR per card and set (design doc 77, ADR 0032): from the public game data dumps,
+ * replaced a set at a time by `pnpm worker sync-limited-ratings`. Draft bots read it.
+ */
+export const limitedRatings = pgTable(
+  "limited_ratings",
+  {
+    setCode: text("set_code").notNull(),
+    oracleId: text("oracle_id").notNull(),
+    gamesInHand: integer("games_in_hand").notNull(),
+    winRateInHand: doublePrecision("win_rate_in_hand").notNull(),
+    syncedAt: timestamptz("synced_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.setCode, table.oracleId] }),
+    index("limited_ratings_oracle_idx").on(table.oracleId),
+    check("limited_ratings_games", sql`${table.gamesInHand} > 0`),
+    check(
+      "limited_ratings_win_rate",
+      sql`${table.winRateInHand} >= 0 and ${table.winRateInHand} <= 1`,
+    ),
+  ],
+);

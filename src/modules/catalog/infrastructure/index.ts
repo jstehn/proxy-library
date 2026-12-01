@@ -5,6 +5,7 @@ export { drizzleEdhrecRepository } from "../outside/infrastructure/drizzle-edhre
 export { drizzleEmbeddingRepository } from "../outside/infrastructure/drizzle-embeddings";
 export { drizzleComprehensiveRulesRepository } from "../rules/infrastructure/drizzle-rules";
 export { drizzleSpellbookRepository } from "../outside/infrastructure/drizzle-spellbook";
+export { drizzleLimitedRatingsRepository } from "../outside/infrastructure/drizzle-limited-ratings";
 export {
   drizzleCatalogRepository,
   drizzleSyncRunRepository,
@@ -14,6 +15,7 @@ export { httpEdhrecGateway } from "../outside/infrastructure/edhrec-gateway";
 export { httpComprehensiveRulesGateway } from "../rules/infrastructure/rules-gateway";
 export { makeOutsideData, type OutsideDataService } from "../outside/infrastructure/outside-data";
 export { httpSpellbookGateway } from "../outside/infrastructure/spellbook-gateway";
+export { httpSeventeenLandsGateway } from "../outside/infrastructure/seventeen-lands-gateway";
 // File-based gateways over the recorded fixtures: for tests, and for loading sample data offline.
 export {
   fixtureMtgjsonGateway,

@@ -1,6 +1,7 @@
 import type { Clock, UnitOfWork } from "@/shared/kernel";
 import type { CardFacts, CardIdentity } from "@/shared/mtg";
 import type { EdhrecCommanderPage } from "../domain/edhrec";
+import type { CardGameTotals } from "../domain/limited-ratings";
 import type { SpellbookTwoCardCombo } from "../domain/spellbook";
 
 // Ports: what the outside-data area needs from outside (design docs 52, 53 and 60).
@@ -39,6 +40,36 @@ export interface SpellbookRepository {
   replaceTwoCardCombos(combos: readonly SpellbookTwoCardCombo[], syncedAt: Date): Promise<void>;
 }
 
+/** The 17Lands event a dump covers: Premier Draft has the most games. */
+export type LimitedFormat = "PremierDraft" | "TradDraft";
+
+/** 17Lands' public game data dumps (design doc 77, ADR 0032). */
+export interface SeventeenLandsGateway {
+  /** One set's per-card totals, or null when 17Lands has no dump for that set and format. */
+  gameInHandTotals(
+    expansion: string,
+    format: LimitedFormat,
+  ): Promise<readonly CardGameTotals[] | null>;
+}
+
+/** One card's limited rating in one set, ready to save. */
+export type LimitedRatingRow = Readonly<{
+  oracleId: string;
+  gamesInHand: number;
+  winRateInHand: number;
+}>;
+
+export interface LimitedRatingsRepository {
+  /** 17Lands card names (front faces) to oracle ids: the set's own printings first, then any. */
+  resolveOracleIds(setCode: string, names: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** Replaces one set's ratings. */
+  replaceSetRatings(
+    setCode: string,
+    rows: readonly LimitedRatingRow[],
+    syncedAt: Date,
+  ): Promise<void>;
+}
+
 /** Local text embedding model adapter (design doc 53, #58). */
 export type TextEmbedder = (texts: readonly string[]) => Promise<number[][]>;
 
@@ -67,12 +98,14 @@ export type OutsideServices = {
   edhrec?: EdhrecRepository;
   spellbook?: SpellbookRepository;
   embeddings?: EmbeddingRepository;
+  limitedRatings?: LimitedRatingsRepository;
 };
 
 export type OutsideDependencies = {
   unitOfWork: UnitOfWork<OutsideServices>;
   edhrec?: EdhrecGateway;
   spellbook?: SpellbookGateway;
+  seventeenLands?: SeventeenLandsGateway;
   textEmbedder?: TextEmbedder;
   clock: Clock;
 };
