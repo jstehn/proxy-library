@@ -30,10 +30,10 @@ export default async function DecksPage(props: PageProps<"/decks">) {
           </p>
           <p className="flex flex-wrap gap-3 text-sm">
             <Link href="/decks/shared" className="underline">
-              Shared by playgroup
+              Decks shared by the playgroup
             </Link>
             <Link href="/decks/to-get" className="underline">
-              Cards to get
+              Cards to get for all your decks
             </Link>
             <Link href="/decks/commanders" className="underline">
               Find a commander

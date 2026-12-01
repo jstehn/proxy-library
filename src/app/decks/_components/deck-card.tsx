@@ -70,10 +70,7 @@ export function DeckCard(props: DeckCardProps) {
   const folderId = deck.folderId;
 
   return (
-    <Card
-      as="article"
-      className="hover:border-line flex flex-col overflow-hidden transition-colors"
-    >
+    <Card as="li" className="hover:border-line flex flex-col overflow-hidden transition-colors">
       <div
         className="relative aspect-[16/7] w-full overflow-hidden"
         style={

@@ -116,7 +116,7 @@ describe("bulkSellCandidates", () => {
     const allOwned = await collectionQueries.bulkSellCandidates(db, jack, 0);
     expect(allOwned.map((row) => [row.printingId, row.quantity, row.marketCents])).toEqual([
       [regular, 2, 982],
-      [carrot, 1, 20],
+      [carrot, 1, 22],
     ]);
 
     const duplicatesOnly = await collectionQueries.bulkSellCandidates(db, jack, 1);

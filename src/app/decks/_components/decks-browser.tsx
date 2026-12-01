@@ -315,11 +315,11 @@ export function DecksBrowser(props: DecksBrowserProps) {
           </div>
         </EmptyState>
       ) : viewMode === "grid" ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visibleDecks.map((deck) => (
             <DeckCard key={deck.id} {...itemPropsFor(deck)} />
           ))}
-        </div>
+        </ul>
       ) : (
         <Card as="ul" divided>
           {visibleDecks.map((deck) => (

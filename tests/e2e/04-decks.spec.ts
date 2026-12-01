@@ -15,7 +15,7 @@ test("the admin builds a Commander deck from a pasted list and exports it", asyn
 
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   await page.getByLabel("Deck name").fill("Beza's Bounty");
-  await page.getByLabel("Format").selectOption("commander");
+  await page.getByLabel("Format", { exact: true }).selectOption("commander");
   await page.getByRole("button", { name: "Create deck" }).click();
   await expect(page.getByRole("heading", { name: "Beza's Bounty" })).toBeVisible();
 
@@ -239,7 +239,7 @@ test("the admin asks for suggestions, adds one, and turns a budget into a list (
 
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   await page.getByLabel("Deck name").fill("Beza Suggests");
-  await page.getByLabel("Format").selectOption("commander");
+  await page.getByLabel("Format", { exact: true }).selectOption("commander");
   await page.getByRole("button", { name: "Create deck" }).click();
   await page.getByLabel("Paste a deck list").fill("Commander\n1 Beza, the Bounding Spring");
   await page.getByRole("button", { name: "Add these cards" }).click();

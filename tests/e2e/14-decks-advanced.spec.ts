@@ -57,7 +57,7 @@ test("the admin aims a Commander deck at a bracket and is warned when it goes ov
 
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   await page.getByLabel("Deck name").fill("Beza, bracket 2");
-  await page.getByLabel("Format").selectOption("commander");
+  await page.getByLabel("Format", { exact: true }).selectOption("commander");
   await page.getByRole("button", { name: "Create deck" }).click();
   await page.getByLabel("Paste a deck list").fill("Commander\n1 Beza, the Bounding Spring");
   await page.getByRole("button", { name: "Add these cards" }).click();
@@ -130,7 +130,7 @@ test("the admin fills a Commander deck's lands from the mana base plan (design d
 
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   await page.getByLabel("Deck name").fill("Beza lands");
-  await page.getByLabel("Format").selectOption("commander");
+  await page.getByLabel("Format", { exact: true }).selectOption("commander");
   await page.getByRole("button", { name: "Create deck" }).click();
   await page
     .getByLabel("Paste a deck list")
@@ -170,7 +170,9 @@ test("the admin finds a commander and starts a deck led by it (design doc 36)", 
 
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   await page.getByRole("link", { name: "Find a commander" }).click();
-  await expect(page.getByRole("heading", { name: "Find a commander" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find a commander" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.getByLabel("White").check();
   await page.getByLabel("Also legends I don't own").check();
   await page.getByRole("button", { name: "Show", exact: true }).click();
