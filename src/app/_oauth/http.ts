@@ -4,6 +4,9 @@ import { basicCredentials, CLIENT_AUTH_METHODS, SCOPES } from "@/modules/account
 import { readCapabilities } from "@/server/page-instance";
 import type { RedirectUriNotRegistered, UnknownClient } from "@/modules/accounts";
 import { assertNever } from "@/shared/kernel";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("oauth");
 
 // OAuth for web connectors (design doc 30, section 9): the discovery documents, client
 // registration and the token endpoint. The approval page is app/oauth/authorize.
@@ -87,7 +90,11 @@ type RegistrationLog = Readonly<{
  * be diagnosed. It records what the client asked for and why it was refused: never a secret.
  */
 function logRegistration(entry: RegistrationLog): void {
-  console.info(`oauth registration ${JSON.stringify(entry)}`);
+  logger.info("oauth registration", {
+    ...entry,
+    redirectUris: entry.redirectUris?.join(" "),
+    grantTypes: entry.grantTypes?.join(" "),
+  });
 }
 
 /** POST /api/oauth/register (RFC 7591): a client may ask for a secret, which is shown once. */

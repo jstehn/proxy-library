@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { Actor, AdminActor } from "@/modules/accounts";
 import { getContainer } from "./composition/container";
+import { setMetricUser } from "./observability";
 
 /** What the sign-in button calls the outside provider (Authentik), or null when none is set up. */
 export function externalSignInName(): string | null {
@@ -12,7 +13,9 @@ export function externalSignInName(): string | null {
 
 /** The signed-in player, or null. Memoized per request so layout and page share one lookup. */
 export const getCurrentActor = cache(async function getCurrentActor(): Promise<Actor | null> {
-  return getContainer().accounts.getActor(await headers());
+  const actor = await getContainer().accounts.getActor(await headers());
+  if (actor !== null) setMetricUser(actor.userId);
+  return actor;
 });
 
 /**

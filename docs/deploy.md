@@ -194,11 +194,29 @@ Admin rights stay with the player's own admin flag; Authentik groups aren't read
 **Admin → Connectors** makes an OAuth client by hand for a connector that asks for a client ID and
 secret (the secret is shown once). Connectors that register themselves can ask for
 `client_secret_basic` or `client_secret_post` and are given a secret. Each registration is logged
-(`oauth registration {...}`: the reason and the redirect URIs, never a secret) in the app's logs.
+(message `oauth registration`, scope `oauth`: the reason and the redirect URIs, never a secret)
+in the app's logs.
+
+### Reading the logs
+
+The app and the worker write one JSON object per line (design doc 78): `time`, `level`, `scope`
+(the part that spoke, like `worker.schedule` or `http`), `message`, and fields. A line written
+during a page, action or tool call also says which one (`operation`), its `requestId` and the
+player (`userId`). Every server error a player sees is logged once by scope `http` with its
+`digest`, the reference the error page shows them. `LOG_LEVEL` (default `info`) sets how much is
+written. The worker exits when it can't go on, and Docker starts it again.
+
+```sh
+# Errors from the last day, readably (needs jq here):
+ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 --since "1 day ago" -o cat' |
+  grep '^{' | jq -c 'select(.level == "error") | {time, scope, message, operation, digest, error: .error.message}'
+# The line for the reference a player quoted:
+ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 -o cat' | grep '"digest":"1234567890"'
+```
 
 ### Finding what is slow
 
-The app prints a `perf` line for every MCP call and tool call, and for any page render or
+The app logs a `perf` line (scope `perf`) for every MCP call and tool call, and for any page render or
 server action that takes 250 ms or more, runs 15 or more queries, or runs one query shape 5 or
 more times (a sign of an N+1 pattern). Each line says how long it took, how many queries it ran,
 the statement it repeated most, and how much time went to neither the database nor outbound HTTP

@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, username } from "better-auth/plugins";
 import type { Database } from "@/shared/db";
+import { createLogger } from "@/shared/logger";
 import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -13,6 +14,27 @@ import { EXTERNAL_PROVIDER_ID } from "../domain/external-sign-in";
 import { authAccounts, authSessions, authUsers, authVerifications } from "./schema";
 
 const DAY_IN_SECONDS = 24 * 60 * 60;
+
+const authLogger = createLogger("auth");
+
+/**
+ * Better Auth's own messages, through our logger (design doc 78), so they are JSON lines with a
+ * level like everything else. "Provider skipped" (Authentik unreachable at start-up) is an error.
+ */
+function logAuthMessage(
+  level: "debug" | "info" | "warn" | "error",
+  message: string,
+  ...details: unknown[]
+): void {
+  const error = details.find((detail) => detail instanceof Error);
+  const rest = details.filter((detail) => detail !== error).map((detail) => String(detail));
+  const fields = rest.length > 0 ? { details: rest.join(" ") } : {};
+  if (level === "warn" || level === "error") {
+    authLogger[level](message, error === undefined ? fields : { ...fields, error });
+  } else {
+    authLogger[level](message, fields);
+  }
+}
 
 /**
  * Better Auth, configured for identity only (ADR 0012): usernames, password hashes, sessions.
@@ -36,6 +58,7 @@ export function createAuth(options: {
   return betterAuth({
     secret: options.secret,
     baseURL: options.appUrl,
+    logger: { log: logAuthMessage },
     database: drizzleAdapter(options.db, {
       provider: "pg",
       // Better Auth's model names → our auth_* tables.

@@ -16,6 +16,8 @@ x-app: &app
     HF_HOME: /data/cache/huggingface
     SYNC_TIME: ${SYNC_TIME:-04:00}
     TZ: ${TZ:-UTC}
+    # How much the app and worker log (debug, info, warn, error). Lines are JSON (design doc 78).
+    LOG_LEVEL: ${LOG_LEVEL:-info}
     REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
     REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
     BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}

@@ -300,11 +300,16 @@ Call sites to convert or stop swallowing (from the 2026-12-01 hunt):
 - `src/shared/db/client.ts:185` pool error (the 60-line dump).
 - `src/app/api/drafts/[id]/events/route.ts:43`, `pg-draft-events.ts` connect failure,
   `src/app/decks/[id]/proxies.pdf/route.ts:48`: add ids, capture.
-- `src/app/admin/{invites,connectors,catalog}/actions.ts`: log and tell the admin.
-- Swallowed today, captured as `warn`: catalog sync's EDHREC and Spellbook `catch {}`
-  (`sync.ts:199,208`), `artwork.ts:127`, `contents-overrides.ts:72` (only ENOENT is expected),
-  `deck-previews.ts:233`, `pdf-lib-renderer.ts:62`, `store/actions.ts` `buyAndOpenAction`.
+- `src/app/admin/{invites,connectors,catalog}/actions.ts`: log (telling the admin is the backlog
+  task "smaller findings from the 2026-12-01 hunt").
+- Swallowed today, captured as `warn` **in step 2** (they sit in application code, which gets
+  its logger, and later `captureError`, through `dependencies`): catalog sync's EDHREC and
+  Spellbook `catch {}` (`sync.ts:199,208`), `artwork.ts:127`, `contents-overrides.ts:72` (only
+  ENOENT is expected), `deck-previews.ts:233`, `pdf-lib-renderer.ts:62`, `store/actions.ts`
+  `buyAndOpenAction`.
 - Better Auth's own logger is routed through ours, so "Provider skipped" becomes an error group.
+- One-off worker commands (`check-packs`, `sync`, `health`) print their report with
+  `worker/print.ts`: a report for the person who ran them is not a log line.
 
 ## 12. Test plan
 
@@ -341,9 +346,10 @@ One at a time, each its own tududi task and commit series:
 
 1. **Logger and process hygiene.** `src/shared/logger` (pino), request context, `onRequestError`,
    error page shows the digest, worker exits when a loop dies, `dev:all` keeps `.dev/logs/`,
-   `no-console` lint, the call sites in §11.
+   `no-console` lint, the call sites in §11 outside application code.
 2. **Error groups and announcements.** Tables, fingerprinting, buffered writer, server and worker
-   capture, Admin → Diagnostics → Errors, `announceErrors` via ntfy, retention job.
+   capture, Admin → Diagnostics → Errors, `announceErrors` via ntfy, retention job, the
+   application-code call sites in §11 (a `Logger` in `dependencies`).
 3. **Outcomes and trail.** `operation_events`, wrappers for pages, actions, tools, routes and
    jobs, Outcomes tab, trail view, Performance tab from stored events, the account-page sentence.
 4. **Browser errors.** `instrumentation-client.ts`, the beacon route, rate limits, the browser

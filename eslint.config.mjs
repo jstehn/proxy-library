@@ -58,6 +58,9 @@ const elements = [
   { type: "db", pattern: "src/shared/db" },
   { type: "http", pattern: "src/shared/http" },
   { type: "config", pattern: "src/shared/config" },
+  // The logger (design doc 78): pino behind the kernel's Logger port. Adapters and composition
+  // roots log through it; application code receives a Logger in its dependencies instead.
+  { type: "logger", pattern: "src/shared/logger" },
   // The card search language and card lists (ADR 0017): pure code, safe for the browser.
   { type: "card-search", pattern: "src/shared/card-search" },
   // The areas of the split modules (ADR 0029, 0030): src/modules/<module>/<area>/<layer>, and the
@@ -255,6 +258,9 @@ const policies = [
   from(el("db"), el("kernel"), el("db")),
   from(el("http"), el("kernel"), el("http")),
   from(el("card-search"), el("kernel"), el("card-search")),
+  from(el("logger"), el("kernel"), el("logger")),
+  // The database client logs dropped connections.
+  from(el("db"), el("logger")),
 
   // module layers: the dependency rule points inward (overview.md)
   from(layer("domain"), el("kernel"), layer("domain", { sameModule: true }), cardSearch),
@@ -274,6 +280,7 @@ const policies = [
     el("kernel"),
     el("db"),
     el("http"),
+    el("logger"),
     layer("domain", { sameModule: true }),
     layer("application", { sameModule: true }),
     layer("infrastructure", { sameModule: true }),
@@ -402,6 +409,7 @@ const policies = [
     el("db"),
     el("http"),
     el("config"),
+    el("logger"),
     publicApi,
     realCollectionApi,
     wiringFile,
@@ -415,6 +423,7 @@ const policies = [
     el("runtime"),
     el("db"),
     el("config"),
+    el("logger"),
     publicApi,
     wiringFile,
     layer("infrastructure", { file: "index.ts" }),
@@ -427,6 +436,7 @@ const policies = [
     el("ui"),
     el("server"),
     el("kernel"),
+    el("logger"), // routes and server actions log; never imported by a client component
     publicApi,
     clientApi,
     realCollectionApi,
@@ -449,6 +459,7 @@ const policies = [
     el("db"),
     el("config"),
     el("runtime"),
+    el("logger"),
     publicApi,
     realCollectionApi,
     layer("infrastructure", { file: "index.ts" }),
@@ -478,6 +489,7 @@ const policies = [
         el("config"),
         el("db"),
         el("runtime"),
+        el("logger"),
         layer("testing"),
         // The integration harness (catalog fixtures, players), for the LLM tools' end-to-end test
         // in src/app (design doc 28): it drives app code no tests/ file may import.
@@ -733,6 +745,17 @@ export default defineConfig([
           ],
         },
       ],
+    },
+  },
+
+  // Server code logs through the logger, so every line has a level, a scope and its context
+  // (design doc 78). .tsx files are exempt: lint can't tell a client component by its path, and
+  // a browser console is the right place for a client-side message.
+  {
+    files: ["src/**/*.ts", "worker/**/*.ts"],
+    ignores: ["src/shared/logger/**", ...TESTS],
+    rules: {
+      "no-console": ["error"],
     },
   },
 

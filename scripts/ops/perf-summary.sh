@@ -16,7 +16,8 @@ SINCE="${1:-3 days ago}"
 CONTAINER="proxylib-stack-app-1"
 
 ssh -o BatchMode=yes "$DEPLOY_HOST" \
-  "journalctl CONTAINER_NAME=$CONTAINER --since '$SINCE' --no-pager -o cat | grep '^perf '" |
+  "journalctl CONTAINER_NAME=$CONTAINER --since '$SINCE' --no-pager -o cat | grep -E '^perf |\"scope\":\"perf\"'" |
+  # Before design doc 78 a line was `perf {json}`; now it is a JSON log line with scope "perf".
   sed 's/^perf //' |
   jq -rs '
     def median: sort | .[(length / 2 | floor)];

@@ -4,6 +4,9 @@ import { SetCode, type SetSetEnabledError } from "@/modules/catalog";
 import { assertNever } from "@/shared/kernel";
 import { formAction, formVoid } from "@/server/form-action-instance";
 import { revalidateAdmin } from "../paths";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("admin.catalog");
 
 const SyncForm = z.object({ kind: z.enum(["prices", "full"]) });
 
@@ -53,7 +56,9 @@ export const setSetEnabledAction = formVoid(
       code: SetCode.of(code),
       enabled: enabled === "true",
     });
-    if (!result.ok) console.warn("set enable:", setMessageFor(result.error));
+    if (!result.ok) {
+      logger.warn("set enable refused", { code, reason: setMessageFor(result.error) });
+    }
     revalidateAdmin("catalog");
   },
   { admin: true },

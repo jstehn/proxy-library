@@ -116,11 +116,13 @@ import {
   type DbExecutor,
 } from "@/shared/db";
 import { platformFetch, withRateLimit, withRetry, withUserAgent, type Fetch } from "@/shared/http";
+import { configureLogging } from "@/shared/logger";
 import { randomSeed, realSleep, systemClock } from "@/shared/runtime";
 import { recordHttpEvent, recordQueryEvent, setMetricsLogging } from "../observability";
 import { makeCheckHealth } from "./health";
 
 export function buildCore(config: Config) {
+  configureLogging(config.logging);
   setMetricsLogging(config.nodeEnv !== "test");
   const { db, close } = createDatabase(config.databaseUrl, { onQuery: recordQueryEvent });
   const clock = systemClock();

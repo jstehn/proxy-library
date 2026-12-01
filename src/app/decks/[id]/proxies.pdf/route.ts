@@ -1,6 +1,9 @@
 import type { ProxyStreamEvent } from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
 import { previewSheet, proxyOptionsFrom } from "../print/proxy-lines";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("decks.proxies");
 
 /**
  * The deck's proxies as a PDF, with the options in the address (design doc 14, section 3), its
@@ -45,7 +48,7 @@ export async function GET(request: Request, context: RouteContext<"/decks/[id]/p
           );
           send({ kind: "pdf", fileName, base64: Buffer.from(pdf).toString("base64") });
         } catch (error) {
-          console.error("proxy PDF failed", error);
+          logger.error("proxy PDF failed", { fileName, error });
           send({ kind: "error", message: "The PDF couldn't be made. Try again in a moment." });
         }
         if (open) controller.close();

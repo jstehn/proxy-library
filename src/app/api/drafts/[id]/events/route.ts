@@ -1,6 +1,9 @@
 import { DraftId } from "@/modules/drafts";
 import { getDraftSubscriptions } from "@/server/composition/container";
 import { readPage } from "@/server/page-instance";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("drafts.events");
 
 // Live updates for one draft, as Server-Sent Events (ADR 0018). The stream says only "the
 // draft is now at version N"; the page then reloads its own data. While a seated player's
@@ -40,7 +43,7 @@ export async function GET(request: Request, context: RouteContext<"/api/drafts/[
       // "Here" on connect and with every heartbeat; a no-op for players who aren't seated.
       const markHere = (here: boolean) =>
         drafts.markPresence(actor, draftId, here).catch((error: unknown) => {
-          console.error("draft presence failed:", error);
+          logger.error("draft presence failed", { draftId: Number(draftId), here, error });
         });
       void markHere(true);
       const heartbeat = setInterval(() => {

@@ -20,7 +20,20 @@ describe("loadConfig", () => {
       syncCacheDir: "/tmp/cache",
       sealedContentsDir: "data/sealed-contents",
       syncTime: { hour: 4, minute: 0 },
+      logging: { level: "silent", output: "json" },
     });
+  });
+
+  it("logs readable lines in development and JSON at info in production (design doc 78)", () => {
+    expect(loadConfig(validEnv).logging).toEqual({ level: "info", output: "pretty" });
+    expect(loadConfig({ ...validEnv, NODE_ENV: "production" }).logging).toEqual({
+      level: "info",
+      output: "json",
+    });
+    expect(
+      loadConfig({ ...validEnv, NODE_ENV: "production", LOG_LEVEL: "debug", LOG_FORMAT: "pretty" })
+        .logging,
+    ).toEqual({ level: "debug", output: "pretty" });
   });
 
   it("defaults NODE_ENV to development", () => {

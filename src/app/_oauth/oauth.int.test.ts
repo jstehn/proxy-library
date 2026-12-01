@@ -4,6 +4,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCore } from "@/server/composition/core";
 import { loadConfig } from "@/shared/config";
+import { configureLogging } from "@/shared/logger";
 import { actor, close, db, resetPlayers } from "../../../tests/integration/harness";
 import { sql } from "drizzle-orm";
 
@@ -203,9 +204,23 @@ function withHeaders(request: Request, headers: Record<string, string>): Request
   return new Request(request, { headers: { ...Object.fromEntries(request.headers), ...headers } });
 }
 
+/** Send log lines (design doc 78) into a list for the test; `stop` makes logging quiet again. */
+function captureLogLines() {
+  const lines: string[] = [];
+  configureLogging({
+    level: "info",
+    output: "json",
+    destination: { write: (line) => lines.push(line) },
+  });
+  return {
+    text: () => lines.join("\n"),
+    stop: () => configureLogging({ level: "silent", output: "json" }),
+  };
+}
+
 describe("confidential clients", () => {
   it("registers with a secret, stores only its hash, and the token works with Basic", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const log = captureLogLines();
     const { body, code } = await confidentialClient("client_secret_basic");
     expect(body).toMatchObject({
       token_endpoint_auth_method: "client_secret_basic",
@@ -231,11 +246,11 @@ describe("confidential clients", () => {
     expect((await mcp(mcpRequest(`Bearer ${issued.access_token}`))).status).toBe(200);
 
     // The log has what the client asked for and no secret.
-    const logged = info.mock.calls.map((call) => String(call[0])).join("\n");
+    const logged = log.text();
+    log.stop();
     expect(logged).toContain("oauth registration");
     expect(logged).toContain(REDIRECT);
     expect(logged).not.toContain(body.client_secret);
-    info.mockRestore();
   });
 
   it("accepts client_secret_post, and refuses a wrong or missing secret with a 401 challenge", async () => {
@@ -270,7 +285,7 @@ describe("confidential clients", () => {
   });
 
   it("answers an unsupported method and 21 redirect URIs with a reason, and logs both", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const log = captureLogLines();
     const method = await register(
       registrationRequest({
         client_name: "Google test",
@@ -288,10 +303,10 @@ describe("confidential clients", () => {
     );
     expect(many.status).toBe(400);
     expect(await many.json()).toMatchObject({ error: "invalid_redirect_uri" });
-    const logged = info.mock.calls.map((call) => String(call[0])).join("\n");
+    const logged = log.text();
+    log.stop();
     expect(logged).toContain('"outcome":"refused"');
     expect(logged).toContain("private_key_jwt");
-    info.mockRestore();
   });
 
   it("gives a connector token only the scopes it was approved for, and loses it when the client is deleted", async () => {
