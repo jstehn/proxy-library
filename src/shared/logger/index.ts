@@ -53,6 +53,9 @@ function buildRoot(settings: LogSettings): pino.Logger {
     (pretty
       ? pinoPretty({
           sync: true,
+          // Fields on the message's line, so a timing line is one line; an error's stack still
+          // prints below it.
+          singleLine: true,
           messageKey: "message",
           translateTime: "SYS:HH:MM:ss",
           ignore: "scope",
