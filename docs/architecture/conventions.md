@@ -12,9 +12,9 @@ Rules marked 🔒 are enforced by tooling (lint, typecheck, or tests). The rest 
   vocabulary is fine; running its code is not.
 - 🔒 `testing/` may also import other modules' public `index.ts`, to build sample data.
 - 🔒 Only composition roots (`src/server/composition/`, `worker/`) import `*/infrastructure`.
-- 🔒 Infrastructure may import its own module's layers, `shared/db`/`shared/http`, other modules'
-  `infrastructure/schema.ts` (for foreign keys) and other modules' public `index.ts` (for shared
-  types like `Actor`), and nothing else.
+- 🔒 Infrastructure may import its own module's layers, `shared/db`/`shared/http`/`shared/logger`,
+  other modules' `infrastructure/schema.ts` (for foreign keys) and other modules' public
+  `index.ts` (for shared types like `Actor`), and nothing else.
 - 🔒 No import cycles.
 - 🔒 The app composition root (`src/server/composition/container.ts`) starts with `import "server-only"`, so a
   client component can't pull in DB code by accident. (Not in shared code: `server-only` throws
@@ -41,24 +41,25 @@ Rules marked 🔒 are enforced by tooling (lint, typecheck, or tests). The rest 
 One job, one home. Look here before writing a second copy; a clone check in `pnpm check` catches
 some of them.
 
-| Job                                         | Home                                                                             |
-| ------------------------------------------- | -------------------------------------------------------------------------------- |
-| Today's price of a printing (SQL)           | `latestPrice`, `cheapestPrice` in `src/shared/db/prices.ts`                      |
-| Cards you could add: owned and for sale     | `decks/building/queries/candidate-pool.ts`                                       |
-| Opening hands, mulligans, mana payment      | `decks/play/domain/opening-hand/`, `decks/core/domain/mana.ts`                   |
-| "Can I cast X by turn Y?"                   | `decks/play/domain/cast-by-turn.ts`; each effect in `cast-effects.ts`            |
-| Land, creature, basic: ask the type line    | `cardTypes`, `isLand` in `src/shared/mtg/card-types.ts`                          |
-| Mana curve buckets                          | `src/shared/mtg/mana-curve.ts`                                                   |
-| Finish, colour and rarity words and schemas | `src/shared/mtg` (`FinishSchema`, `ColorSchema`, `RaritySchema`)                 |
-| Showing money                               | `Cents.format` in `@/shared/kernel`                                              |
-| An error as a sentence                      | `describe<Thing>Error` in the module's `application/describe-error.ts`           |
-| Format differences, deck problems, brackets | `FORMAT_RULES` in `decks/core/domain/format-rules.ts`, `brackets.ts`, `rules.ts` |
-| Reading oracle text (tags, signals, themes) | card features: `catalog/cards/domain/features/` (`registry.ts`, recognizers)     |
-| Owned copies, game and real collection      | `collection/copies/queries`, shared by `game/` and `real/`                       |
-| Today's offer for a card                    | `store/queries/store-prices.ts`, `shopping-list.ts`                              |
-| One LLM tool                                | a capability in its module, a binding in `src/app/_llm-tools/bindings/`          |
-| Revalidating pages after a write            | the area's `paths.ts`                                                            |
-| Reading `process.env`                       | `src/shared/config` only                                                         |
+| Job                                         | Home                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Today's price of a printing (SQL)           | `latestPrice`, `cheapestPrice` in `src/shared/db/prices.ts`                                                   |
+| Cards you could add: owned and for sale     | `decks/building/queries/candidate-pool.ts`                                                                    |
+| Opening hands, mulligans, mana payment      | `decks/play/domain/opening-hand/`, `decks/core/domain/mana.ts`                                                |
+| "Can I cast X by turn Y?"                   | `decks/play/domain/cast-by-turn.ts`; each effect in `cast-effects.ts`                                         |
+| Land, creature, basic: ask the type line    | `cardTypes`, `isLand` in `src/shared/mtg/card-types.ts`                                                       |
+| Mana curve buckets                          | `src/shared/mtg/mana-curve.ts`                                                                                |
+| Finish, colour and rarity words and schemas | `src/shared/mtg` (`FinishSchema`, `ColorSchema`, `RaritySchema`)                                              |
+| Showing money                               | `Cents.format` in `@/shared/kernel`                                                                           |
+| An error as a sentence                      | `describe<Thing>Error` in the module's `application/describe-error.ts`                                        |
+| Format differences, deck problems, brackets | `FORMAT_RULES` in `decks/core/domain/format-rules.ts`, `brackets.ts`, `rules.ts`                              |
+| Reading oracle text (tags, signals, themes) | card features: `catalog/cards/domain/features/` (`registry.ts`, recognizers)                                  |
+| Owned copies, game and real collection      | `collection/copies/queries`, shared by `game/` and `real/`                                                    |
+| Today's offer for a card                    | `store/queries/store-prices.ts`, `shopping-list.ts`                                                           |
+| One LLM tool                                | a capability in its module, a binding in `src/app/_llm-tools/bindings/`                                       |
+| Revalidating pages after a write            | the area's `paths.ts`                                                                                         |
+| Reading `process.env`                       | `src/shared/config` only                                                                                      |
+| Writing a log line                          | `createLogger("<scope>")` from `@/shared/logger`; application code gets a `Logger` in `dependencies` (doc 78) |
 
 ## TypeScript
 

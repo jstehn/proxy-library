@@ -69,8 +69,15 @@ export function diskContentsOverrides(directory: string): ContentsOverridesSourc
     let text: string;
     try {
       text = await readFile(join(directory, fileName), "utf8");
-    } catch {
-      return { override: undefined, problems: [] };
+    } catch (error) {
+      // No file is the usual case: no override. Any other failure (permissions, a directory in
+      // the way) is reported like an unreadable file, instead of passing as "no override".
+      const code = (error as { code?: unknown }).code;
+      if (code === "ENOENT") return { override: undefined, problems: [] };
+      return {
+        override: undefined,
+        problems: [`contents override file ${fileName}: could not be read (${String(code)})`],
+      };
     }
     try {
       const override = mapContentsOverrideFile(ContentsOverrideFile.parse(JSON.parse(text)));

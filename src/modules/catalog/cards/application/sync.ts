@@ -76,7 +76,7 @@ export type SyncSummary = {
 const BATCH_SIZE = 500;
 
 export function makeSync(dependencies: CardsDependencies) {
-  const { unitOfWork, mtgjson, scryfall, clock } = dependencies;
+  const { unitOfWork, mtgjson, scryfall, clock, logger } = dependencies;
 
   /** Runs `work` in its own short transaction. For steps that can't fail in an expected way. */
   async function inTransaction<T>(work: (services: CardsServices) => Promise<T>): Promise<T> {
@@ -196,8 +196,9 @@ export function makeSync(dependencies: CardsDependencies) {
     if (dependencies.edhrec) {
       try {
         summary.edhrec = await syncEdhrec();
-      } catch {
-        // Fail-safe: EDHREC is supplementary.
+      } catch (error) {
+        // EDHREC is supplementary: the sync goes on, but the failure is worth a line.
+        logger.warn("EDHREC sync failed", { error });
       }
     }
 
@@ -205,8 +206,9 @@ export function makeSync(dependencies: CardsDependencies) {
     if (dependencies.spellbook) {
       try {
         summary.spellbook = await syncSpellbookCombos();
-      } catch {
-        // Fail-safe: Spellbook is supplementary.
+      } catch (error) {
+        // Spellbook is supplementary: the sync goes on, but the failure is worth a line.
+        logger.warn("Commander Spellbook sync failed", { error });
       }
     }
 

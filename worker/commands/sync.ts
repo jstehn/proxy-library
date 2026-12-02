@@ -1,15 +1,16 @@
+import { print } from "../print";
 import { runMigrations } from "@/shared/db";
 import { optionalLimit, type Command } from "./command";
 
 export const health: Command = async (container) => {
   const result = await container.checkHealth();
   if (!result.ok) throw new Error(`unhealthy: ${result.error.message}`);
-  console.log("healthy", result.value);
+  print(`healthy ${JSON.stringify(result.value)}`);
 };
 
 export const migrate: Command = async (container) => {
   const applied = await runMigrations(container.db);
-  console.log(applied ? "migrations applied" : "no migrations to apply yet");
+  print(applied ? "migrations applied" : "no migrations to apply yet");
 };
 
 /**
@@ -19,7 +20,7 @@ export const migrate: Command = async (container) => {
 export const sync: Command = async (container) => {
   if (process.argv[3] === "features") {
     const computed = await container.catalog.featuresPass();
-    console.log(`${computed} oracle cards' features worked out`);
+    print(`${computed} oracle cards' features worked out`);
     return;
   }
   const kind = process.argv[3] === "full" ? "full" : "prices";
@@ -27,9 +28,9 @@ export const sync: Command = async (container) => {
   await catalog.recoverInterruptedRuns();
   // Queue it like the admin button does (unless something is already waiting), then run it.
   await catalog.queueSync(kind);
-  console.log(`running ${kind} sync…`);
+  print(`running ${kind} sync…`);
   const result = await catalog.runNextQueuedSync();
-  console.log(JSON.stringify(result, null, 2));
+  print(JSON.stringify(result, null, 2));
   if (result?.status === "failed") process.exitCode = 1;
 };
 
@@ -39,7 +40,7 @@ export const sync: Command = async (container) => {
  */
 export const valueProducts: Command = async (container) => {
   const report = await container.store.valueProducts();
-  console.log(report === null ? "no prices yet: nothing to value" : JSON.stringify(report));
+  print(report === null ? "no prices yet: nothing to value" : JSON.stringify(report));
 };
 
 /**
@@ -47,7 +48,7 @@ export const valueProducts: Command = async (container) => {
  * missing or with an outdated `(model, textVersion)` in `card_embeddings` (design doc 53).
  */
 export const embedCards: Command = async (container) => {
-  console.log(JSON.stringify(await container.catalog.embedCards({ limit: optionalLimit() })));
+  print(JSON.stringify(await container.catalog.embedCards({ limit: optionalLimit() })));
 };
 
 /**
@@ -55,7 +56,7 @@ export const embedCards: Command = async (container) => {
  * (design doc 45).
  */
 export const syncEdhrec: Command = async (container) => {
-  console.log(JSON.stringify(await container.catalog.syncEdhrec({ limit: optionalLimit() })));
+  print(JSON.stringify(await container.catalog.syncEdhrec({ limit: optionalLimit() })));
 };
 
 /**
@@ -64,7 +65,7 @@ export const syncEdhrec: Command = async (container) => {
  */
 export const syncRules: Command = async (container) => {
   const force = process.argv.includes("--force");
-  console.log(JSON.stringify(await container.catalog.syncComprehensiveRules({ force })));
+  print(JSON.stringify(await container.catalog.syncComprehensiveRules({ force })));
 };
 
 /**
@@ -80,7 +81,7 @@ export const syncLimitedRatings: Command = async (container) => {
   }
   const format = process.argv.includes("--trad") ? "TradDraft" : "PremierDraft";
   const summary = await container.catalog.syncLimitedRatings({ expansion, setCode, format });
-  console.log(JSON.stringify(summary));
+  print(JSON.stringify(summary));
 };
 
 /**
@@ -89,5 +90,5 @@ export const syncLimitedRatings: Command = async (container) => {
  */
 export const syncSpellbook: Command = async (container) => {
   const force = process.argv.includes("--force");
-  console.log(JSON.stringify(await container.catalog.syncSpellbookCombos({ force })));
+  print(JSON.stringify(await container.catalog.syncSpellbookCombos({ force })));
 };

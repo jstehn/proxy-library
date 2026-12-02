@@ -1,5 +1,6 @@
 // Shared wiring for cross-module integration tests: the real Drizzle repositories of every
 // module, the catalog loaded from recorded fixtures (no network), and players made with SQL.
+import { createLogger } from "@/shared/logger";
 import { testActor } from "@/modules/accounts/testing/actors";
 import { sql } from "drizzle-orm";
 import type { Actor } from "@/modules/accounts";
@@ -156,6 +157,7 @@ export function fixtureCatalog() {
     wpn: fixtureWpnGateway(),
     artworkFiles: memoryArtworkStore(),
     clock,
+    logger: createLogger("catalog.sync"),
     syncTime: { hour: 4, minute: 0 },
   });
 }

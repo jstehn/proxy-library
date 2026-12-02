@@ -6,6 +6,9 @@ import { parseForm } from "@/server/form-action";
 import { formVoid } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
 import { revalidateAdmin } from "../paths";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("admin.invites");
 
 export type CreateInviteState = {
   error: string | null;
@@ -45,7 +48,9 @@ export const revokeInviteAction = formVoid(
   async ({ actor: admin, capabilities }, input) => {
     const result = await capabilities.accounts.revokeInvite(admin, input);
     // Revoking an invite that's already used or gone changes nothing; the list shows its state.
-    if (!result.ok) console.warn("revoke invite:", revokeMessageFor(result.error));
+    if (!result.ok) {
+      logger.warn("revoke invite refused", { reason: revokeMessageFor(result.error) });
+    }
     revalidateAdmin("invites");
   },
   { admin: true },

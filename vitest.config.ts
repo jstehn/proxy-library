@@ -14,7 +14,7 @@ export default defineConfig({
           name: "unit",
           include: ["src/**/*.test.ts", "worker/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: ["**/*.int.test.ts", "**/*.remote.test.ts"],
-          setupFiles: ["tests/setup/no-network.ts"],
+          setupFiles: ["tests/setup/no-network.ts", "tests/setup/quiet-logs.ts"],
           // The property tests (a draft played by bots, cast-on-curve simulations) take 1 to 2
           // seconds alone, but over 5 when typecheck and lint share a 2-core CI runner. The limit
           // is there to catch a hung test, not to time a slow one.
@@ -33,7 +33,7 @@ export default defineConfig({
             "tests/integration/**/*.int.test.ts",
           ],
           globalSetup: ["tests/setup/integration.ts"],
-          setupFiles: ["tests/setup/no-network.ts"],
+          setupFiles: ["tests/setup/no-network.ts", "tests/setup/quiet-logs.ts"],
           env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "" },
           fileParallelism: false,
         },

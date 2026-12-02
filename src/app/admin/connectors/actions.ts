@@ -6,6 +6,9 @@ import { formVoid } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
 import { assertNever } from "@/shared/kernel";
 import { revalidateAdmin } from "../paths";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("admin.connectors");
 
 // Controllers for Admin → Connectors (design doc 69, section 5): make a client by hand for a
 // connector that asks for an "OAuth client ID and client secret", or remove one.
@@ -50,7 +53,12 @@ export const deleteClientAction = formVoid(
   async ({ actor: admin, capabilities }, input) => {
     const result = await capabilities.accounts.deleteOAuthClient(admin, input);
     // A client that is already gone changes nothing; the list shows what is left.
-    if (!result.ok) console.warn("delete connector:", result.error.kind);
+    if (!result.ok) {
+      logger.warn("delete connector refused", {
+        clientId: input.clientId,
+        kind: result.error.kind,
+      });
+    }
     revalidateAdmin("connectors");
   },
   { admin: true },

@@ -6,7 +6,7 @@ import type { Actor } from "@/modules/accounts";
 import { loadConfig } from "@/shared/config";
 import { createDatabase, makeDrizzleUnitOfWork } from "@/shared/db";
 import { err } from "@/shared/kernel";
-import { manualClock } from "@/shared/kernel/testing";
+import { manualClock, recordingLogger } from "@/shared/kernel/testing";
 import { makeCatalog, PrintingId, SetCode, type MtgjsonGateway } from "@/modules/catalog";
 import { fakeImageFetcher, inMemoryImageStore } from "@/modules/catalog/cards/testing/fakes";
 import {
@@ -52,6 +52,7 @@ function buildCatalog(gateway: MtgjsonGateway = mtgjson, ownedForReal: string[] 
     wpn,
     artworkFiles,
     clock,
+    logger: recordingLogger(),
     syncTime: { hour: 4, minute: 0 },
   });
 }

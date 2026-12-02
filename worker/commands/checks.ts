@@ -1,3 +1,4 @@
+import { print } from "../print";
 import { invalidCommanders, pairProblem, preconCommanders } from "@/modules/decks";
 import { productProblems } from "@/modules/inventory";
 import { loadProductCheck } from "@/modules/inventory/infrastructure";
@@ -12,17 +13,17 @@ export const checkPacks: Command = async (container) => {
   if (!Number.isInteger(packsPerBooster) || packsPerBooster < 1) {
     throw new Error(`packs must be a positive whole number, got ${process.argv[3]}`);
   }
-  console.log(`opening ${packsPerBooster} packs of every booster recipe…`);
+  print(`opening ${packsPerBooster} packs of every booster recipe…`);
   const checks = await container.packs.checkBoosters(packsPerBooster);
   const withProblems = checks.filter((check) => check.problems.length > 0);
   for (const check of withProblems) {
-    console.log(`\n${check.setCode} ${check.boosterType}:`);
+    print(`\n${check.setCode} ${check.boosterType}:`);
     for (const { problem, packs } of check.problems) {
-      console.log(`  ${problem} (in ${packs} of ${check.packsOpened} packs)`);
+      print(`  ${problem} (in ${packs} of ${check.packsOpened} packs)`);
     }
   }
   const opened = checks.reduce((total, check) => total + check.packsOpened, 0);
-  console.log(
+  print(
     `\n${checks.length} recipes, ${opened} packs opened, ${withProblems.length} recipe(s) with problems`,
   );
   if (withProblems.length > 0) process.exitCode = 1;
@@ -39,10 +40,10 @@ export const checkProducts: Command = async (container) => {
     const problems = productProblems(product.contents, knowledge);
     if (problems.length === 0) continue;
     bad += 1;
-    console.log(`\n${product.setCode} ${product.name}:`);
-    for (const problem of problems.slice(0, 5)) console.log(`  ${problem}`);
+    print(`\n${product.setCode} ${product.name}:`);
+    for (const problem of problems.slice(0, 5)) print(`  ${problem}`);
   }
-  console.log(`\n${toCheck.length} products checked, ${bad} with problems`);
+  print(`\n${toCheck.length} products checked, ${bad} with problems`);
   if (bad > 0) process.exitCode = 1;
 };
 
@@ -61,12 +62,12 @@ export const checkCommanders: Command = async (container) => {
     if (invalid.length === 0 && pairing === null) continue;
     bad += 1;
     if (invalid.length > 0) {
-      console.log(`${deck.setCode} ${deck.deckName}: rejected ${invalid.join(", ")}`);
+      print(`${deck.setCode} ${deck.deckName}: rejected ${invalid.join(", ")}`);
     }
     if (pairing?.kind === "CommandersCantPair") {
-      console.log(`${deck.setCode} ${deck.deckName}: can't pair ${pairing.names.join(" + ")}`);
+      print(`${deck.setCode} ${deck.deckName}: can't pair ${pairing.names.join(" + ")}`);
     }
   }
-  console.log(`\n${decks.length} precon decks checked, ${bad} with a rejected commander`);
+  print(`\n${decks.length} precon decks checked, ${bad} with a rejected commander`);
   if (bad > 0) process.exitCode = 1;
 };

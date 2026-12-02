@@ -13,6 +13,7 @@ const ADMIN_PAGES = [
   ["/admin/photos", "Photos"],
   ["/admin/store", "Store prices"],
   ["/admin/packs", "Pack lab"],
+  ["/admin/diagnostics", "Diagnostics"],
   ["/admin/performance", "Performance"],
 ] as const;
 

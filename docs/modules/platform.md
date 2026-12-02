@@ -20,6 +20,14 @@ installable PWA. Code: `docker-compose.yml`, `public/sw.js`, `src/app/globals.cs
    control (`F` on keyboard) that resets to front on card change. (doc 73; `card-art.tsx`,
    `card-art-logic.test.ts`, `card-preview.tsx`)
 
+6. **Logs are data** (doc 78): server code logs through `createLogger` (`src/shared/logger`, pino),
+   never `console` (lint); production lines are JSON, development lines readable, tests silent.
+   Errors are trimmed to name, message, stack, cause and Postgres's code/table/constraint, and
+   fields named like secrets are hidden. Every uncaught server error is logged once, with the
+   digest the error page shows (`src/instrumentation.ts`, `src/app/error.tsx`). The worker exits
+   when a loop fails so Docker restarts it; `pnpm dev:all` restarts it too and keeps
+   `.dev/logs/`. (doc 78 §4; `src/shared/logger`, `worker/index.ts`)
+
 ## Not carried
 
 - Doc 49 §3 rule 1 (WCAG AA contrast numbers in both themes) and the 320 px overflow check were not

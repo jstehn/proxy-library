@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -34,6 +34,14 @@ describe("diskContentsOverrides (ADR 0031)", () => {
     expect(override?.products.get("Box")).toEqual([
       { kind: "product", productName: "Pack", count: 24 },
     ]);
+  });
+
+  it("reports a file it can't read, instead of treating it as no override", async () => {
+    const directory = await directoryWith({});
+    await mkdir(join(directory, "MBC.json")); // a directory where the file should be
+    const { override, problems } = await diskContentsOverrides(directory).forSet(MBC);
+    expect(override).toBeUndefined();
+    expect(problems).toEqual(["contents override file MBC.json: could not be read (EISDIR)"]);
   });
 
   it("has no override for a set without a file or a directory", async () => {

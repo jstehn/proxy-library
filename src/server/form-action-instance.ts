@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { getContainer } from "./composition/container";
+import { withErrorCapture } from "./error-capture";
 import { makeFormAction, makeFormRedirect, makeFormVoid } from "./form-action";
 import { resolveActionLabel, wrapObservedAction } from "./observability";
 import { requireActor, requireAdminActor } from "./session";
@@ -34,7 +35,7 @@ function observeFormFactory<
   ) =>
     wrapObservedAction(
       resolveActionLabel(prefix, handler.name, schema),
-      (factory as unknown as RunnerFactory)(schema, handler, options),
+      withErrorCapture((factory as unknown as RunnerFactory)(schema, handler, options)),
     )) as unknown as Factory;
 }
 

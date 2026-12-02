@@ -36,6 +36,11 @@ const EnvSchema = z
     OIDC_CLIENT_ID: z.string().optional(),
     OIDC_CLIENT_SECRET: z.string().optional(),
     OIDC_PROVIDER_NAME: z.string().optional(),
+    // Logs (design doc 78). The defaults follow NODE_ENV: see `loggingFor`.
+    LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),
+    LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
+    // The deployed commit (the image tag), so error groups can tell a fix from a regression.
+    APP_BUILD: z.string().min(1).default("dev"),
   })
   .superRefine((env, context) => {
     const isSet = OIDC_VARIABLES.filter((name) => env[name]);
@@ -85,7 +90,29 @@ export type Config = Readonly<{
   searxngUrl?: string;
   /** Optional sign-in with Authentik or another OpenID Connect provider (design doc 69). */
   oidc?: OidcConfig;
+  /** How much to log and how (design doc 78). */
+  logging: LoggingConfig;
+  /** The deployed commit (`dev` locally): error groups record it (design doc 78, invariant 6). */
+  build: string;
 }>;
+
+export type LoggingConfig = Readonly<{
+  level: "debug" | "info" | "warn" | "error" | "silent";
+  /** JSON lines for the journal; readable lines for a terminal. */
+  output: "json" | "pretty";
+}>;
+
+/** Tests stay quiet, development reads well in a terminal, production writes JSON lines. */
+function loggingFor(
+  nodeEnv: Config["nodeEnv"],
+  level: LoggingConfig["level"] | undefined,
+  output: LoggingConfig["output"] | undefined,
+): LoggingConfig {
+  return {
+    level: level ?? (nodeEnv === "test" ? "silent" : "info"),
+    output: output ?? (nodeEnv === "development" ? "pretty" : "json"),
+  };
+}
 
 export type OidcConfig = Readonly<{
   /** The provider's issuer URL; discovery is read from `<issuer>/.well-known/openid-configuration`. */
@@ -112,6 +139,8 @@ export function loadConfig(
     imageCacheDir: parsed.data.IMAGE_CACHE_DIR,
     syncCacheDir: parsed.data.SYNC_CACHE_DIR,
     sealedContentsDir: parsed.data.SEALED_CONTENTS_DIR,
+    logging: loggingFor(parsed.data.NODE_ENV, parsed.data.LOG_LEVEL, parsed.data.LOG_FORMAT),
+    build: parsed.data.APP_BUILD,
     syncTime: {
       hour: Number(parsed.data.SYNC_TIME.slice(0, 2)),
       minute: Number(parsed.data.SYNC_TIME.slice(3, 5)),

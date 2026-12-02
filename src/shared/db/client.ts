@@ -2,6 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { drizzle, type NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import { Pool, type PoolClient } from "pg";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("db");
 
 export type QueryTimingEvent = Readonly<{
   durationMs: number;
@@ -182,7 +185,9 @@ export function createDatabase(
     idleTimeoutMillis: 30_000,
     statement_timeout: 30_000,
   });
-  pool.on("error", (error) => console.error("pg pool error", error));
+  // An idle connection the server dropped (a database restart). The pool makes a new one on the
+  // next query; this line says when and why, without pg's client and socket (design doc 78).
+  pool.on("error", (error) => logger.warn("database connection dropped", { error }));
   if (options?.onQuery) {
     instrumentPool(pool, options.onQuery);
   }

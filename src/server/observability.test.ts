@@ -2,6 +2,7 @@ import { Pool, type PoolClient } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createDatabase, type QueryTimingEvent } from "@/shared/db";
+import { configureLogging, createLogger } from "@/shared/logger";
 import {
   formatServerTiming,
   hasActiveMetrics,
@@ -15,6 +16,7 @@ import {
   setMetricClient,
   setMetricLabel,
   setMetricsLogging,
+  setMetricUser,
   wrapObservedAction,
   type MetricStore,
 } from "./observability";
@@ -259,34 +261,57 @@ describe("observability", () => {
     expect(recent[99]?.label).toBe("tool:item-5");
   });
 
-  it("logs perf JSON for mcp/tool or high-sql actions and respects setMetricsLogging", async () => {
-    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
-
-    await runWithMetrics({ kind: "tool", label: "tool:logged" }, async () => {});
-    expect(infoSpy).toHaveBeenCalledTimes(1);
-    expect(infoSpy.mock.calls[0]?.[0]).toBe("perf");
-    expect(JSON.parse(String(infoSpy.mock.calls[0]?.[1]))).toMatchObject({
-      kind: "tool",
-      label: "tool:logged",
+  it("logs perf lines only for slow or high-sql operations and respects setMetricsLogging", async () => {
+    const lines: Record<string, unknown>[] = [];
+    configureLogging({
+      level: "info",
+      output: "json",
+      destination: { write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>) },
     });
+    const perfLines = () => lines.filter((line) => line.scope === "perf");
 
-    infoSpy.mockClear();
+    await runWithMetrics({ kind: "tool", label: "tool:fast" }, async () => {});
+    expect(perfLines()).toHaveLength(0);
+
     await runWithMetrics({ kind: "action", label: "action:fast" }, async () => {
       recordQueryEvent({ durationMs: 1, sql: "SELECT 1", isTransactionControl: false });
     });
-    expect(infoSpy).not.toHaveBeenCalled();
+    expect(perfLines()).toHaveLength(0);
 
     await runWithMetrics({ kind: "action", label: "action:many-sql" }, async () => {
       for (let index = 0; index < 15; index += 1) {
         recordQueryEvent({ durationMs: 0.5, sql: "SELECT 1", isTransactionControl: false });
       }
     });
-    expect(infoSpy).toHaveBeenCalledTimes(1);
+    expect(perfLines()).toHaveLength(1);
+    expect(perfLines()[0]).toMatchObject({ kind: "action", label: "action:many-sql" });
 
-    infoSpy.mockClear();
+    lines.length = 0;
     setMetricsLogging(false);
-    await runWithMetrics({ kind: "mcp", label: "mcp:quiet" }, async () => {});
-    expect(infoSpy).not.toHaveBeenCalled();
+    await runWithMetrics({ kind: "mcp", label: "mcp:quiet" }, async () => {
+      for (let index = 0; index < 15; index += 1) {
+        recordQueryEvent({ durationMs: 0.5, sql: "SELECT 1", isTransactionControl: false });
+      }
+    });
+    expect(perfLines()).toHaveLength(0);
+    configureLogging({ level: "silent", output: "json" });
+  });
+
+  it("labels log lines written inside an operation with it, its request and its player", async () => {
+    const lines: Record<string, unknown>[] = [];
+    configureLogging({
+      level: "info",
+      output: "json",
+      destination: { write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>) },
+    });
+    setMetricsLogging(false);
+    await runWithMetrics({ kind: "action", label: "action:buySingle" }, async () => {
+      setMetricUser("alice");
+      createLogger("store").info("bought");
+    });
+    expect(lines[0]).toMatchObject({ operation: "action:buySingle", userId: "alice" });
+    expect(String(lines[0]?.requestId)).toMatch(/^[0-9a-f]{8}$/);
+    configureLogging({ level: "silent", output: "json" });
   });
 
   it("records failing operations and wraps action runners cleanly", async () => {

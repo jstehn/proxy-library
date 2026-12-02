@@ -39,7 +39,7 @@ type InTransaction = <T>(work: (services: CardsServices) => Promise<T>) => Promi
 const SIZES: readonly ArtworkSize[] = ["small", "large"];
 
 export function makeArtworkPass(dependencies: CardsDependencies, inTransaction: InTransaction) {
-  const { wpn, artworkFiles, clock } = dependencies;
+  const { wpn, artworkFiles, clock, logger } = dependencies;
 
   /**
    * Reads the WPN pages of main sets that are new to it, still settling (catalog rule 12), or
@@ -116,6 +116,7 @@ export function makeArtworkPass(dependencies: CardsDependencies, inTransaction: 
 
     // Every image not downloaded yet, in both sizes (design doc 13, decision 4).
     const images = await inTransaction(({ artwork }) => artwork.imagesToDownload());
+    let firstFailure: unknown = null;
     for (const { image, kind: imageKind } of images) {
       try {
         for (const size of SIZES) {
@@ -124,9 +125,17 @@ export function makeArtworkPass(dependencies: CardsDependencies, inTransaction: 
         }
         await inTransaction(({ artwork }) => artwork.markDownloaded(image.id, clock.now()));
         summary.imagesDownloaded++;
-      } catch {
+      } catch (error) {
         summary.imageFailures++; // tried again on the next sync
+        firstFailure ??= error;
       }
+    }
+    // One line for the whole pass, with the first failure as the example (doc 78, §11).
+    if (summary.imageFailures > 0) {
+      logger.warn("artwork images failed to download", {
+        failures: summary.imageFailures,
+        error: firstFailure,
+      });
     }
     return summary;
   }

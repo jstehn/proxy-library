@@ -1,7 +1,7 @@
 import type { CardFeatures, CardText } from "../domain/features/types";
 import type { EdhrecGateway, OutsideServices, SpellbookGateway } from "../../outside";
 import type { ImageSize } from "../domain/images";
-import type { Clock, UnitOfWork, UserId } from "@/shared/kernel";
+import type { Clock, Logger, UnitOfWork, UserId } from "@/shared/kernel";
 import type {
   CardSetInfo,
   Finish,
@@ -277,6 +277,8 @@ export type CardsDependencies = {
   edhrec?: EdhrecGateway;
   spellbook?: SpellbookGateway;
   clock: Clock;
+  /** For what a sync skips without failing: EDHREC, Spellbook, artwork downloads (doc 78). */
+  logger: Logger;
   /** When the nightly sync runs, in the server's time zone. */
   syncTime: Readonly<{ hour: number; minute: number }>;
 };

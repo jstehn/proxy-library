@@ -1,6 +1,7 @@
 "use client";
 // What a player sees when a page throws. The message and the stack stay in the server log: the
-// player gets a plain sentence, a "Try again" button and a way home.
+// player gets a plain sentence, a "Try again" button, a way home, and a reference to quote. The
+// reference is Next's digest, which src/instrumentation.ts logs with the stack (design doc 78).
 import Link from "next/link";
 import { Button, buttonClass } from "@/ui/button";
 import { PageMessage } from "@/ui/page-message";
@@ -9,7 +10,7 @@ export default function RouteError(props: {
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  const { retry } = props;
+  const { error, retry } = props;
   return (
     <PageMessage
       title="Something went wrong"
@@ -24,6 +25,11 @@ export default function RouteError(props: {
     >
       This page could not be shown. Trying again often works; if it does not, come back a little
       later.
+      {error.digest !== undefined && (
+        <span className="mt-3 block">
+          If you tell the admin, quote reference <span className="font-mono">{error.digest}</span>.
+        </span>
+      )}
     </PageMessage>
   );
 }

@@ -18,6 +18,9 @@ import type { SetCode } from "../domain/types";
 import { mapSetFile, mapSetSummary } from "./mtgjson-mapper";
 import { MtgjsonMetaFile, MtgjsonSetFile, MtgjsonSetListFile } from "./mtgjson-schema";
 import { mapScryfallCard, ScryfallBulkDataSchema, ScryfallCardSchema } from "./scryfall";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("catalog.scryfall");
 
 const MTGJSON_BASE = "https://mtgjson.com/api/v5";
 const SCRYFALL_API = "https://api.scryfall.com";
@@ -98,8 +101,9 @@ export function httpScryfallGateway(fetchFn: Fetch, cacheDirectory: string): Scr
         }
         yield mapScryfallCard(parsed.data);
       }
-      if (invalidLines > 0)
-        console.warn(`scryfall bulk file: skipped ${invalidLines} unreadable line(s)`);
+      if (invalidLines > 0) {
+        logger.warn("scryfall bulk file: skipped unreadable lines", { lines: invalidLines });
+      }
     },
   };
 }

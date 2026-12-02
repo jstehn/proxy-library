@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor } from "@/modules/accounts";
 import { ok, UserId } from "@/shared/kernel";
-import { manualClock } from "@/shared/kernel/testing";
+import { manualClock, recordingLogger } from "@/shared/kernel/testing";
 import type { DeckChange, DeckChangePreview } from "../domain/preview";
 import { makeDeckPreviews, PREVIEW_TTL_MS, type DeckPreviewDependencies } from "./deck-previews";
 import type { PreviewRecord, PreviewRepository } from "./ports";
@@ -50,6 +50,7 @@ function setup(overrides: Partial<DeckPreviewDependencies> = {}) {
   const dependencies: DeckPreviewDependencies = {
     previews,
     clock,
+    logger: recordingLogger(),
     newPreviewId: () => `preview-${++counter}`,
     findCards: async (names) =>
       new Map(names.filter((name) => name !== "Nope").map((name) => [name, `oracle-${name}`])),

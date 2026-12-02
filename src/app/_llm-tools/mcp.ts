@@ -8,6 +8,7 @@ import {
   ReadResourceRequestSchema,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
+import { captureServerError } from "@/server/error-capture";
 import { searchHelpText } from "@/shared/card-search";
 import { cookbookText } from "./cookbook";
 import { callTool, inputJsonSchema, INSTRUCTIONS, problemMessage, TOOLS } from "./registry";
@@ -116,7 +117,15 @@ export function makeMcpServer(context: ToolContext): Server {
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const result = await callTool(context, request.params.name, request.params.arguments);
+    let result: Awaited<ReturnType<typeof callTool>>;
+    try {
+      result = await callTool(context, request.params.name, request.params.arguments);
+    } catch (error) {
+      // The MCP SDK turns a throw into an error reply, so Next's `onRequestError` never sees it:
+      // a tool's defect is captured here (design doc 78, invariant 3).
+      captureServerError(error, { label: `tool:${request.params.name}` });
+      throw error;
+    }
     if (result.kind === "problem") {
       return asContent(
         { error: { ...result.problem, message: problemMessage(result.problem) } },

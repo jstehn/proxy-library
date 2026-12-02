@@ -1,5 +1,6 @@
 // Token proxies (design doc 25) against real Postgres and the fixture catalog: the sync stores
 // tokens and links, a deck lists its tokens with your choices, and the PDF prints them.
+import { recordingLogger } from "@/shared/kernel/testing";
 import { sql } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { readFileSync } from "node:fs";
@@ -70,6 +71,7 @@ function catalogRecordingFetches() {
     wpn: fixtureWpnGateway(),
     artworkFiles: memoryArtworkStore(),
     clock,
+    logger: recordingLogger(),
     syncTime: { hour: 4, minute: 0 },
   });
   return { catalog, fetched };

@@ -25,6 +25,7 @@ pick a side silently.
 | [drafts.md](drafts.md)                   | live booster drafts and Conspiracy drafts (`drafts`)                                                               | 14    |
 | [accounts.md](accounts.md)               | accounts, invites, Authentik sign-in, profiles and friends (`accounts`, `social`)                                  | 11    |
 | [platform.md](platform.md)               | Docker start-up and the PWA                                                                                        | 4     |
+| [diagnostics.md](diagnostics.md)         | grouped server and worker errors, Admin → Diagnostics (`diagnostics`)                                              | 8     |
 
 ## Responsibilities without a page of their own
 

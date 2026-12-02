@@ -16,6 +16,10 @@ x-app: &app
     HF_HOME: /data/cache/huggingface
     SYNC_TIME: ${SYNC_TIME:-04:00}
     TZ: ${TZ:-UTC}
+    # How much the app and worker log (debug, info, warn, error). Lines are JSON (design doc 78).
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    # The commit this image was built from: error groups record it to spot regressions.
+    APP_BUILD: ${IMAGE_TAG:-latest}
     REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
     REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
     BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
@@ -35,7 +39,10 @@ x-app: &app
 
 services:
   db:
-    image: pgvector/pgvector:pg17
+    # Pinned (2026-12-02): the floating `pg17` tag moved between Debian releases, and the C library's
+    # collation version changed under the data (scripts/ops/refresh-collation.sh). Bookworm =
+    # glibc 2.36, what the data's indexes were rebuilt for. Change it on purpose, then run that script.
+    image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     restart: unless-stopped
     command:
       - postgres

@@ -194,12 +194,42 @@ Admin rights stay with the player's own admin flag; Authentik groups aren't read
 **Admin → Connectors** makes an OAuth client by hand for a connector that asks for a client ID and
 secret (the secret is shown once). Connectors that register themselves can ask for
 `client_secret_basic` or `client_secret_post` and are given a secret. Each registration is logged
-(`oauth registration {...}`: the reason and the redirect URIs, never a secret) in the app's logs.
+(message `oauth registration`, scope `oauth`: the reason and the redirect URIs, never a secret)
+in the app's logs.
+
+### Reading the logs
+
+The app and the worker write one JSON object per line (design doc 78): `time`, `level`, `scope`
+(the part that spoke, like `worker.schedule` or `http`), `message`, and fields. A line written
+during a page, action or tool call also says which one (`operation`), its `requestId` and the
+player (`userId`). Every server error a player sees is logged once by scope `http` with its
+`digest`, the reference the error page shows them. `LOG_LEVEL` (default `info`) sets how much is
+written. The worker exits when it can't go on, and Docker starts it again.
+
+```sh
+# Errors from the last day, readably (needs jq here):
+ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 --since "1 day ago" -o cat' |
+  grep '^{' | jq -c 'select(.level == "error") | {time, scope, message, operation, digest, error: .error.message}'
+# The line for the reference a player quoted:
+ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 -o cat' | grep '"digest":"1234567890"'
+```
+
+### Finding bugs
+
+**Admin → Diagnostics** lists every error the server and worker threw, grouped by where it was
+thrown (design doc 78): how often, for how many players, in which builds, the newest stack and the
+last 20 occurrences, each with the reference (`digest`) a player may quote. Resolve a group once it is
+fixed: if it happens again in a later build it reopens. `APP_BUILD` (the stack sets it to
+`IMAGE_TAG`) is how builds are told apart.
+
+For alerts, the app writes one line per error group, not per occurrence, for Grafana or any log
+tool to watch: `new error group` and `error group came back` (scope `diagnostics`, level `error`),
+and `job failed` with its `job` from the worker.
 
 ### Finding what is slow
 
-The app prints a `perf` line for every MCP call and tool call, and for any page render or
-server action that takes 250 ms or more, runs 15 or more queries, or runs one query shape 5 or
+The app logs a `perf` line (scope `perf`) for any page render, server action, MCP call or tool
+call that takes 250 ms or more, runs 15 or more queries, or runs one query shape 5 or
 more times (a sign of an N+1 pattern). Each line says how long it took, how many queries it ran,
 the statement it repeated most, and how much time went to neither the database nor outbound HTTP
 (`otherMs`: JavaScript and rendering). The containers log to the host's journal, which keeps
@@ -212,6 +242,19 @@ scripts/ops/perf-summary.sh "1 day ago"
 
 **Admin → Performance** shows the last 100 operations since the app started, plus Postgres's
 top statements when `pg_stat_statements` is on.
+
+### When Postgres warns "collation version mismatch"
+
+After the database image's C library changes, Postgres warns on every connection (in 2026-12 that
+was nearly every line the db container wrote) and text indexes may sort wrongly. Rebuild them
+while the app keeps running, then record the new version:
+
+```sh
+scripts/ops/refresh-collation.sh
+```
+
+The database image is pinned (`docker-compose.yml`, `deploy/stack.yml`) so this only happens when
+you change it on purpose: after moving to a new Debian release of the image, run the script once.
 
 ### Backups
 

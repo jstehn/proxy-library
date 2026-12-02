@@ -14,6 +14,8 @@ import {
   type PreviewRepository,
 } from "@/modules/decks";
 import { wireDeckCapabilities } from "@/modules/decks/wiring";
+import { pick, type Clock, type Logger } from "@/shared/kernel";
+import type { ManageErrors } from "@/modules/diagnostics";
 import type { Drafts } from "@/modules/drafts";
 import { wireDraftCapabilities } from "@/modules/drafts/wiring";
 import type { Inventory } from "@/modules/inventory";
@@ -39,7 +41,6 @@ import { wireWishlistCapabilities } from "@/modules/wishlist/wiring";
 import type { YoutubeService } from "@/modules/research";
 import { wireYoutubeCapabilities } from "@/modules/research/wiring";
 import type { DbExecutor } from "@/shared/db";
-import type { Clock } from "@/shared/kernel";
 import { accountOverviewReaders } from "./account-overview";
 import { wireLookupCapabilities } from "./lookups";
 import type { Reads } from "./reads";
@@ -57,6 +58,7 @@ type CapabilityDependencies = Readonly<{
   outsideData: OutsideDataService;
   seeds: Readonly<{ newSeed(): string }>;
   appUrl: string;
+  build: string;
   checkHealth: SiteWiringDependencies["checkHealth"];
   newPreviewId: () => string;
   previews: PreviewRepository;
@@ -80,6 +82,8 @@ type CapabilityDependencies = Readonly<{
   wallet: Wallet;
   wishlist: Wishlist;
   youtube: YoutubeService;
+  manageErrors: ManageErrors;
+  loggerFor: (scope: string) => Logger;
 }>;
 
 export function buildCapabilities(dependencies: CapabilityDependencies) {
@@ -105,6 +109,8 @@ export function buildCapabilities(dependencies: CapabilityDependencies) {
     ...wireYoutubeCapabilities(dependencies),
     ...wireLookupCapabilities(dependencies),
     ...wireSiteCapabilities(dependencies),
+    // Admin → Diagnostics (design doc 78): resolve, ignore or reopen an error group.
+    diagnostics: pick(dependencies.manageErrors, "setErrorStatus"),
     now: () => clock.now(),
   };
 }

@@ -1,7 +1,7 @@
 import type { Actor } from "@/modules/accounts";
 import { printingCards } from "@/modules/catalog";
 import type { DbExecutor } from "@/shared/db";
-import { ok, pick, type Clock, type UserId } from "@/shared/kernel";
+import { ok, pick, type Clock, type Logger, type UserId } from "@/shared/kernel";
 import {
   makeStartDeck,
   makeListDecks,
@@ -82,6 +82,8 @@ export type DeckWiringDependencies = Readonly<{
   proxySheet: ReturnType<typeof makeProxySheets>;
   previews: PreviewRepository;
   newPreviewId: () => string;
+  /** A logger for one part of the module, named by its scope (`decks.previews`). */
+  loggerFor: (scope: string) => Logger;
 }>;
 
 export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
@@ -117,6 +119,7 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
     deckPreviews: makeDeckPreviews({
       previews,
       clock,
+      logger: dependencies.loggerFor("decks.previews"),
       newPreviewId,
       findCards: async (names) => {
         const found = await findCards(db, names);

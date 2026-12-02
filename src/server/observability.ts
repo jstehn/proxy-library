@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import type { QueryTimingEvent } from "@/shared/db";
+import { createLogger, setLogContextSource } from "@/shared/logger";
 
 export type MetricKind = "mcp" | "tool" | "action" | "page";
 
@@ -33,6 +35,10 @@ export type MetricEntry = Readonly<{
 export type MetricStore = {
   kind: MetricKind;
   label: string;
+  /** A short random id, so every log line of one request can be found together (design doc 78). */
+  requestId: string;
+  /** The signed-in player, once known. */
+  userId: string | null;
   at: string;
   client: string | null;
   startedAtMs: number;
@@ -62,10 +68,19 @@ const metricsStorage = new AsyncLocalStorage<MetricStore>();
 let fallbackStoreLookup: (() => MetricStore | undefined) | null = null;
 const recentEntries: MetricEntry[] = [];
 let loggingEnabled = true;
+const perfLogger = createLogger("perf");
 
 function activeStore(): MetricStore | undefined {
   return metricsStorage.getStore() ?? fallbackStoreLookup?.();
 }
+
+// Every log line written during a page, action or tool call says which one, which request and
+// which player (design doc 78): the logger asks this store.
+setLogContextSource(() => {
+  const operation = currentOperation();
+  if (operation === undefined) return undefined;
+  return { operation: operation.label, requestId: operation.requestId, userId: operation.userId };
+});
 
 /**
  * Register a fallback lookup for the active metric store when `AsyncLocalStorage` has none
@@ -74,6 +89,14 @@ function activeStore(): MetricStore | undefined {
  */
 export function registerFallbackMetricStore(lookup: (() => MetricStore | undefined) | null): void {
   fallbackStoreLookup = lookup;
+}
+
+/** The page, action or tool call running now, if any: its label, request and player. */
+export function currentOperation():
+  Readonly<{ label: string; requestId: string; userId: string | null }> | undefined {
+  const store = activeStore();
+  if (store === undefined) return undefined;
+  return { label: store.label, requestId: store.requestId, userId: store.userId };
 }
 
 /** Whether a metric measurement is already active in this request or async operation. */
@@ -220,6 +243,8 @@ function createStore(kind: MetricKind, label: string): MetricStore {
   return {
     kind,
     label,
+    requestId: randomUUID().slice(0, 8),
+    userId: null,
     at: new Date(performance.timeOrigin + startedAtMs).toISOString(),
     client: null,
     startedAtMs,
@@ -242,18 +267,25 @@ function createStore(kind: MetricKind, label: string): MetricStore {
 function finishStore(store: MetricStore, snapshot: MetricEntry | undefined, log: boolean) {
   const entry = snapshot ?? finalizeSnapshot(store);
   pushRecentEntry(entry);
+  // Only operations worth a look: slow, or heavy on the database. Every tool call used to log
+  // too; the outcomes table (design doc 78, step 3) will count those instead.
   const shouldLog =
     log &&
     loggingEnabled &&
-    (entry.kind === "mcp" ||
-      entry.kind === "tool" ||
-      entry.wallMs >= SLOW_WALL_MS ||
+    (entry.wallMs >= SLOW_WALL_MS ||
       entry.sqlCount >= HIGH_SQL_COUNT ||
       entry.repeatedSqlCount >= REPEATED_SQL_COUNT);
   if (shouldLog) {
-    console.info("perf", JSON.stringify(entry));
+    // scripts/ops/perf-summary.sh reads these lines (scope "perf") from the journal.
+    perfLogger.info("operation timed", { ...entry, httpHosts: entry.httpHosts.join(",") });
   }
   return entry;
+}
+
+/** Note the signed-in player, so log lines from here on name them. */
+export function setMetricUser(userId: string): void {
+  const store = activeStore();
+  if (store !== undefined) store.userId = userId;
 }
 
 /** Note who is calling (an MCP client's name or a User-Agent), so unexpected traffic can be traced. */
