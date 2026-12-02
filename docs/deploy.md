@@ -253,6 +253,9 @@ while the app keeps running, then record the new version:
 scripts/ops/refresh-collation.sh
 ```
 
+The database image is pinned (`docker-compose.yml`, `deploy/stack.yml`) so this only happens when
+you change it on purpose: after moving to a new Debian release of the image, run the script once.
+
 ### Backups
 
 If your server runs **Ofelia** (a job scheduler for Docker), it reads the backup job from labels on the `db` container (when Ofelia
