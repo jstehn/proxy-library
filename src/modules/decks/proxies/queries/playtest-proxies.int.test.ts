@@ -1,5 +1,6 @@
 // Playtest proxies (design doc 22) against real Postgres and the fixture catalog: what the
 // catalog hands the proxy sheet, art crops fetched from the right address, and a whole PDF.
+import { recordingLogger } from "@/shared/kernel/testing";
 import { sql } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -46,6 +47,7 @@ function catalogRecordingFetches() {
     wpn: fixtureWpnGateway(),
     artworkFiles: memoryArtworkStore(),
     clock,
+    logger: recordingLogger(),
     syncTime: { hour: 4, minute: 0 },
   });
   return { catalog, fetched };

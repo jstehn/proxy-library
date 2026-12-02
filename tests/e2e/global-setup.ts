@@ -1,6 +1,7 @@
 // Runs once before the browser tests: bring the e2e database up to date, empty it, and load the
 // card catalog from the recorded fixtures (the real sync code, with file-based gateways, so no
 // network is used).
+import { createLogger } from "@/shared/logger";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
@@ -66,6 +67,7 @@ export default async function globalSetup() {
       wpn: fixtureWpnGateway(),
       artworkFiles: diskArtworkStore(E2E_IMAGE_CACHE_DIR),
       clock: systemClock(),
+      logger: createLogger("catalog.sync"),
       syncTime: { hour: 4, minute: 0 },
     });
     await catalog.queueSync("prices");

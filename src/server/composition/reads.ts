@@ -2,6 +2,7 @@ import { accountPublicQueries, accountQueries } from "@/modules/accounts";
 import { activityQueries } from "@/modules/activity";
 import { catalogQueries } from "@/modules/catalog";
 import { collectionQueries } from "@/modules/collection";
+import { diagnosticsQueries } from "@/modules/diagnostics";
 import { deckPublicQueries, deckQueries } from "@/modules/decks";
 import { draftQueries } from "@/modules/drafts";
 import { inventoryQueries } from "@/modules/inventory";
@@ -29,6 +30,7 @@ export function buildReads(db: DbExecutor) {
     catalog: bindDb(db, catalogQueries),
     collection: bindDb(db, collectionQueries),
     decks: { ...bindDb(db, deckQueries), ...publicReads.decks },
+    diagnostics: bindDb(db, diagnosticsQueries),
     drafts: bindDb(db, draftQueries),
     inventory: bindDb(db, inventoryQueries),
     packs: bindDb(db, packsQueries),

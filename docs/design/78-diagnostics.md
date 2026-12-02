@@ -128,7 +128,8 @@ export type ErrorStatus =
   | { kind: "ignored"; reason: string };
 ```
 
-`fingerprintOf(error)` is pure: SHA-1 of `name`, the normalized message for errors with no usable
+`fingerprintOf(error)` is pure: a 64-bit FNV-1a hash (written out in the domain, which doesn't use
+Node's `crypto`; built 2026-12-02) of `name`, the normalized message for errors with no usable
 stack, the Postgres `code` and `constraint` when present, and the top three stack frames **inside
 `src/` or `worker/`** (file and function, no line numbers, so a deploy that shifts lines keeps the
 group).

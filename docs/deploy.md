@@ -214,6 +214,18 @@ ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 --since "1 day a
 ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 -o cat' | grep '"digest":"1234567890"'
 ```
 
+### Finding bugs
+
+**Admin → Diagnostics** lists every error the server and worker threw, grouped by where it was
+thrown (design doc 78): how often, for how many players, in which builds, the newest stack and the
+last 20 occurrences, each with the reference (`digest`) a player may quote. Resolve a group once it is
+fixed: if it happens again in a later build it reopens. `APP_BUILD` (the stack sets it to
+`IMAGE_TAG`) is how builds are told apart.
+
+For alerts, the app writes one line per error group, not per occurrence, for Grafana or any log
+tool to watch: `new error group` and `error group came back` (scope `diagnostics`, level `error`),
+and `job failed` with its `job` from the worker.
+
 ### Finding what is slow
 
 The app logs a `perf` line (scope `perf`) for any page render, server action, MCP call or tool

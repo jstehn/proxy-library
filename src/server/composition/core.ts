@@ -59,6 +59,8 @@ import {
   drizzleChangePreviewRepository,
   pdfLibRenderer,
 } from "@/modules/decks/infrastructure";
+import { makeErrorRecorder, makeManageErrors } from "@/modules/diagnostics";
+import { drizzleErrorGroups } from "@/modules/diagnostics/infrastructure";
 import { makeDrafts } from "@/modules/drafts";
 import {
   drizzleDraftCatalog,
@@ -116,8 +118,9 @@ import {
   type DbExecutor,
 } from "@/shared/db";
 import { platformFetch, withRateLimit, withRetry, withUserAgent, type Fetch } from "@/shared/http";
-import { configureLogging } from "@/shared/logger";
+import { configureLogging, createLogger } from "@/shared/logger";
 import { randomSeed, realSleep, systemClock } from "@/shared/runtime";
+import { registerErrorRecorder } from "../error-capture";
 import { recordHttpEvent, recordQueryEvent, setMetricsLogging } from "../observability";
 import { makeCheckHealth } from "./health";
 
@@ -126,6 +129,27 @@ export function buildCore(config: Config) {
   setMetricsLogging(config.nodeEnv !== "test");
   const { db, close } = createDatabase(config.databaseUrl, { onQuery: recordQueryEvent });
   const clock = systemClock();
+
+  // Diagnostics (design doc 78) write on a connection of their own, outside every request's
+  // transaction: an error in a transaction that rolls back is still stored (invariant 2), and its
+  // queries don't count toward the request's timings.
+  const diagnosticsDatabase = createDatabase(config.databaseUrl, { max: 1 });
+  const diagnosticsUnitOfWork = makeDrizzleUnitOfWork(diagnosticsDatabase.db, (transaction) => ({
+    errorGroups: drizzleErrorGroups(transaction),
+  }));
+  const errorRecorder = makeErrorRecorder({
+    unitOfWork: diagnosticsUnitOfWork,
+    clock,
+    logger: createLogger("diagnostics"),
+    build: config.build,
+  });
+  registerErrorRecorder(errorRecorder);
+  const manageErrors = makeManageErrors({
+    unitOfWork: diagnosticsUnitOfWork,
+    clock,
+    build: config.build,
+  });
+
   const auth = createAuth({
     db,
     secret: config.authSecret,
@@ -254,6 +278,7 @@ export function buildCore(config: Config) {
     comprehensiveRules: httpComprehensiveRulesGateway(politeFetch(1)),
     textEmbedder,
     clock,
+    logger: createLogger("catalog.sync"),
     syncTime: config.syncTime,
   });
 
@@ -347,6 +372,7 @@ export function buildCore(config: Config) {
       outsideData,
       seeds,
       appUrl: config.appUrl,
+      build: config.build,
       checkHealth,
       newPreviewId: randomUUID,
       previews: drizzleChangePreviewRepository(db),
@@ -370,9 +396,18 @@ export function buildCore(config: Config) {
       wallet,
       wishlist,
       youtube,
+      manageErrors,
+      loggerFor: createLogger,
     }),
     checkHealth,
-    close,
+    /** Stores thrown errors as error groups (design doc 78); the capture points call it. */
+    errorRecorder,
+    manageErrors,
+    /** Stores the errors still queued, then closes both connection pools. */
+    close: async () => {
+      await errorRecorder.flush();
+      await Promise.all([close(), diagnosticsDatabase.close()]);
+    },
   };
 }
 

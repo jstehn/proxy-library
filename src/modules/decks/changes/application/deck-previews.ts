@@ -1,5 +1,5 @@
 import type { Actor } from "@/modules/accounts";
-import { err, ok, type Clock, type Result, type UserId } from "@/shared/kernel";
+import { err, ok, type Clock, type Logger, type Result, type UserId } from "@/shared/kernel";
 import { isPlayed } from "@/modules/decks/core/client";
 import type { Board } from "@/modules/decks/core/client";
 import { isAvoidCard, isKeyCard, type DeckPlan } from "@/modules/decks/core/client";
@@ -78,6 +78,8 @@ export type SavedChanges = PreviewedChanges & Readonly<{ fingerprint: string }>;
 export type DeckPreviewDependencies = Readonly<{
   previews: PreviewRepository;
   clock: Clock;
+  /** For a cast-curve simulation that fails: the preview goes on without it (doc 78, §11). */
+  logger: Logger;
   newPreviewId: () => string;
   /** The oracle id of each name the catalog knows; unknown names are left out. */
   findCards(names: readonly string[]): Promise<Map<string, string>>;
@@ -141,7 +143,7 @@ function warningsFor(
 }
 
 export function makeDeckPreviews(dependencies: DeckPreviewDependencies) {
-  const { previews, clock, newPreviewId } = dependencies;
+  const { previews, clock, newPreviewId, logger } = dependencies;
 
   /** Turns names into cards and fills in counts, then dry-runs. Nothing is stored or saved. */
   async function evaluate(
@@ -230,7 +232,10 @@ export function makeDeckPreviews(dependencies: DeckPreviewDependencies) {
         ? null
         : await dependencies
             .castCurves(actor.userId, input.deckId, evaluated.value.dryRun)
-            .catch(() => null);
+            .catch((error: unknown) => {
+              logger.warn("cast curves failed for a preview", { deckId: input.deckId, error });
+              return null;
+            });
     const now = clock.now();
     const previewId = newPreviewId();
     await previews.prune(now);

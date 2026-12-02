@@ -1,6 +1,7 @@
 import "server-only";
 import { makeAction } from "./action";
 import { getContainer } from "./composition/container";
+import { withErrorCapture } from "./error-capture";
 import { resolveActionLabel, wrapObservedAction } from "./observability";
 import { requireActor } from "./session";
 
@@ -14,5 +15,5 @@ const baseAction = makeAction({
 export const action: typeof baseAction = (schema, handler) =>
   wrapObservedAction(
     resolveActionLabel("action", handler.name, schema),
-    baseAction(schema, handler),
+    withErrorCapture(baseAction(schema, handler)),
   );

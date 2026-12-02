@@ -8,6 +8,9 @@ import { readPage } from "@/server/page-instance";
 import type { Finish } from "@/shared/mtg";
 import { revalidateHeader } from "@/app/paths";
 import { finishOpening } from "@/app/inventory/finish-opening";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("store");
 
 const BuyForm = z.object({
   productId: z.string().min(1),
@@ -45,6 +48,9 @@ export const buyAndOpenAction = formAction(
     const itemIds = bought.value.items.map((item) => item.id);
     const opened = await capabilities.inventory.openAll(actor, itemIds);
     if (!opened.ok) {
+      // Bought but not opened: the player is told to open it from the inventory, and the reason
+      // is worth a line (design doc 78, §11).
+      logger.warn("bought but could not open", { reason: opened.error.kind });
       return bought;
     }
 

@@ -6,6 +6,9 @@ import { proxyImageKey, type Placement } from "../domain/proxy-sheet";
 import { decodeJpeg, encodeJpeg } from "./jpeg-pixels";
 import { drawable, makePlaytestPainter, readManaFont } from "./playtest-painter";
 import { readKeyruneFont, type KeyruneFont } from "./keyrune-font";
+import { createLogger } from "@/shared/logger";
+
+const logger = createLogger("decks.proxies");
 
 // Draws proxy pages with pdf-lib (design doc 14, decision 5). The layout is already decided
 // (domain/proxy-sheet.ts); this only paints it: the cards, then the guides on top. Each card is
@@ -59,7 +62,13 @@ export function pdfLibRenderer(dependencies: PdfLibRendererDependencies = {}): P
         const scan = images.get(key) ?? null;
         const bytes = scan !== null && options.sharpen === "on" ? sharpened(scan) : scan;
         // A damaged file shouldn't stop the whole sheet: that card gets a labelled box instead.
-        const image = bytes === null ? null : await document.embedJpg(bytes).catch(() => null);
+        const image =
+          bytes === null
+            ? null
+            : await document.embedJpg(bytes).catch((error: unknown) => {
+                logger.warn("card image could not be embedded in a proxy sheet", { key, error });
+                return null;
+              });
         embedded.set(key, image);
       }
       return embedded.get(key) ?? null;

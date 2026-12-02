@@ -39,6 +39,8 @@ const EnvSchema = z
     // Logs (design doc 78). The defaults follow NODE_ENV: see `loggingFor`.
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).optional(),
     LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
+    // The deployed commit (the image tag), so error groups can tell a fix from a regression.
+    APP_BUILD: z.string().min(1).default("dev"),
   })
   .superRefine((env, context) => {
     const isSet = OIDC_VARIABLES.filter((name) => env[name]);
@@ -90,6 +92,8 @@ export type Config = Readonly<{
   oidc?: OidcConfig;
   /** How much to log and how (design doc 78). */
   logging: LoggingConfig;
+  /** The deployed commit (`dev` locally): error groups record it (design doc 78, invariant 6). */
+  build: string;
 }>;
 
 export type LoggingConfig = Readonly<{
@@ -141,6 +145,7 @@ export function loadConfig(
     syncCacheDir: parsed.data.SYNC_CACHE_DIR,
     sealedContentsDir: parsed.data.SEALED_CONTENTS_DIR,
     logging: loggingFor(parsed.data.NODE_ENV, parsed.data.LOG_LEVEL, parsed.data.LOG_FORMAT),
+    build: parsed.data.APP_BUILD,
     syncTime: {
       hour: Number(parsed.data.SYNC_TIME.slice(0, 2)),
       minute: Number(parsed.data.SYNC_TIME.slice(3, 5)),

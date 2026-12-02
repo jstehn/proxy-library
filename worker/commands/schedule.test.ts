@@ -6,8 +6,12 @@ import { schedule } from "./schedule";
 function fakeContainer(overrides: {
   queueNightlyIfDue: () => Promise<boolean>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
+  capture?: (thrown: unknown, context: { label: string }) => void;
 }): WorkerContainer {
   return {
+    clock: { now: () => new Date("2026-12-02T10:00:00Z") },
+    errorRecorder: { capture: overrides.capture ?? (() => undefined), flush: async () => {} },
+    manageErrors: { pruneErrors: async () => 0 },
     catalog: {
       recoverInterruptedRuns: async () => 0,
       queueNightlyIfDue: overrides.queueNightlyIfDue,
@@ -34,6 +38,7 @@ describe("schedule", () => {
 
   it("keeps the draft loop going when one round of timers fails", async () => {
     let rounds = 0;
+    const captured: string[] = [];
     let stop: () => void = () => undefined;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -49,8 +54,11 @@ describe("schedule", () => {
         stop();
         throw new Error("one bad draft");
       },
+      capture: (_thrown, context) => captured.push(context.label),
     });
     await expect(schedule(container)).rejects.toThrow("test over");
     expect(rounds).toBe(1);
+    // Each failure is stored as an error group, labelled with its job.
+    expect(captured).toEqual(["job:draft-timers", "job:sync"]);
   });
 });

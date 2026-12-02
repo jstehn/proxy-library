@@ -77,9 +77,9 @@ function activeStore(): MetricStore | undefined {
 // Every log line written during a page, action or tool call says which one, which request and
 // which player (design doc 78): the logger asks this store.
 setLogContextSource(() => {
-  const store = activeStore();
-  if (store === undefined) return undefined;
-  return { operation: store.label, requestId: store.requestId, userId: store.userId };
+  const operation = currentOperation();
+  if (operation === undefined) return undefined;
+  return { operation: operation.label, requestId: operation.requestId, userId: operation.userId };
 });
 
 /**
@@ -89,6 +89,14 @@ setLogContextSource(() => {
  */
 export function registerFallbackMetricStore(lookup: (() => MetricStore | undefined) | null): void {
   fallbackStoreLookup = lookup;
+}
+
+/** The page, action or tool call running now, if any: its label, request and player. */
+export function currentOperation():
+  Readonly<{ label: string; requestId: string; userId: string | null }> | undefined {
+  const store = activeStore();
+  if (store === undefined) return undefined;
+  return { label: store.label, requestId: store.requestId, userId: store.userId };
 }
 
 /** Whether a metric measurement is already active in this request or async operation. */

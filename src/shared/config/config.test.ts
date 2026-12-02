@@ -21,6 +21,7 @@ describe("loadConfig", () => {
       sealedContentsDir: "data/sealed-contents",
       syncTime: { hour: 4, minute: 0 },
       logging: { level: "silent", output: "json" },
+      build: "dev",
     });
   });
 

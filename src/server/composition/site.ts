@@ -30,14 +30,17 @@ export type SiteWiringDependencies = Readonly<{
   clock: Clock;
   seeds: Readonly<{ newSeed(): string }>;
   appUrl: string;
+  /** The deployed commit (`dev` locally), for "new in this build" on Admin → Diagnostics. */
+  build: string;
   checkHealth: ReturnType<typeof makeCheckHealth>;
 }>;
 
 export function wireSiteCapabilities(dependencies: SiteWiringDependencies) {
-  const { db, reads, wallet, clock, seeds, appUrl, checkHealth } = dependencies;
+  const { db, reads, wallet, clock, seeds, appUrl, build, checkHealth } = dependencies;
   return {
     site: {
       appUrl,
+      build,
       /** Whether the app is up and can reach its database (for the health route). */
       checkHealth,
       /** A fresh seed, e.g. for the deck builder's test hands (design doc 19). */

@@ -46,6 +46,16 @@ async function main(name: string | undefined) {
   const container = createWorkerContainer();
   try {
     await command(container);
+  } catch (error) {
+    // Stored as an error group; `close` below writes it before the process exits.
+    container.errorRecorder.capture(error, {
+      source: "worker",
+      label: `command:${name}`,
+      requestId: null,
+      userId: null,
+      path: null,
+    });
+    throw error;
   } finally {
     await container.close();
   }
