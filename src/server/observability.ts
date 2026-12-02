@@ -259,12 +259,12 @@ function createStore(kind: MetricKind, label: string): MetricStore {
 function finishStore(store: MetricStore, snapshot: MetricEntry | undefined, log: boolean) {
   const entry = snapshot ?? finalizeSnapshot(store);
   pushRecentEntry(entry);
+  // Only operations worth a look: slow, or heavy on the database. Every tool call used to log
+  // too; the outcomes table (design doc 78, step 3) will count those instead.
   const shouldLog =
     log &&
     loggingEnabled &&
-    (entry.kind === "mcp" ||
-      entry.kind === "tool" ||
-      entry.wallMs >= SLOW_WALL_MS ||
+    (entry.wallMs >= SLOW_WALL_MS ||
       entry.sqlCount >= HIGH_SQL_COUNT ||
       entry.repeatedSqlCount >= REPEATED_SQL_COUNT);
   if (shouldLog) {

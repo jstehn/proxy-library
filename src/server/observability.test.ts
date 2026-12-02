@@ -261,7 +261,7 @@ describe("observability", () => {
     expect(recent[99]?.label).toBe("tool:item-5");
   });
 
-  it("logs perf lines for mcp/tool or high-sql actions and respects setMetricsLogging", async () => {
+  it("logs perf lines only for slow or high-sql operations and respects setMetricsLogging", async () => {
     const lines: Record<string, unknown>[] = [];
     configureLogging({
       level: "info",
@@ -270,11 +270,9 @@ describe("observability", () => {
     });
     const perfLines = () => lines.filter((line) => line.scope === "perf");
 
-    await runWithMetrics({ kind: "tool", label: "tool:logged" }, async () => {});
-    expect(perfLines()).toHaveLength(1);
-    expect(perfLines()[0]).toMatchObject({ kind: "tool", label: "tool:logged" });
+    await runWithMetrics({ kind: "tool", label: "tool:fast" }, async () => {});
+    expect(perfLines()).toHaveLength(0);
 
-    lines.length = 0;
     await runWithMetrics({ kind: "action", label: "action:fast" }, async () => {
       recordQueryEvent({ durationMs: 1, sql: "SELECT 1", isTransactionControl: false });
     });
@@ -286,10 +284,15 @@ describe("observability", () => {
       }
     });
     expect(perfLines()).toHaveLength(1);
+    expect(perfLines()[0]).toMatchObject({ kind: "action", label: "action:many-sql" });
 
     lines.length = 0;
     setMetricsLogging(false);
-    await runWithMetrics({ kind: "mcp", label: "mcp:quiet" }, async () => {});
+    await runWithMetrics({ kind: "mcp", label: "mcp:quiet" }, async () => {
+      for (let index = 0; index < 15; index += 1) {
+        recordQueryEvent({ durationMs: 0.5, sql: "SELECT 1", isTransactionControl: false });
+      }
+    });
     expect(perfLines()).toHaveLength(0);
     configureLogging({ level: "silent", output: "json" });
   });

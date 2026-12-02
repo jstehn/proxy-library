@@ -1,7 +1,7 @@
 # Design: Diagnostics (logger, error tracking, outcomes, player trail)
 
 - **Phase:** platform, built in four small steps (§14)
-- **Status:** Draft → In review → **Approved** (2026-12-01)
+- **Status:** Draft → In review → **Approved** (2026-12-01); alerting moved to Grafana (2026-12-02, §13)
 - **Related ADRs:** 0001 (modular monolith), 0003 (Result types: expected failures vs defects), 0008 (injected clock), 0009 (lint enforces the architecture)
 - **Lesson:** yes (structured logs as data, `AsyncLocalStorage` context, Next's `instrumentation.ts` and `instrumentation-client.ts`, fingerprinting and grouping errors, write-behind buffering, retention)
 - **Module page:** new `docs/modules/diagnostics.md`; `docs/modules/platform.md` and `docs/deploy.md` gain a "Finding bugs" section
@@ -21,21 +21,22 @@ dumps; many failures were swallowed with no log at all (§11).
 action, MCP tool call, route and worker job with its outcome (ok, `Result` error kind, or defect)
 and timing; a per-player trail; Admin → Diagnostics pages; retention.
 
-**Also in scope:** announcing big errors through the ntfy server already running on the host
-(§5 `announceErrors`), never more than a handful a day.
+**Alerting is Grafana's job** (changed 2026-12-02): the homelab runs Grafana and Loki for every
+container on the host, so alert rules live there and send to ntfy. This app's part is to write
+log lines an alert rule can trust: one `error` line when an error group is first seen and one
+when a resolved group comes back (§5 "Lines for alerting"), never one per occurrence.
 
 **Out of scope:** product analytics beyond outcomes (funnels, retention cohorts), session replay,
 shipping logs off the host, distributed tracing, an admin MCP tool for diagnostics (declined
 2026-12-01). `activity_events` stays what it is: the player-facing feed of domain events, not
 telemetry.
 
-**Why not Prometheus, Grafana or Loki** (considered 2026-12-01): Prometheus stores numbers over
-time and alerts on thresholds. It can't say which error, where it was thrown, or what the player
-did first, which is what finding bugs needs. Loki would make raw lines searchable, but they'd still
-be ungrouped. For one app on one host, each is 0.5–1 GB of extra containers to run and back up. Host health (memory,
-disk, container restarts) is a separate homelab concern, better served by a light tool such as
-Beszel or Netdata. A `/metrics` endpoint can be added later from `operation_events` if
-Prometheus ever arrives.
+**Why the app still groups errors itself** (2026-12-01, revisited 2026-12-02): Grafana and Loki
+now run on the host for every container, and they make raw lines searchable, chartable and
+alertable. They can't say which lines are the same bug, whether it was fixed and came back in a
+later build, or what the player did first, which is what finding bugs needs. So the grouping,
+status and trail stay here, and Grafana reads this app's JSON lines like any other container's.
+A `/metrics` endpoint can be added later from `operation_events` if Prometheus arrives.
 
 ## 2. Ubiquitous language
 
@@ -152,47 +153,46 @@ group).
    groups forever (they are small). The worker prunes once a day.
 8. Every stdout line in production is one JSON object; development prints readable lines.
 9. The worker exits non-zero when a loop dies or on an unhandled rejection, so Docker restarts it.
-10. Announcements are rare and never repeat: an error group triggers at most one announcement per
-    24 hours, whatever its count, and at most 5 announcements go out per day. After the fifth, one
-    final "and N more today, see Admin → Diagnostics" message goes out and nothing else is sent until
-    the next day. If ntfy fails, the failure is logged and nothing is retried.
-11. Only big errors are announced (§5 `announceErrors`): a crash on a page or action that players
-    use, not one bad browser tab or a failure the code expected.
+10. Lines for alerting never repeat per occurrence: an error group writes `new error group` once,
+    when it is created, and `error group came back` once per regression (§5). However often it
+    then happens, it writes nothing more of its own (the `http request failed` line per request
+    stays, from step 1).
+11. Alert rules, their thresholds and their repeat limits live in Grafana, not in this app.
 
 ## 5. Use cases
 
-| Use case             | Actor / authz         | Input                         | Output / effect                                                                  | Errors (`kind`)           | Transaction?                     |
-| -------------------- | --------------------- | ----------------------------- | -------------------------------------------------------------------------------- | ------------------------- | -------------------------------- |
-| `recordOperation`    | system (wrappers)     | `OperationEvent`              | queued, flushed in batches                                                       | none (never fails)        | own, batched                     |
-| `captureError`       | system                | `unknown` thrown + context    | group upserted, occurrence stored, logged                                        | none                      | own, batched                     |
-| `reportBrowserError` | signed-in player      | message, stack, url, release  | as `captureError` with source `browser`                                          | `RateLimited`, `TooLarge` | own                              |
-| `listErrorGroups`    | admin                 | status, source, since         | groups with counts and a 14-day sparkline                                        |                           | read                             |
-| `errorGroupDetail`   | admin                 | fingerprint                   | latest stacks, occurrences, builds, players                                      | `NotFound`                | read                             |
-| `trailFor`           | admin                 | occurrence (or player + time) | the 20 operations and browser errors before it                                   | `NotFound`                | read                             |
-| `outcomeSummary`     | admin                 | since, kind                   | per label: calls, ok / each error kind / defects, p50/p95 ms, vs previous period |                           | read                             |
-| `setErrorStatus`     | admin                 | fingerprint, status           | resolve / ignore / reopen                                                        | `NotFound`                | yes                              |
-| `pruneDiagnostics`   | worker (daily)        | now                           | old rows deleted per invariant 7                                                 |                           | yes                              |
-| `announceErrors`     | worker (every minute) | now                           | ntfy messages for big errors, per invariants 10–11                               | none (logged)             | reads, then marks `announced_at` |
+| Use case             | Actor / authz     | Input                         | Output / effect                                                                  | Errors (`kind`)           | Transaction? |
+| -------------------- | ----------------- | ----------------------------- | -------------------------------------------------------------------------------- | ------------------------- | ------------ |
+| `recordOperation`    | system (wrappers) | `OperationEvent`              | queued, flushed in batches                                                       | none (never fails)        | own, batched |
+| `captureError`       | system            | `unknown` thrown + context    | group upserted, occurrence stored, logged                                        | none                      | own, batched |
+| `reportBrowserError` | signed-in player  | message, stack, url, release  | as `captureError` with source `browser`                                          | `RateLimited`, `TooLarge` | own          |
+| `listErrorGroups`    | admin             | status, source, since         | groups with counts and a 14-day sparkline                                        |                           | read         |
+| `errorGroupDetail`   | admin             | fingerprint                   | latest stacks, occurrences, builds, players                                      | `NotFound`                | read         |
+| `trailFor`           | admin             | occurrence (or player + time) | the 20 operations and browser errors before it                                   | `NotFound`                | read         |
+| `outcomeSummary`     | admin             | since, kind                   | per label: calls, ok / each error kind / defects, p50/p95 ms, vs previous period |                           | read         |
+| `setErrorStatus`     | admin             | fingerprint, status           | resolve / ignore / reopen                                                        | `NotFound`                | yes          |
+| `pruneDiagnostics`   | worker (daily)    | now                           | old rows deleted per invariant 7                                                 |                           | yes          |
 
-**What counts as big** (`isWorthAnnouncing`, pure, unit-tested). A group is announced once its
-**trigger** is met and it hasn't been announced in the last 24 hours:
+**Lines for alerting.** The writer logs, at `error` level with scope `diagnostics`:
 
-| Trigger           | Rule                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| New and spreading | a new server or worker group with 3+ occurrences or 2+ players within 15 minutes            |
-| Regression        | a resolved group happens again in a later build (one message, even if it happens once)      |
-| Spike             | an open group runs 10 times its usual hourly rate, with at least 20 occurrences in the hour |
-| Worker job down   | the same job (sync, draft timers) has failed 3 times in a row                               |
-| Browser           | a browser group reaching 3+ players within an hour (one player's broken tab is not big)     |
+- `new error group`: `fingerprint`, `source`, `title`, `label`, `build`, when a fingerprint is
+  stored for the first time;
+- `error group came back`: the same fields plus `resolvedInBuild`, when a resolved group happens
+  in a later build (invariant 6).
 
-Never announced: `failed` outcomes (expected `Result` errors), ignored groups, and anything in
-the first 5 minutes after a deploy or a database restart (the daily 05:05 restart would otherwise
-page every morning; a real problem is still failing after 5 minutes).
+Suggested Grafana rules (they live in the homelab repo, `stacks/monitoring`), from the triggers
+agreed on 2026-12-01:
 
-A message reads: `Proxy Library: new error, 7× for 3 players in 15 min: RangeError: ledger entry
-size must be positive (action:resetPlayer). Build cec8e2f.` It links to the group's page.
-Configuration: `NTFY_URL` and `NTFY_TOPIC` (optional; unset means announcements are off and the
-Errors page shows a note saying so), and an optional `NTFY_TOKEN` stored as a secret.
+| Rule              | LogQL idea                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| New error         | any `new error group` line (group by `fingerprint`, repeat at most every 24 hours)             |
+| Regression        | any `error group came back` line                                                               |
+| Spike             | `count_over_time` of `level="error"` lines per `scope` over 1 h, 10× its usual and at least 20 |
+| Worker job down   | 3 `job failed` lines for the same `job` in a row, or the worker's `exiting` line               |
+| Quiet after start | ignore the first 5 minutes after the 05:05 restart (a mute timing)                             |
+
+Never alerted: `failed` outcomes (expected `Result` errors) and ignored groups (ignoring a group
+stops its `came back` line too).
 
 Where each signal comes from:
 
@@ -248,9 +248,7 @@ New tables owned by `diagnostics` (one migration per build step):
   `fingerprint text null`, `wall_ms real`, `sql_count int`, `build text`.
   Indexes: `(occurred_at)`, `(label, occurred_at)`, `(user_id, occurred_at)`, `(session_id, occurred_at)`.
 - `error_groups`: `fingerprint text pk`, `source`, `title`, `first_seen_at`, `last_seen_at`, `count int`,
-  `status text` (check), `status_build text null`, `status_reason text null`, `first_build`, `last_build`,
-  `announced_at timestamptz null`.
-- `diagnostics_announcements`: `day date`, `count int`, `overflow_sent boolean` (the daily cap).
+  `status text` (check), `status_build text null`, `status_reason text null`, `first_build`, `last_build`.
   `players_affected` is counted from occurrences, not stored.
 - `error_occurrences`: `id bigserial`, `fingerprint` fk, `occurred_at`, `request_id`, `session_id`,
   `user_id`, `label`, `path`, `digest`, `build`, `stack text` (capped at 16 KB), `details jsonb`
@@ -316,9 +314,8 @@ Call sites to convert or stop swallowing (from the 2026-12-01 hunt):
 - Domain unit: `fingerprintOf` (same error from different ids → one group; line shifts → one
   group; different constraint → two groups), message normalization, redaction, status machine
   (regression reopens only in a later build), outcome classification of action return values.
-- Domain unit: `isWorthAnnouncing`, one case per trigger; plus: a group failing 500 times in an
-  hour announces once; the sixth big group of a day sends only the overflow line; nothing in the
-  5 minutes after a restart; `failed` outcomes never; an ntfy failure is not retried.
+- Application unit: a group failing 500 times writes one `new error group` line; a regression in
+  a later build writes one `came back` line, in the same build none.
 - Application unit (fakes, fake clock): buffer batching, flush on size and time, flush on
   shutdown, writer failure goes to the logger and drops the batch, rate limit for browser reports.
 - Logger unit: JSON vs pretty, levels, context through `await` and `Promise.all`, error
@@ -335,10 +332,13 @@ Call sites to convert or stop swallowing (from the 2026-12-01 hunt):
 2. **Browser stacks:** stored as they are (minified); source maps only if groups prove unreadable.
 3. **Trail privacy:** the account page and `platform.md` say, in one sentence, that the admin can
    see which pages and actions were used (names only, never what was typed).
-4. **Announcements:** yes, through ntfy, only for big errors and with hard limits (§5, invariants
-   10–11). The Errors page also shows "N new since you last looked".
+4. **Announcements:** yes, through ntfy, only for big errors and with hard limits. **Changed
+   2026-12-02:** Grafana (homelab) sends them; the app writes one line per new group and per
+   regression for its rules (§5, invariants 10–11). The Errors page also shows "N new since you
+   last looked".
 5. **Admin MCP tool:** no.
-6. **Prometheus / Grafana / Loki:** no (§1).
+6. **Prometheus / Grafana / Loki:** not run by this app. **2026-12-02:** the homelab runs Grafana
+   and Loki for every container; they read this app's JSON lines (§1).
 
 ## 14. Build steps
 
@@ -347,10 +347,9 @@ One at a time, each its own tududi task and commit series:
 1. **Logger and process hygiene.** `src/shared/logger` (pino), request context, `onRequestError`,
    error page shows the digest, worker exits when a loop dies, `dev:all` keeps `.dev/logs/`,
    `no-console` lint, the call sites in §11 outside application code.
-2. **Error groups and announcements.** Tables, fingerprinting, buffered writer, server and worker
-   capture, Admin → Diagnostics → Errors, `announceErrors` via ntfy, retention job, the
-   application-code call sites in §11 (a `Logger` in `dependencies`).
+2. **Error groups.** Tables, fingerprinting, buffered writer, server and worker capture, the lines
+   for alerting, Admin → Diagnostics → Errors, retention job, the application-code call sites in
+   §11 (a `Logger` in `dependencies`).
 3. **Outcomes and trail.** `operation_events`, wrappers for pages, actions, tools, routes and
    jobs, Outcomes tab, trail view, Performance tab from stored events, the account-page sentence.
-4. **Browser errors.** `instrumentation-client.ts`, the beacon route, rate limits, the browser
-   trigger for announcements.
+4. **Browser errors.** `instrumentation-client.ts`, the beacon route, rate limits.

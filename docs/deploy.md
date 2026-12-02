@@ -216,8 +216,8 @@ ssh your-server 'journalctl CONTAINER_NAME=proxylib-stack-app-1 -o cat' | grep '
 
 ### Finding what is slow
 
-The app logs a `perf` line (scope `perf`) for every MCP call and tool call, and for any page render or
-server action that takes 250 ms or more, runs 15 or more queries, or runs one query shape 5 or
+The app logs a `perf` line (scope `perf`) for any page render, server action, MCP call or tool
+call that takes 250 ms or more, runs 15 or more queries, or runs one query shape 5 or
 more times (a sign of an N+1 pattern). Each line says how long it took, how many queries it ran,
 the statement it repeated most, and how much time went to neither the database nor outbound HTTP
 (`otherMs`: JavaScript and rendering). The containers log to the host's journal, which keeps
@@ -230,6 +230,16 @@ scripts/ops/perf-summary.sh "1 day ago"
 
 **Admin → Performance** shows the last 100 operations since the app started, plus Postgres's
 top statements when `pg_stat_statements` is on.
+
+### When Postgres warns "collation version mismatch"
+
+After the database image's C library changes, Postgres warns on every connection (in 2026-12 that
+was nearly every line the db container wrote) and text indexes may sort wrongly. Rebuild them
+while the app keeps running, then record the new version:
+
+```sh
+scripts/ops/refresh-collation.sh
+```
 
 ### Backups
 
