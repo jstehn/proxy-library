@@ -114,11 +114,6 @@ function loggingFor(
   };
 }
 
-/** Which Next.js runtime is loading the code (`nodejs` or `edge`), for `instrumentation.ts`. */
-export function nextRuntime(): string | undefined {
-  return process.env.NEXT_RUNTIME;
-}
-
 export type OidcConfig = Readonly<{
   /** The provider's issuer URL; discovery is read from `<issuer>/.well-known/openid-configuration`. */
   issuerUrl: string;
