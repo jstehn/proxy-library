@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   BRACKET_NAMES,
+  formatEstimatedBracket,
   guideQueryString,
   type GuideDocument,
   type GuideGrouping,
@@ -180,9 +181,7 @@ export function DeckGuideView(props: Props) {
             {guide.estimatedBracket !== null && (
               <>
                 <span>·</span>
-                <span>
-                  Est. Bracket {guide.estimatedBracket} ({BRACKET_NAMES[guide.estimatedBracket]})
-                </span>
+                <span>Est. Bracket {formatEstimatedBracket(guide.estimatedBracket)}</span>
               </>
             )}
             <span>·</span>

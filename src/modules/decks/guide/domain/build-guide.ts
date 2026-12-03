@@ -1,9 +1,11 @@
 import {
+  BRACKET_NAMES,
   formatRules,
   isLand,
   parsePrimer,
   plainInlineText,
   type Bracket,
+  type BracketRange,
   type CardRules,
   type DeckCombo,
   type DeckLine,
@@ -44,7 +46,7 @@ export type GuideInput = Readonly<{
   headings: readonly string[];
   stats: DeckStats;
   targetBracket: Bracket | null;
-  estimatedBracket: Bracket | null;
+  estimatedBracket: BracketRange | null;
   profile: StoredDeckProfile | null;
   combos: readonly DeckCombo[];
   tokens: readonly TokenLine[];
@@ -143,7 +145,7 @@ export type GuideDocument = Readonly<{
   cardCount: number;
   sideboardCount: number;
   targetBracket: Bracket | null;
-  estimatedBracket: Bracket | null;
+  estimatedBracket: BracketRange | null;
   generatedAtIso: string;
   includeToc: boolean;
   toc: readonly GuideTocEntry[];
@@ -151,6 +153,13 @@ export type GuideDocument = Readonly<{
   /** Lowercase card name -> anchorId in the deck list, for [[Card Name]] links. */
   cardAnchors: ReadonlyMap<string, string>;
 }>;
+
+/** Formats an estimated bracket range the same way the deck builder does ("3 (Upgraded)" or "4–5"). */
+export function formatEstimatedBracket(range: BracketRange): string {
+  return range.low === range.high
+    ? `${range.low} (${BRACKET_NAMES[range.low]})`
+    : `${range.low}–${range.high}`;
+}
 
 /** Deterministic URL-safe slug, deduplicated against a per-document set. */
 function makeSlugger() {

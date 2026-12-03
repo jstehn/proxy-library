@@ -99,7 +99,7 @@ function assembleDocument(
       headings: deck.headings,
       stats,
       targetBracket: deck.targetBracket,
-      estimatedBracket: bracket?.estimate.range.high ?? null,
+      estimatedBracket: bracket?.estimate.range ?? null,
       profile,
       combos: combos ?? [],
       tokens,

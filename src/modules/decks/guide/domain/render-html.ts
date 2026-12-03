@@ -8,6 +8,7 @@ import {
 import { assertNever } from "@/shared/kernel";
 import { COLORS, curveSlotLabel, TAGS } from "@/shared/mtg";
 import {
+  formatEstimatedBracket,
   GUIDE_ROLE_LABELS,
   type GuideCardEntry,
   type GuideDocument,
@@ -433,9 +434,7 @@ export function renderGuideHtml(
     );
   }
   if (document.estimatedBracket !== null) {
-    metaParts.push(
-      `Est. Bracket ${document.estimatedBracket} (${escapeHtml(BRACKET_NAMES[document.estimatedBracket])})`,
-    );
+    metaParts.push(`Est. Bracket ${escapeHtml(formatEstimatedBracket(document.estimatedBracket))}`);
   }
   metaParts.push(`By ${escapeHtml(document.ownerName)}`, escapeHtml(document.generatedAtIso));
 

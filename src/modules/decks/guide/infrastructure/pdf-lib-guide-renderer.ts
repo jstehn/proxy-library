@@ -1,7 +1,11 @@
 import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from "pdf-lib";
 import { BRACKET_NAMES, type PrimerInline } from "@/modules/decks/core/client";
 import type { GuidePdfRenderer } from "../application/ports";
-import type { GuideCardEntry, GuideDocument } from "../domain/build-guide";
+import {
+  formatEstimatedBracket,
+  type GuideCardEntry,
+  type GuideDocument,
+} from "../domain/build-guide";
 import type { GuidePaper } from "../domain/guide-options";
 import { drawPdfGuideSection, type PdfGuideCanvas } from "./pdf-guide-sections";
 import { makeManaPipPainter, readGuideManaFont, type ManaPipPainter } from "./pdf-mana-pips";
@@ -360,9 +364,7 @@ export function pdfLibGuideRenderer(
       );
     }
     if (guide.estimatedBracket !== null) {
-      metaParts.push(
-        `Est. Bracket ${guide.estimatedBracket} (${BRACKET_NAMES[guide.estimatedBracket]})`,
-      );
+      metaParts.push(`Est. Bracket ${formatEstimatedBracket(guide.estimatedBracket)}`);
     }
     metaParts.push(`By ${guide.ownerName}`, guide.generatedAtIso);
     drawParagraph(metaParts.join("  |  "), {

@@ -9,6 +9,7 @@ export {
   type GuidePaper,
 } from "./domain/guide-options";
 export {
+  formatEstimatedBracket,
   GUIDE_ROLE_LABELS,
   type GuideCardEntry,
   type GuideDocument,

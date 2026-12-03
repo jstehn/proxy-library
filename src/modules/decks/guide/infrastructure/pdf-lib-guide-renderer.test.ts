@@ -48,7 +48,7 @@ describe("pdfLibGuideRenderer", () => {
         headings: ["Core Engine"],
         stats: deckStats(lines),
         targetBracket: 3,
-        estimatedBracket: 3,
+        estimatedBracket: { low: 3, high: 3 },
         profile: {
           deckId: 1,
           deckName: "Atraxa — Proliferate Guide",

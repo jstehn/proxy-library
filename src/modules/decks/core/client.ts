@@ -15,6 +15,7 @@ export {
   type BracketEstimate,
   type BracketFinding,
   type BracketLine,
+  type BracketRange,
   type BracketRule,
   type BracketRuleReason,
   type BracketSource,

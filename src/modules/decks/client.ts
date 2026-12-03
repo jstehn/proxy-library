@@ -158,6 +158,7 @@ export {
   toTokenChecklistItem,
 } from "./proxies/client";
 export {
+  formatEstimatedBracket,
   GUIDE_ROLE_LABELS,
   guideFormatFrom,
   guideOptionsFrom,

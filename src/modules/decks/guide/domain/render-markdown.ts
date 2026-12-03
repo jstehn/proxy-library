@@ -2,6 +2,7 @@ import { BRACKET_NAMES, type PrimerBlock, type PrimerInline } from "@/modules/de
 import { assertNever } from "@/shared/kernel";
 import { COLORS, curveSlotLabel, TAGS } from "@/shared/mtg";
 import {
+  formatEstimatedBracket,
   GUIDE_ROLE_LABELS,
   type GuideCardEntry,
   type GuideDocument,
@@ -237,9 +238,7 @@ export function renderGuideMarkdown(document: GuideDocument): string {
     );
   }
   if (document.estimatedBracket !== null) {
-    metadata.push(
-      `**Estimated Bracket:** ${document.estimatedBracket} (${BRACKET_NAMES[document.estimatedBracket]})`,
-    );
+    metadata.push(`**Estimated Bracket:** ${formatEstimatedBracket(document.estimatedBracket)}`);
   }
   metadata.push(`**By:** ${document.ownerName}`, `**Generated:** ${document.generatedAtIso}`);
   lines.push(metadata.join(" · "), "");

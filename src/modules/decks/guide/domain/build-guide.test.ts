@@ -75,7 +75,7 @@ function sampleInput(): GuideInput {
     headings: ["Fast Mana"],
     stats: deckStats(lines),
     targetBracket: 3,
-    estimatedBracket: 2,
+    estimatedBracket: { low: 4, high: 5 },
     profile: {
       deckId: 7,
       deckName: "Talrand Tempo <Test>",
@@ -173,6 +173,8 @@ describe("buildGuideDocument & emitters", () => {
     const markdown = renderGuideMarkdown(document);
 
     expect(markdown).toContain("# Talrand Tempo <Test>");
+    expect(markdown).toContain("**Estimated Bracket:** 4–5");
+    expect(markdown).not.toContain("cEDH");
     expect(markdown).toContain("## Contents");
     expect(markdown).toContain("### Early Game");
     expect(markdown).toContain("[[Sol Ring]]");
