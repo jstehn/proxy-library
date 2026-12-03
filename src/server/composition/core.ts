@@ -59,6 +59,7 @@ import {
   drizzleChangePreviewRepository,
   pdfLibGuideRenderer,
   pdfLibRenderer,
+  readManaSvgGlyphs,
 } from "@/modules/decks/infrastructure";
 import { makeErrorRecorder, makeManageErrors } from "@/modules/diagnostics";
 import { drizzleErrorGroups } from "@/modules/diagnostics/infrastructure";
@@ -386,6 +387,7 @@ export function buildCore(config: Config) {
       chooseToken,
       proxySheet,
       guidePdfRenderer: pdfLibGuideRenderer(),
+      manaSvgGlyphs: readManaSvgGlyphs,
       drafts,
       inventory,
       packs,

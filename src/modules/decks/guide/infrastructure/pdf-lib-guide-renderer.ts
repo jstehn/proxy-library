@@ -6,7 +6,14 @@ import type { GuidePaper } from "../domain/guide-options";
 import { drawPdfGuideSection, type PdfGuideCanvas } from "./pdf-guide-sections";
 import { makeManaPipPainter, readGuideManaFont, type ManaPipPainter } from "./pdf-mana-pips";
 import { attachPdfOutlines, type PdfBookmarkTarget } from "./pdf-outlines";
-import { clipText, safeText, wrapText } from "./pdf-text";
+import {
+  clipText,
+  paintRichLine,
+  richTokensFromPrimer,
+  richTokensFromText,
+  safeText,
+  wrapRichTokens,
+} from "./pdf-text";
 
 // Renders a canonical GuideDocument into a compact, paginated, bookmarked PDF with embedded
 // mana pips (design doc 79). Uses a 2-column TOC and 2-column Deck List to keep large Commander
@@ -96,16 +103,20 @@ export function pdfLibGuideRenderer(
       const color = options.color ?? INK;
       const indent = options.indent ?? 0;
       const leading = fontSize * 1.32;
-      const lines = wrapText(font, text, fontSize, contentWidth - indent);
+      const pipDiameter = Math.min(PIP_DIAMETER, fontSize * 0.9);
+      const tokens = richTokensFromText(text, font, color);
+      const lines = wrapRichTokens(tokens, fontSize, pipDiameter, contentWidth - indent);
       for (const line of lines) {
         ensureSpace(leading);
-        currentPage.drawText(line, {
-          x: MARGIN_X + indent,
-          y: cursorY - fontSize,
-          size: fontSize,
-          font,
-          color,
-        });
+        paintRichLine(
+          currentPage,
+          manaPips,
+          line,
+          MARGIN_X + indent,
+          cursorY - fontSize,
+          fontSize,
+          pipDiameter,
+        );
         cursorY -= leading;
       }
       cursorY -= options.gapAfter ?? 3.5;
@@ -114,37 +125,15 @@ export function pdfLibGuideRenderer(
     function drawInlineRuns(runs: readonly PrimerInline[], indent = 0, prefix = "") {
       const fontSize = 9;
       const leading = fontSize * 1.32;
+      const pipDiameter = PIP_DIAMETER;
       const prefixWidth = prefix !== "" ? regular.widthOfTextAtSize(prefix, fontSize) : 0;
-
-      type Token = Readonly<{ text: string; font: PDFFont; color: Color }>;
-      const tokens: Token[] = [];
-      for (const run of runs) {
-        const font = run.kind === "bold" ? bold : regular;
-        const color = run.kind === "card" ? CARD_ACCENT : INK;
-        const raw = run.kind === "card" ? run.name : run.text;
-        for (const piece of safeText(font, raw).split(/(\s+)/)) {
-          if (piece !== "") tokens.push({ text: piece, font, color });
-        }
-      }
-
-      const maxLineWidth = contentWidth - indent - prefixWidth;
-      const lines: Token[][] = [];
-      let currentLine: Token[] = [];
-      let currentWidth = 0;
-
-      for (const token of tokens) {
-        if (currentLine.length === 0 && /^\s+$/.test(token.text)) continue;
-        const tokenWidth = token.font.widthOfTextAtSize(token.text, fontSize);
-        if (currentWidth + tokenWidth > maxLineWidth && currentLine.length > 0) {
-          lines.push(currentLine);
-          currentLine = /^\s+$/.test(token.text) ? [] : [token];
-          currentWidth = currentLine.length === 0 ? 0 : tokenWidth;
-        } else {
-          currentLine.push(token);
-          currentWidth += tokenWidth;
-        }
-      }
-      if (currentLine.length > 0) lines.push(currentLine);
+      const tokens = richTokensFromPrimer(runs, regular, bold, INK, CARD_ACCENT);
+      const lines = wrapRichTokens(
+        tokens,
+        fontSize,
+        pipDiameter,
+        contentWidth - indent - prefixWidth,
+      );
 
       for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
         ensureSpace(leading);
@@ -159,16 +148,15 @@ export function pdfLibGuideRenderer(
           });
         }
         x += prefixWidth;
-        for (const token of lines[lineIndex] ?? []) {
-          currentPage.drawText(token.text, {
-            x,
-            y: cursorY - fontSize,
-            size: fontSize,
-            font: token.font,
-            color: token.color,
-          });
-          x += token.font.widthOfTextAtSize(token.text, fontSize);
-        }
+        paintRichLine(
+          currentPage,
+          manaPips,
+          lines[lineIndex] ?? [],
+          x,
+          cursorY - fontSize,
+          fontSize,
+          pipDiameter,
+        );
         cursorY -= leading;
       }
       cursorY -= prefix !== "" ? 1.5 : 3.5;
@@ -278,9 +266,23 @@ export function pdfLibGuideRenderer(
               ? `${entry.typeLine}${entry.printedStats !== null ? ` (${entry.printedStats})` : ""} -- ${entry.oracleText.replace(/\s*\n\s*/g, " / ")}`
               : null;
           const oracleLines =
-            oracleSummary !== null ? wrapText(regular, oracleSummary, 7, columnWidth - 18) : [];
+            oracleSummary !== null
+              ? wrapRichTokens(
+                  richTokensFromText(oracleSummary, regular, MUTED),
+                  7,
+                  6.2,
+                  columnWidth - 18,
+                )
+              : [];
           const noteLines =
-            entry.note !== null ? wrapText(italic, entry.note, 7.5, columnWidth - 18) : [];
+            entry.note !== null
+              ? wrapRichTokens(
+                  richTokensFromText(entry.note, italic, MUTED),
+                  7.5,
+                  6.6,
+                  columnWidth - 18,
+                )
+              : [];
           const entryHeight = 11 + oracleLines.length * 8.5 + noteLines.length * 9 + 1;
           ensureColumnSpace(entryHeight);
 
@@ -327,23 +329,11 @@ export function pdfLibGuideRenderer(
 
           colY -= 11;
           for (const oracleLine of oracleLines) {
-            currentPage.drawText(oracleLine, {
-              x: rowX + 17,
-              y: colY - 7,
-              size: 7,
-              font: regular,
-              color: MUTED,
-            });
+            paintRichLine(currentPage, manaPips, oracleLine, rowX + 17, colY - 7, 7, 6.2);
             colY -= 8.5;
           }
           for (const noteLine of noteLines) {
-            currentPage.drawText(noteLine, {
-              x: rowX + 17,
-              y: colY - 7.5,
-              size: 7.5,
-              font: italic,
-              color: MUTED,
-            });
+            paintRichLine(currentPage, manaPips, noteLine, rowX + 17, colY - 7.5, 7.5, 6.6);
             colY -= 9;
           }
           colY -= 1;

@@ -25,9 +25,13 @@ function InlineRuns(props: {
       {props.runs.map((run, index) => {
         switch (run.kind) {
           case "text":
-            return <span key={index}>{run.text}</span>;
+            return <ManaText key={index} text={run.text} />;
           case "bold":
-            return <strong key={index}>{run.text}</strong>;
+            return (
+              <strong key={index}>
+                <ManaText text={run.text} />
+              </strong>
+            );
           case "card": {
             const anchor = props.cardAnchors[run.name.toLowerCase()];
             return anchor !== undefined ? (
@@ -147,7 +151,9 @@ function CardRow(props: { entry: GuideCardEntry }) {
         </p>
       )}
       {entry.note !== null && (
-        <p className="text-muted pl-6 text-[11px] leading-tight italic">{entry.note}</p>
+        <p className="text-muted pl-6 text-[11px] leading-tight italic">
+          <ManaText text={entry.note} />
+        </p>
       )}
     </li>
   );
@@ -158,13 +164,19 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
     case "plan":
       return (
         <div className="flex flex-col gap-3 text-sm">
-          {section.plan !== null && <p className="leading-relaxed">{section.plan}</p>}
+          {section.plan !== null && (
+            <p className="leading-relaxed">
+              <ManaText text={section.plan} />
+            </p>
+          )}
           {section.winCons.length > 0 && (
             <div>
               <h3 className="mb-1 font-semibold">Win Conditions</h3>
               <ul className="list-disc space-y-1 pl-5">
                 {section.winCons.map((item, index) => (
-                  <li key={index}>{item}</li>
+                  <li key={index}>
+                    <ManaText text={item} />
+                  </li>
                 ))}
               </ul>
             </div>
@@ -184,7 +196,12 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
                       ) : (
                         <strong>{item.cardName}</strong>
                       )}
-                      {item.reason !== "" && ` — ${item.reason}`}
+                      {item.reason !== "" && (
+                        <>
+                          {" — "}
+                          <ManaText text={item.reason} />
+                        </>
+                      )}
                     </li>
                   );
                 })}
@@ -194,13 +211,17 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
           {section.mulligan !== null && (
             <div>
               <h3 className="mb-1 font-semibold">Mulligan Guide</h3>
-              <p className="leading-relaxed">{section.mulligan}</p>
+              <p className="leading-relaxed">
+                <ManaText text={section.mulligan} />
+              </p>
             </div>
           )}
           {section.pilotNotes !== null && (
             <div>
               <h3 className="mb-1 font-semibold">Pilot Notes</h3>
-              <p className="leading-relaxed">{section.pilotNotes}</p>
+              <p className="leading-relaxed">
+                <ManaText text={section.pilotNotes} />
+              </p>
             </div>
           )}
         </div>
@@ -221,7 +242,9 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
               <h3 className="mb-1 font-semibold">Declared Combos</h3>
               <ul className="list-disc space-y-1 pl-5">
                 {section.declared.map((combo, index) => (
-                  <li key={index}>{combo}</li>
+                  <li key={index}>
+                    <ManaText text={combo} />
+                  </li>
                 ))}
               </ul>
             </div>
@@ -233,7 +256,12 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
                 {section.detected.map((combo) => (
                   <li key={combo.id}>
                     <strong>{combo.cards.join(" + ")}</strong>
-                    {combo.produces.length > 0 && ` — ${combo.produces.join(", ")}`}
+                    {combo.produces.length > 0 && (
+                      <>
+                        {" — "}
+                        <ManaText text={combo.produces.join(", ")} />
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -398,7 +426,12 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
           {section.items.map((item, index) => (
             <li key={index}>
               <strong>{item.cardName}</strong>
-              {item.reason !== "" && ` — ${item.reason}`}
+              {item.reason !== "" && (
+                <>
+                  {" — "}
+                  <ManaText text={item.reason} />
+                </>
+              )}
             </li>
           ))}
         </ul>

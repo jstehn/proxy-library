@@ -10,6 +10,7 @@ import {
   type DeckSharing,
   type DeckSnapshots,
   type GuidePdfRenderer,
+  type ManaGlyphPath,
   type makeProxySheets,
   type makeTokenChoices,
   type PreviewRepository,
@@ -72,6 +73,7 @@ type CapabilityDependencies = Readonly<{
   chooseToken: ReturnType<typeof makeTokenChoices>;
   proxySheet: ReturnType<typeof makeProxySheets>;
   guidePdfRenderer: GuidePdfRenderer;
+  manaSvgGlyphs: () => Promise<ReadonlyMap<string, ManaGlyphPath>>;
   drafts: Drafts;
   inventory: Inventory;
   packs: Packs;

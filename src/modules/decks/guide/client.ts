@@ -4,7 +4,6 @@ export {
   guideOptionsFrom,
   guideQueryString,
   safeGuideFileName,
-  type GuideFormat,
   type GuideGrouping,
   type GuideOptions,
   type GuidePaper,
@@ -16,4 +15,4 @@ export {
   type GuideSection,
 } from "./domain/build-guide";
 export { renderGuideMarkdown } from "./domain/render-markdown";
-export { renderGuideHtml } from "./domain/render-html";
+export type { ManaGlyphPath } from "./domain/render-html";

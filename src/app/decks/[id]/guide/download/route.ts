@@ -1,6 +1,10 @@
 import { guideFormatFrom, guideOptionsFrom } from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
-import { guidePdfResponse, guideTextResponse } from "../../../_components/guide-download-response";
+import {
+  guideHtmlResponse,
+  guideMarkdownResponse,
+  guidePdfResponse,
+} from "../../../_components/guide-download-response";
 
 /** Downloads the deck guide as Markdown, standalone HTML, or a bookmarked PDF (design doc 79). */
 export async function GET(request: Request, context: RouteContext<"/decks/[id]/guide/download">) {
@@ -19,8 +23,13 @@ export async function GET(request: Request, context: RouteContext<"/decks/[id]/g
     if (!rendered.ok) return new Response("Not found", { status: 404 });
     return guidePdfResponse(rendered.value);
   }
+  if (exportFormat === "html") {
+    const rendered = await capabilities.renderDeckGuideHtml(actor, deckId, options);
+    if (!rendered.ok) return new Response("Not found", { status: 404 });
+    return guideHtmlResponse(rendered.value);
+  }
 
   const loaded = await capabilities.deckGuide(actor, deckId, options);
   if (!loaded.ok) return new Response("Not found", { status: 404 });
-  return guideTextResponse(loaded.value, exportFormat);
+  return guideMarkdownResponse(loaded.value);
 }

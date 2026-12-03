@@ -18,7 +18,7 @@ import {
 } from "@/modules/decks/core";
 import { deckForViewer, deckViewForViewer, publicDeck } from "@/modules/decks/sharing";
 import { makeDeckFacts, makeDeckOverview } from "@/modules/decks/overview";
-import { makeDeckGuide, type GuidePdfRenderer } from "@/modules/decks/guide";
+import { makeDeckGuide, type GuidePdfRenderer, type ManaGlyphPath } from "@/modules/decks/guide";
 import {
   makeDeckPlanEdits,
   makeDeckSearch,
@@ -72,6 +72,7 @@ export type DeckWiringDependencies = Readonly<{
   db: DbExecutor;
   clock: Clock;
   guidePdfRenderer: GuidePdfRenderer;
+  manaSvgGlyphs: () => Promise<ReadonlyMap<string, ManaGlyphPath>>;
   textEmbedder: (texts: readonly string[]) => Promise<number[][]>;
   outsideData: Readonly<{
     fetchEdhrecCommander: EdhrecReader;
@@ -207,6 +208,7 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
     ...makeDeckGuide({
       clock,
       pdfRenderer: dependencies.guidePdfRenderer,
+      manaSvgGlyphs: dependencies.manaSvgGlyphs,
       viewedDeck: (actor, deckId) => deckForViewer(db, actor, deckId),
       publicDeck: (token) => publicDeck(db, token),
       profileForViewer: (actor, deckId) => getDeckProfile(db, actor.userId, deckId),

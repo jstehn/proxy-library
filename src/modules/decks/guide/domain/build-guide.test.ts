@@ -192,9 +192,10 @@ describe("buildGuideDocument & emitters", () => {
     const solRingAnchor = document.cardAnchors.get("sol ring");
     expect(solRingAnchor).toBeDefined();
     expect(html).toContain(`href="#${solRingAnchor}"`);
-    // Land produced mana is shown cleanly; oracle text is off by default
-    expect(html).toContain("→ {U}");
-    expect(html).not.toContain("{T}: Add {C}{C}.");
+    // Land produced mana renders with mana-font icon + text fallback; oracle text is off by default
+    expect(html).toContain("ms-u");
+    expect(html).toContain('<span class="mana-fallback">{U}</span>');
+    expect(html).not.toContain("{T}: Add");
   });
 
   it("includes oracle text across Markdown and HTML only when includeOracleText is enabled", () => {
@@ -207,6 +208,8 @@ describe("buildGuideDocument & emitters", () => {
 
     expect(markdown).toContain("*Artifact* — {T}: Add {C}{C}.");
     expect(markdown).toContain("- 34x **Island** → `{U}`");
-    expect(html).toContain("{T}: Add {C}{C}.");
+    expect(html).toContain("ms-tap");
+    expect(html).toContain("ms-c");
+    expect(html).toContain('<span class="mana-fallback">{T}</span>');
   });
 });

@@ -74,7 +74,7 @@ export {
 } from "./building";
 export { type CastReport } from "./play";
 export { makeProxySheets, makeTokenChoices, type ProxyDeck, type ProxySheetInput } from "./proxies";
-export { type GuidePdfRenderer, type RenderedGuidePdf } from "./guide";
+export { type GuidePdfRenderer, type RenderedGuideHtml, type RenderedGuidePdf } from "./guide";
 export {
   compareDeckSnapshot,
   type DeckFacts,

@@ -14,6 +14,7 @@ import type { TokenLine } from "@/modules/decks/proxies/client";
 import { err, ok, type Clock, type Result } from "@/shared/kernel";
 import { buildGuideDocument, type GuideDocument } from "../domain/build-guide";
 import { safeGuideFileName, type GuideOptions } from "../domain/guide-options";
+import { renderGuideHtml, type ManaGlyphPath } from "../domain/render-html";
 import type { GuidePdfRenderer } from "./ports";
 
 // Deck guide use cases (design doc 79): loads the deck for any viewer who may see it (owner,
@@ -34,6 +35,8 @@ export type ViewedDeckRecord = Readonly<{
 export type DeckGuideDependencies = Readonly<{
   clock: Clock;
   pdfRenderer: GuidePdfRenderer;
+  /** Vector glyph paths from `mana.svg` so HTML embeds only the SVG symbols used on the page. */
+  manaSvgGlyphs?: () => Promise<ReadonlyMap<string, ManaGlyphPath>>;
   /** Loads a deck for an authenticated viewer (owner or shared playgroup), or null. */
   viewedDeck(actor: Actor, deckId: number): Promise<ViewedDeckRecord | null>;
   /** Loads a deck for an unauthenticated/public link visitor by token, or null. */
@@ -48,6 +51,11 @@ export type DeckGuideDependencies = Readonly<{
 export type RenderedGuidePdf = Readonly<{
   fileName: string;
   bytes: Uint8Array;
+}>;
+
+export type RenderedGuideHtml = Readonly<{
+  fileName: string;
+  html: string;
 }>;
 
 function makersOf(view: DeckView): GuideTokenMaker[] {
@@ -106,6 +114,7 @@ export function makeDeckGuide(dependencies: DeckGuideDependencies) {
   const {
     clock,
     pdfRenderer,
+    manaSvgGlyphs,
     viewedDeck,
     publicDeck,
     profileForViewer,
@@ -188,10 +197,39 @@ export function makeDeckGuide(dependencies: DeckGuideDependencies) {
     return ok({ fileName: safeGuideFileName(loaded.value.deckName, "pdf"), bytes });
   }
 
+  async function renderDeckGuideHtml(
+    actor: Actor,
+    deckId: number,
+    options: GuideOptions,
+  ): Promise<Result<RenderedGuideHtml, DeckNotFound>> {
+    const loaded = await deckGuide(actor, deckId, options);
+    if (!loaded.ok) return loaded;
+    const glyphPaths = manaSvgGlyphs !== undefined ? await manaSvgGlyphs() : undefined;
+    return ok({
+      fileName: safeGuideFileName(loaded.value.deckName, "html"),
+      html: renderGuideHtml(loaded.value, { glyphPaths }),
+    });
+  }
+
+  async function renderPublicDeckGuideHtml(
+    token: string,
+    options: GuideOptions,
+  ): Promise<Result<RenderedGuideHtml, DeckNotFound>> {
+    const loaded = await publicDeckGuide(token, options);
+    if (!loaded.ok) return loaded;
+    const glyphPaths = manaSvgGlyphs !== undefined ? await manaSvgGlyphs() : undefined;
+    return ok({
+      fileName: safeGuideFileName(loaded.value.deckName, "html"),
+      html: renderGuideHtml(loaded.value, { glyphPaths }),
+    });
+  }
+
   return {
     deckGuide,
     publicDeckGuide,
     renderDeckGuidePdf,
     renderPublicDeckGuidePdf,
+    renderDeckGuideHtml,
+    renderPublicDeckGuideHtml,
   };
 }

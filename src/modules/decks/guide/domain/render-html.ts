@@ -1,4 +1,10 @@
-import { BRACKET_NAMES, type PrimerBlock, type PrimerInline } from "@/modules/decks/core/client";
+import {
+  BRACKET_NAMES,
+  splitSymbols,
+  symbolArt,
+  type PrimerBlock,
+  type PrimerInline,
+} from "@/modules/decks/core/client";
 import { assertNever } from "@/shared/kernel";
 import { COLORS, curveSlotLabel, TAGS } from "@/shared/mtg";
 import {
@@ -9,6 +15,22 @@ import {
 } from "./build-guide";
 
 // Emits a self-contained, print-ready HTML5 Deck Guide (design doc 79). Pure & XSS-safe.
+// When `glyphPaths` is provided, embeds ONLY the SVG <symbol> paths used on this page (~5-8 KB,
+// 100% offline, zero JS). Otherwise falls back to CDN mana-font with `{W}`/`{T}` text fallback.
+
+const MANA_FONT_CSS_URL = "https://cdn.jsdelivr.net/npm/mana-font@1.18.0/css/mana.min.css";
+const SPECIAL_MANA_CLASSES: Readonly<Record<string, string>> = {
+  T: "tap",
+  Q: "untap",
+  "∞": "infinity",
+  "½": "1-2",
+};
+
+export type ManaGlyphPath = Readonly<{ d: string; advance: number }>;
+export type RenderGuideHtmlOptions = Readonly<{
+  /** Vector glyph paths from `mana.svg` so only symbols used on the page are embedded inline. */
+  glyphPaths?: ReadonlyMap<string, ManaGlyphPath>;
+}>;
 
 function escapeHtml(text: string): string {
   return text
@@ -19,17 +41,96 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function manaSlug(symbol: string): string {
+  return SPECIAL_MANA_CLASSES[symbol] ?? symbol.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function svgGlyphGroup(
+  glyph: ManaGlyphPath,
+  centerX: number,
+  centerY: number,
+  scale: number,
+  fill: string,
+): string {
+  const factor = (scale * 0.068).toFixed(5);
+  const halfAdvance = Math.round(glyph.advance / 2);
+  // mana.svg uses Y-up coordinates (ascent 960, descent -64 -> midpoint 448).
+  return `<g transform="translate(${centerX},${centerY}) scale(${factor},-${factor}) translate(-${halfAdvance},-448)"><path d="${glyph.d}" fill="${fill}"/></g>`;
+}
+
+/** Builds a minimal `<svg><defs>...</defs></svg>` sprite containing ONLY `usedSymbols`. */
+function buildSvgSprite(
+  usedSymbols: ReadonlySet<string>,
+  glyphPaths: ReadonlyMap<string, ManaGlyphPath>,
+): string {
+  const definitions: string[] = [];
+  for (const symbol of usedSymbols) {
+    const art = symbolArt(symbol);
+    if (art === null) continue;
+    const id = `ms-${manaSlug(symbol)}`;
+    if (art.kind === "single") {
+      const glyph = glyphPaths.get(art.glyph);
+      if (glyph === undefined) continue;
+      definitions.push(
+        `<symbol id="${id}" viewBox="0 0 100 100"><circle cx="48" cy="52" r="47" fill="#111" opacity="0.22"/><circle cx="50" cy="50" r="47" fill="${art.background}"/>${svgGlyphGroup(glyph, 50, 50, art.scale, art.foreground)}</symbol>`,
+      );
+    } else {
+      const first = glyphPaths.get(art.glyphs[0]);
+      const second = glyphPaths.get(art.glyphs[1]);
+      if (first === undefined || second === undefined) continue;
+      const small = art.scale * 0.56;
+      definitions.push(
+        `<symbol id="${id}" viewBox="0 0 100 100"><circle cx="48" cy="52" r="47" fill="#111" opacity="0.22"/><circle cx="50" cy="50" r="47" fill="${art.backgrounds[0]}"/><path d="M 83.23 16.77 A 47 47 0 0 1 16.77 83.23 Z" fill="${art.backgrounds[1]}"/>${svgGlyphGroup(first, 32, 32, small, art.foreground)}${svgGlyphGroup(second, 68, 68, small, art.foreground)}</symbol>`,
+      );
+    }
+  }
+  if (definitions.length === 0) return "";
+  return `<svg style="display:none" aria-hidden="true"><defs>${definitions.join("")}</defs></svg>`;
+}
+
+type ManaRenderer = (text: string) => string;
+
+function makeManaRenderer(
+  glyphPaths: ReadonlyMap<string, ManaGlyphPath> | undefined,
+  usedSymbols: Set<string>,
+): ManaRenderer {
+  return function renderMana(text: string): string {
+    return splitSymbols(text)
+      .map((run) => {
+        if (run.kind === "text") return escapeHtml(run.text);
+        const art = symbolArt(run.symbol);
+        if (art === null) return escapeHtml(`{${run.symbol}}`);
+        const label = escapeHtml(`{${run.symbol}}`);
+        const slug = manaSlug(run.symbol);
+        if (glyphPaths !== undefined) {
+          const hasPath =
+            art.kind === "single"
+              ? glyphPaths.has(art.glyph)
+              : glyphPaths.has(art.glyphs[0]) && glyphPaths.has(art.glyphs[1]);
+          if (hasPath) {
+            usedSymbols.add(run.symbol);
+            return `<svg class="ms-svg" viewBox="0 0 100 100" role="img" aria-label="${label}"><title>${label}</title><use href="#ms-${slug}"/></svg>`;
+          }
+        }
+        const split = run.symbol.includes("/") ? " ms-split" : "";
+        return `<span class="mana-sym" title="${label}"><i class="ms ms-${slug} ms-cost${split}" aria-hidden="true"></i><span class="mana-fallback">${label}</span></span>`;
+      })
+      .join("");
+  };
+}
+
 function renderInlineHtml(
   runs: readonly PrimerInline[],
   cardAnchors: ReadonlyMap<string, string>,
+  renderMana: ManaRenderer,
 ): string {
   return runs
     .map((run) => {
       switch (run.kind) {
         case "text":
-          return escapeHtml(run.text);
+          return renderMana(run.text);
         case "bold":
-          return `<strong>${escapeHtml(run.text)}</strong>`;
+          return `<strong>${renderMana(run.text)}</strong>`;
         case "card": {
           const anchor = cardAnchors.get(run.name.toLowerCase());
           const escaped = escapeHtml(run.name);
@@ -48,6 +149,7 @@ function renderPrimerHtml(
   blocks: readonly PrimerBlock[],
   headingIds: readonly string[],
   cardAnchors: ReadonlyMap<string, string>,
+  renderMana: ManaRenderer,
 ): string {
   let headingIndex = 0;
   return blocks
@@ -58,13 +160,13 @@ function renderPrimerHtml(
           const id = headingIds[headingIndex];
           headingIndex += 1;
           const idAttr = id !== undefined ? ` id="${escapeHtml(id)}"` : "";
-          return `<${tag}${idAttr}>${renderInlineHtml(block.content, cardAnchors)}</${tag}>`;
+          return `<${tag}${idAttr}>${renderInlineHtml(block.content, cardAnchors, renderMana)}</${tag}>`;
         }
         case "paragraph":
-          return `<p>${renderInlineHtml(block.content, cardAnchors)}</p>`;
+          return `<p>${renderInlineHtml(block.content, cardAnchors, renderMana)}</p>`;
         case "list": {
           const tag = block.ordered ? "ol" : "ul";
-          return `<${tag}>${block.items.map((item) => `<li>${renderInlineHtml(item, cardAnchors)}</li>`).join("")}</${tag}>`;
+          return `<${tag}>${block.items.map((item) => `<li>${renderInlineHtml(item, cardAnchors, renderMana)}</li>`).join("")}</${tag}>`;
         }
         default:
           return assertNever(block);
@@ -73,18 +175,18 @@ function renderPrimerHtml(
     .join("\n");
 }
 
-function renderCardEntry(entry: GuideCardEntry): string {
+function renderCardEntry(entry: GuideCardEntry, renderMana: ManaRenderer): string {
   const cost =
     entry.manaCost !== ""
-      ? `<span class="mana">${escapeHtml(entry.manaCost)}</span>`
+      ? `<span class="mana">${renderMana(entry.manaCost)}</span>`
       : entry.producedMana.length > 0
-        ? `<span class="mana land-mana" title="Produces mana">→ ${escapeHtml(entry.producedMana.map((color) => `{${color}}`).join(""))}</span>`
+        ? `<span class="mana land-mana" title="Produces mana">→ ${renderMana(entry.producedMana.map((color) => `{${color}}`).join(""))}</span>`
         : "";
   const oracle =
     entry.oracleText !== null
-      ? `<div class="card-oracle"><span class="card-type">${escapeHtml(entry.typeLine)}${entry.printedStats !== null ? ` (${escapeHtml(entry.printedStats)})` : ""}</span> — ${escapeHtml(entry.oracleText.replace(/\s*\n\s*/g, " · "))}</div>`
+      ? `<div class="card-oracle"><span class="card-type">${escapeHtml(entry.typeLine)}${entry.printedStats !== null ? ` (${escapeHtml(entry.printedStats)})` : ""}</span> — ${renderMana(entry.oracleText.replace(/\s*\n\s*/g, " · "))}</div>`
       : "";
-  const note = entry.note !== null ? `<div class="card-note">${escapeHtml(entry.note)}</div>` : "";
+  const note = entry.note !== null ? `<div class="card-note">${renderMana(entry.note)}</div>` : "";
   return `<li id="${escapeHtml(entry.anchorId)}" class="card-row"><div class="card-main"><span class="qty">${entry.quantity}x</span> <span class="card-name">${escapeHtml(entry.name)}</span>${cost}</div>${oracle}${note}</li>`;
 }
 
@@ -95,16 +197,17 @@ function percent(value: number): string {
 function renderSectionHtml(
   section: GuideSection,
   cardAnchors: ReadonlyMap<string, string>,
+  renderMana: ManaRenderer,
 ): string {
   const heading = `<h2 id="${escapeHtml(section.id)}">${escapeHtml(section.title)}</h2>`;
 
   switch (section.kind) {
     case "plan": {
       const parts: string[] = [heading];
-      if (section.plan !== null) parts.push(`<p>${escapeHtml(section.plan)}</p>`);
+      if (section.plan !== null) parts.push(`<p>${renderMana(section.plan)}</p>`);
       if (section.winCons.length > 0) {
         parts.push(
-          `<h3>Win Conditions</h3><ul>${section.winCons.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`,
+          `<h3>Win Conditions</h3><ul>${section.winCons.map((item) => `<li>${renderMana(item)}</li>`).join("")}</ul>`,
         );
       }
       if (section.keyCards.length > 0) {
@@ -118,26 +221,26 @@ function renderSectionHtml(
                   : `<strong>${escapeHtml(item.cardName)}</strong>`;
               return item.reason === ""
                 ? `<li>${name}</li>`
-                : `<li>${name} — ${escapeHtml(item.reason)}</li>`;
+                : `<li>${name} — ${renderMana(item.reason)}</li>`;
             })
             .join("")}</ul>`,
         );
       }
       if (section.mulligan !== null) {
-        parts.push(`<h3>Mulligan Guide</h3><p>${escapeHtml(section.mulligan)}</p>`);
+        parts.push(`<h3>Mulligan Guide</h3><p>${renderMana(section.mulligan)}</p>`);
       }
       if (section.pilotNotes !== null) {
-        parts.push(`<h3>Pilot Notes</h3><p>${escapeHtml(section.pilotNotes)}</p>`);
+        parts.push(`<h3>Pilot Notes</h3><p>${renderMana(section.pilotNotes)}</p>`);
       }
       return `<section>${parts.join("\n")}</section>`;
     }
     case "primer":
-      return `<section>${heading}\n${renderPrimerHtml(section.blocks, section.headingIds, cardAnchors)}</section>`;
+      return `<section>${heading}\n${renderPrimerHtml(section.blocks, section.headingIds, cardAnchors, renderMana)}</section>`;
     case "combos": {
       const parts: string[] = [heading];
       if (section.declared.length > 0) {
         parts.push(
-          `<h3>Declared Combos</h3><ul>${section.declared.map((combo) => `<li>${escapeHtml(combo)}</li>`).join("")}</ul>`,
+          `<h3>Declared Combos</h3><ul>${section.declared.map((combo) => `<li>${renderMana(combo)}</li>`).join("")}</ul>`,
         );
       }
       if (section.detected.length > 0) {
@@ -145,7 +248,7 @@ function renderSectionHtml(
           `<h3>Detected Two-Card Combos</h3><ul>${section.detected
             .map((combo) => {
               const produces =
-                combo.produces.length > 0 ? ` — ${escapeHtml(combo.produces.join(", "))}` : "";
+                combo.produces.length > 0 ? ` — ${renderMana(combo.produces.join(", "))}` : "";
               return `<li><strong>${escapeHtml(combo.cards.join(" + "))}</strong>${produces}</li>`;
             })
             .join("")}</ul>`,
@@ -157,12 +260,12 @@ function renderSectionHtml(
       const groupHtml: string[] = [];
       if (section.commanders.length > 0) {
         groupHtml.push(
-          `<div class="deck-group"><h3>Commander (${section.commanders.length})</h3><ul class="card-list">${section.commanders.map(renderCardEntry).join("")}</ul></div>`,
+          `<div class="deck-group"><h3>Commander (${section.commanders.length})</h3><ul class="card-list">${section.commanders.map((entry) => renderCardEntry(entry, renderMana)).join("")}</ul></div>`,
         );
       }
       for (const group of section.groups) {
         groupHtml.push(
-          `<div class="deck-group"><h3 id="${escapeHtml(group.id)}">${escapeHtml(group.title)} (${group.cardCount})</h3><ul class="card-list">${group.lines.map(renderCardEntry).join("")}</ul></div>`,
+          `<div class="deck-group"><h3 id="${escapeHtml(group.id)}">${escapeHtml(group.title)} (${group.cardCount})</h3><ul class="card-list">${group.lines.map((entry) => renderCardEntry(entry, renderMana)).join("")}</ul></div>`,
         );
       }
       return `<section>${heading}\n<div class="deck-groups">${groupHtml.join("\n")}</div></section>`;
@@ -189,7 +292,7 @@ function renderSectionHtml(
         const colorRows = activeColors
           .map(
             (color) =>
-              `<tr><td>{${color}}</td><td class="num">${stats.pips[color]}</td><td class="num">${stats.sources[color]}</td></tr>`,
+              `<tr><td>${renderMana(`{${color}}`)}</td><td class="num">${stats.pips[color]}</td><td class="num">${stats.sources[color]}</td></tr>`,
           )
           .join("");
         parts.push(
@@ -231,7 +334,7 @@ function renderSectionHtml(
         .map((item) =>
           item.reason === ""
             ? `<li><strong>${escapeHtml(item.cardName)}</strong></li>`
-            : `<li><strong>${escapeHtml(item.cardName)}</strong> — ${escapeHtml(item.reason)}</li>`,
+            : `<li><strong>${escapeHtml(item.cardName)}</strong> — ${renderMana(item.reason)}</li>`,
         )
         .join("");
       return `<section>${heading}\n<ul>${items}</ul></section>`;
@@ -272,6 +375,11 @@ nav.toc li.sub { padding-left: 0.9rem; color: #52525b; }
 a { color: #1d4ed8; text-decoration: none; }
 a:hover { text-decoration: underline; }
 .card-ref { font-weight: 500; }
+.ms-svg { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.16em; margin: 0 0.04em; }
+.mana-sym .ms { display: none; font-size: 0.92em; vertical-align: -0.06em; margin: 0 0.04em; }
+.mana-sym .mana-fallback { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }
+.has-mana-font .mana-sym .ms { display: inline-block; }
+.has-mana-font .mana-sym .mana-fallback { display: none; }
 .deck-groups { columns: 2; column-gap: 1.5rem; }
 @media (max-width: 640px) { .deck-groups, nav.toc ul { columns: 1; } }
 .deck-group { break-inside: avoid; margin-bottom: 0.75rem; }
@@ -297,8 +405,16 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 `;
 
+const MANA_FONT_SCRIPT = `<script>if(document.fonts&&document.fonts.load){document.fonts.load("1em Mana").then(function(loaded){if(loaded.length>0)document.documentElement.classList.add("has-mana-font");}).catch(function(){});}</script>`;
+
 /** Renders a canonical GuideDocument as a self-contained, print-ready HTML5 file. */
-export function renderGuideHtml(document: GuideDocument): string {
+export function renderGuideHtml(
+  document: GuideDocument,
+  options: RenderGuideHtmlOptions = {},
+): string {
+  const usedSymbols = new Set<string>();
+  const renderMana = makeManaRenderer(options.glyphPaths, usedSymbols);
+
   const metaParts: string[] = [
     escapeHtml(document.formatLabel),
     `${document.cardCount} cards${document.sideboardCount > 0 ? ` (+${document.sideboardCount} sideboard)` : ""}`,
@@ -307,7 +423,9 @@ export function renderGuideHtml(document: GuideDocument): string {
     metaParts.push(`Commander: ${escapeHtml(document.commanderNames.join(" & "))}`);
   }
   if (document.colorIdentity.length > 0) {
-    metaParts.push(`Colors: ${document.colorIdentity.map((color) => `{${color}}`).join("")}`);
+    metaParts.push(
+      `Colors: ${renderMana(document.colorIdentity.map((color) => `{${color}}`).join(""))}`,
+    );
   }
   if (document.targetBracket !== null) {
     metaParts.push(
@@ -332,8 +450,15 @@ export function renderGuideHtml(document: GuideDocument): string {
       : "";
 
   const bodySections = document.sections
-    .map((section) => renderSectionHtml(section, document.cardAnchors))
+    .map((section) => renderSectionHtml(section, document.cardAnchors, renderMana))
     .join("\n");
+
+  const spriteSvg =
+    options.glyphPaths !== undefined ? buildSvgSprite(usedSymbols, options.glyphPaths) : "";
+  const cdnFallbackHead =
+    options.glyphPaths === undefined
+      ? `<link rel="stylesheet" href="${MANA_FONT_CSS_URL}">\n${MANA_FONT_SCRIPT}\n`
+      : "";
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -341,9 +466,10 @@ export function renderGuideHtml(document: GuideDocument): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(document.deckName)} — Deck Guide</title>
-<style>${GUIDE_STYLES}</style>
+${cdnFallbackHead}<style>${GUIDE_STYLES}</style>
 </head>
 <body>
+${spriteSvg}
 <header>
   <h1>${escapeHtml(document.deckName)}</h1>
   <p class="meta">${metaParts.join(" · ")}</p>
