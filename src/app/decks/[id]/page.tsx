@@ -69,6 +69,10 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
             <h1 className="text-2xl font-semibold">{deck.name}</h1>
             <p className="text-muted text-sm">
               {FORMAT_LABELS[deck.format]} · shared by {viewed.ownerName} ·{" "}
+              <Link href={`/decks/${deck.id}/guide`} className="underline">
+                Deck guide
+              </Link>{" "}
+              ·{" "}
               <Link href="/decks/shared" className="underline">
                 All shared decks
               </Link>
@@ -125,6 +129,10 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
             ·{" "}
             <Link href={`/decks/${deck.id}/export`} className="underline">
               Export
+            </Link>{" "}
+            ·{" "}
+            <Link href={`/decks/${deck.id}/guide`} className="underline">
+              Deck guide
             </Link>{" "}
             ·{" "}
             <Link href={`/decks/${deck.id}/print`} className="underline">

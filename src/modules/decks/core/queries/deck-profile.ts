@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
+import { isValidPublicToken } from "../domain/deck";
 import { EMPTY_DECK_PROFILE, patchPrimerSection, type DeckPlan } from "../domain/deck-profile";
 import type { StoredDeckProfile } from "../domain/deck-view";
 import { decks } from "../infrastructure/schema";
@@ -99,4 +100,39 @@ export async function updateDeckPrimer(
   await db.update(decks).set({ primer: nextPrimer, updatedAt: now }).where(eq(decks.id, deckId));
 
   return { deckId: row.id, primer: nextPrimer };
+}
+
+/**
+ * The stored profile and primer for a deck shared by public link (design doc 67, kind V):
+ * the credential is the link token itself, never a deck id.
+ */
+export async function publicDeckProfile(
+  db: DbExecutor,
+  token: string,
+): Promise<StoredDeckProfile | null> {
+  if (!isValidPublicToken(token)) return null;
+  const [row] = await db
+    .select({
+      id: decks.id,
+      name: decks.name,
+      format: decks.format,
+      profileJson: decks.profileJson,
+      primer: decks.primer,
+    })
+    .from(decks)
+    .where(eq(decks.publicToken, token))
+    .limit(1);
+
+  if (!row) return null;
+
+  return {
+    deckId: row.id,
+    deckName: row.name,
+    format: row.format,
+    profile: {
+      ...EMPTY_DECK_PROFILE,
+      ...(row.profileJson ?? {}),
+    },
+    primer: row.primer ?? null,
+  };
 }

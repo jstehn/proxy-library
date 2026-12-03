@@ -7,5 +7,6 @@ export {
 export { drizzleDeckTokenRepository } from "../proxies/infrastructure/drizzle-deck-tokens";
 export { drizzleDeckSharing } from "../sharing/infrastructure/drizzle-sharing";
 export { pdfLibRenderer } from "../proxies/infrastructure/pdf-lib-renderer";
+export { pdfLibGuideRenderer } from "../guide/infrastructure/pdf-lib-guide-renderer";
 export { drizzleChangePreviewRepository } from "../changes/infrastructure/drizzle-change-previews";
 export { drizzleSnapshotRepository } from "../changes/infrastructure/drizzle-snapshots";

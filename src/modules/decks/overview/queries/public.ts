@@ -4,3 +4,4 @@
 export { publicDeck } from "@/modules/decks/sharing";
 export { publicScorecard } from "./scorecard";
 export { publicDeckTokens } from "@/modules/decks/proxies";
+export { publicDeckProfile } from "@/modules/decks/core";

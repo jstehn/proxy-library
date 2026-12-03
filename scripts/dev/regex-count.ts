@@ -23,6 +23,7 @@ const NOT_CARD_TEXT = [
   "src/modules/catalog/rules/domain/comprehensive-rules.ts",
   "src/modules/catalog/outside/domain/edhrec.ts",
   "src/modules/catalog/cards/domain/wpn.ts",
+  "src/modules/decks/core/domain/primer-text.ts",
 ];
 const BASELINE_PATH = "scripts/dev/baselines/regex-baseline.txt";
 

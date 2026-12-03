@@ -9,6 +9,7 @@ import {
   type Decks,
   type DeckSharing,
   type DeckSnapshots,
+  type GuidePdfRenderer,
   type makeProxySheets,
   type makeTokenChoices,
   type PreviewRepository,
@@ -70,6 +71,7 @@ type CapabilityDependencies = Readonly<{
   deckSnapshots: DeckSnapshots;
   chooseToken: ReturnType<typeof makeTokenChoices>;
   proxySheet: ReturnType<typeof makeProxySheets>;
+  guidePdfRenderer: GuidePdfRenderer;
   drafts: Drafts;
   inventory: Inventory;
   packs: Packs;

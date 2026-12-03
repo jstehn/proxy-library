@@ -135,3 +135,15 @@ export {
   type StatsLine,
   type TargetedTag,
 } from "./domain/stats";
+export {
+  formatNamedLines,
+  nonEmptyLines,
+  parseInline,
+  parseNamedLines,
+  parsePrimer,
+  plainInlineText,
+  withSuggestedSections,
+  type NamedLine,
+  type PrimerBlock,
+  type PrimerInline,
+} from "./domain/primer-text";

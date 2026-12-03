@@ -27,7 +27,11 @@ export default async function ExportPage(props: PageProps<"/decks/[id]/export">)
       <header>
         <h1 className="text-2xl font-semibold">Export: {view.deck.name}</h1>
         <p className="text-muted text-sm">
-          Select the text and copy it.{" "}
+          Select the text and copy it, or open the{" "}
+          <Link href={`/decks/${view.deck.id}/guide`} className="underline">
+            printable deck guide
+          </Link>{" "}
+          (Markdown, HTML, bookmarked PDF).{" "}
           <Link href={`/decks/${view.deck.id}`} className="underline">
             Back to the deck
           </Link>

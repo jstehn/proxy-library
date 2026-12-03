@@ -16,10 +16,11 @@ const AREA_ARROWS = {
     scoring: ["core"],
     play: ["core"],
     proxies: ["core"],
+    guide: ["core", "play", "proxies"],
     sharing: ["core"],
     changes: ["core"],
     building: ["core", "scoring", "play"],
-    overview: ["core", "scoring", "play", "proxies", "building", "sharing", "changes"],
+    overview: ["core", "scoring", "play", "proxies", "guide", "building", "sharing", "changes"],
   },
   catalog: { outside: [], rules: ["outside"], cards: ["outside"] },
   collection: { copies: [], game: ["copies"], real: ["copies"] },
@@ -39,7 +40,7 @@ const CARDS_PLUGIN = {
 };
 // The folders that hold card rules (design doc 66): the regex-count ratchet watches the same ones.
 const CARD_RULE_FOLDERS = [
-  "src/modules/decks/!(overview)/domain",
+  "src/modules/decks/!(overview|guide)/domain",
   "src/shared/card-search",
   "src/modules/drafts/domain",
   "src/modules/catalog/*/domain",

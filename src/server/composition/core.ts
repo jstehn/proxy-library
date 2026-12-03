@@ -57,6 +57,7 @@ import {
   drizzleSnapshotRepository,
   drizzleDeckTokenRepository,
   drizzleChangePreviewRepository,
+  pdfLibGuideRenderer,
   pdfLibRenderer,
 } from "@/modules/decks/infrastructure";
 import { makeErrorRecorder, makeManageErrors } from "@/modules/diagnostics";
@@ -384,6 +385,7 @@ export function buildCore(config: Config) {
       deckSnapshots,
       chooseToken,
       proxySheet,
+      guidePdfRenderer: pdfLibGuideRenderer(),
       drafts,
       inventory,
       packs,

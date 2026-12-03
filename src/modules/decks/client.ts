@@ -66,6 +66,16 @@ export {
   type TooManyDecks,
   TYPE_ORDER,
   VISIBILITIES,
+  formatNamedLines,
+  nonEmptyLines,
+  parseInline,
+  parseNamedLines,
+  parsePrimer,
+  plainInlineText,
+  withSuggestedSections,
+  type NamedLine,
+  type PrimerBlock,
+  type PrimerInline,
 } from "./core/client";
 export { CommentId, MAX_COMMENT_LENGTH } from "./sharing/client";
 export {
@@ -147,3 +157,19 @@ export {
   type TokenLine,
   toTokenChecklistItem,
 } from "./proxies/client";
+export {
+  GUIDE_ROLE_LABELS,
+  guideFormatFrom,
+  guideOptionsFrom,
+  guideQueryString,
+  renderGuideHtml,
+  renderGuideMarkdown,
+  safeGuideFileName,
+  type GuideCardEntry,
+  type GuideDocument,
+  type GuideFormat,
+  type GuideGrouping,
+  type GuideOptions,
+  type GuidePaper,
+  type GuideSection,
+} from "./guide/client";

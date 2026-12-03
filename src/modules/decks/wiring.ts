@@ -8,6 +8,7 @@ import {
   withFeatures,
   combosForDeck,
   getDeckProfile,
+  publicDeckProfile,
   updateDeckPrimer,
   updateDeckProfile,
   addDeckSource,
@@ -15,8 +16,9 @@ import {
   decksFor,
   listDeckSources,
 } from "@/modules/decks/core";
-import { deckViewForViewer } from "@/modules/decks/sharing";
+import { deckForViewer, deckViewForViewer, publicDeck } from "@/modules/decks/sharing";
 import { makeDeckFacts, makeDeckOverview } from "@/modules/decks/overview";
+import { makeDeckGuide, type GuidePdfRenderer } from "@/modules/decks/guide";
 import {
   makeDeckPlanEdits,
   makeDeckSearch,
@@ -32,7 +34,7 @@ import {
   semanticSearchCatalog,
   semanticSearchForDeck,
 } from "@/modules/decks/building";
-import { makeProxyDeck, deckTokenLines } from "@/modules/decks/proxies";
+import { makeProxyDeck, deckTokenLines, publicDeckTokens } from "@/modules/decks/proxies";
 import {
   makeDeckCombos,
   makeEdhrecResearch,
@@ -69,6 +71,7 @@ type CombosReader = Parameters<typeof makeDeckCombos>[0]["fetchCombos"];
 export type DeckWiringDependencies = Readonly<{
   db: DbExecutor;
   clock: Clock;
+  guidePdfRenderer: GuidePdfRenderer;
   textEmbedder: (texts: readonly string[]) => Promise<number[][]>;
   outsideData: Readonly<{
     fetchEdhrecCommander: EdhrecReader;
@@ -200,6 +203,17 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
       deckView: readDeck,
       printingCards: (printingIds) => printingCards(db, printingIds),
       tokenLines: (deckId, makers) => deckTokenLines(db, deckId, makers),
+    }),
+    ...makeDeckGuide({
+      clock,
+      pdfRenderer: dependencies.guidePdfRenderer,
+      viewedDeck: (actor, deckId) => deckForViewer(db, actor, deckId),
+      publicDeck: (token) => publicDeck(db, token),
+      profileForViewer: (actor, deckId) => getDeckProfile(db, actor.userId, deckId),
+      publicProfile: (token) => publicDeckProfile(db, token),
+      tokenLines: (deckId, makers) => deckTokenLines(db, deckId, makers),
+      publicTokenLines: (token, makers) => publicDeckTokens(db, token, makers),
+      combosFor: (oracleIds) => combosForDeck(db, oracleIds),
     }),
     swapCards: makeSwapCards({
       deckView: readDeck,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { EXPORTERS } from "@/modules/decks";
@@ -57,7 +58,10 @@ export default async function PublicDeckPage(props: PageProps<"/d/[token]">) {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{deck.name}</h1>
           <p className="text-muted text-sm">
-            {FORMAT_LABELS[deck.format]} · shared by {ownerName}
+            {FORMAT_LABELS[deck.format]} · shared by {ownerName} ·{" "}
+            <Link href={`/d/${token}/guide`} className="underline">
+              Deck guide
+            </Link>
           </p>
         </div>
         {actor !== null && (
