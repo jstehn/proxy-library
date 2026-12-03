@@ -13,6 +13,7 @@ export type GuideOptions = Readonly<{
   /** Default: assigned headings (sorted by mana value), then card type (sorted by mana value). */
   grouping: GuideGrouping;
   includeCardNotes: boolean;
+  includeOracleText: boolean;
   includePlan: boolean;
   includePrimer: boolean;
   includeCombos: boolean;
@@ -28,6 +29,7 @@ export type GuideOptions = Readonly<{
 export const DEFAULT_GUIDE_OPTIONS: GuideOptions = {
   grouping: "headings",
   includeCardNotes: true,
+  includeOracleText: false,
   includePlan: true,
   includePrimer: true,
   includeCombos: true,
@@ -72,6 +74,7 @@ export function guideOptionsFrom(source: ParamSource): GuideOptions {
   return {
     grouping: readGrouping(readParam(source, "grouping")),
     includeCardNotes: readBoolean(source, "notes", DEFAULT_GUIDE_OPTIONS.includeCardNotes),
+    includeOracleText: readBoolean(source, "oracle", DEFAULT_GUIDE_OPTIONS.includeOracleText),
     includePlan: readBoolean(source, "plan", DEFAULT_GUIDE_OPTIONS.includePlan),
     includePrimer: readBoolean(source, "primer", DEFAULT_GUIDE_OPTIONS.includePrimer),
     includeCombos: readBoolean(source, "combos", DEFAULT_GUIDE_OPTIONS.includeCombos),
@@ -103,6 +106,7 @@ export function guideQueryString(options: GuideOptions, format?: GuideFormat): s
     if (current !== fallback) parameters.set(key, current ? "1" : "0");
   };
   flag("notes", options.includeCardNotes, DEFAULT_GUIDE_OPTIONS.includeCardNotes);
+  flag("oracle", options.includeOracleText, DEFAULT_GUIDE_OPTIONS.includeOracleText);
   flag("plan", options.includePlan, DEFAULT_GUIDE_OPTIONS.includePlan);
   flag("primer", options.includePrimer, DEFAULT_GUIDE_OPTIONS.includePrimer);
   flag("combos", options.includeCombos, DEFAULT_GUIDE_OPTIONS.includeCombos);

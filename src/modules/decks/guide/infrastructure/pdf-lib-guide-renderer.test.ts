@@ -22,9 +22,11 @@ function makeLines(count: number): DeckLine[] {
     lines.push(
       testDeckLine({
         name: `Sample Spell ${index}`,
-        manaCost: isHybrid ? "{1}{W/U}{B/G}" : `{${index % 5}}{U}`,
-        manaValue: (index % 5) + 1,
-        typeLine: index % 2 === 0 ? "Creature — Wizard" : "Instant",
+        manaCost: index > 45 ? "" : isHybrid ? "{1}{W/U}{B/G}" : `{${index % 5}}{U}`,
+        manaValue: index > 45 ? 0 : (index % 5) + 1,
+        typeLine: index > 45 ? "Land" : index % 2 === 0 ? "Creature — Wizard" : "Instant",
+        producedMana: index > 45 ? ["G", "W", "R"] : [],
+        text: index <= 5 ? "{T}: Proliferate. Draw a card." : "",
         roles: index % 3 === 0 ? ["ramp"] : ["draw"],
         heading: index <= 10 ? "Core Engine" : null,
         note: index <= 5 ? "Key piece — protect this on turns 3–5." : null,
@@ -73,7 +75,7 @@ describe("pdfLibGuideRenderer", () => {
         odds: null,
         generatedAt: new Date("2026-12-03T00:00:00Z"),
       },
-      DEFAULT_GUIDE_OPTIONS,
+      { ...DEFAULT_GUIDE_OPTIONS, includeOracleText: true },
     );
 
     const renderer = pdfLibGuideRenderer();

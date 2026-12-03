@@ -273,9 +273,15 @@ export function pdfLibGuideRenderer(
         colY -= 3;
 
         for (const entry of group.lines) {
+          const oracleSummary =
+            entry.oracleText !== null
+              ? `${entry.typeLine}${entry.printedStats !== null ? ` (${entry.printedStats})` : ""} -- ${entry.oracleText.replace(/\s*\n\s*/g, " / ")}`
+              : null;
+          const oracleLines =
+            oracleSummary !== null ? wrapText(regular, oracleSummary, 7, columnWidth - 18) : [];
           const noteLines =
             entry.note !== null ? wrapText(italic, entry.note, 7.5, columnWidth - 18) : [];
-          const entryHeight = 11 + noteLines.length * 9 + 1;
+          const entryHeight = 11 + oracleLines.length * 8.5 + noteLines.length * 9 + 1;
           ensureColumnSpace(entryHeight);
 
           const rowX = columnX();
@@ -288,9 +294,15 @@ export function pdfLibGuideRenderer(
             color: MUTED,
           });
 
-          const pipWidth =
-            entry.manaCost !== "" ? manaPips.measureCost(entry.manaCost, PIP_DIAMETER, 1.2) : 0;
-          const nameWidth = columnWidth - 18 - (pipWidth > 0 ? pipWidth + 5 : 0);
+          const landCostString =
+            entry.manaCost === "" && entry.producedMana.length > 0
+              ? entry.producedMana.map((color) => `{${color}}`).join("")
+              : "";
+          const pipsCost = entry.manaCost !== "" ? entry.manaCost : landCostString;
+          const pipWidth = pipsCost !== "" ? manaPips.measureCost(pipsCost, PIP_DIAMETER, 1.2) : 0;
+          const arrowWidth = landCostString !== "" ? regular.widthOfTextAtSize("-> ", 7) : 0;
+          const rightClusterWidth = pipWidth + arrowWidth;
+          const nameWidth = columnWidth - 18 - (rightClusterWidth > 0 ? rightClusterWidth + 5 : 0);
           currentPage.drawText(clipText(bold, entry.name, 8.5, nameWidth), {
             x: rowX + 17,
             y: baselineY,
@@ -300,17 +312,30 @@ export function pdfLibGuideRenderer(
           });
 
           if (pipWidth > 0) {
-            manaPips.drawCost(
-              currentPage,
-              entry.manaCost,
-              rowX + columnWidth - pipWidth,
-              baselineY + 2.8,
-              PIP_DIAMETER,
-              1.2,
-            );
+            const pipsLeftX = rowX + columnWidth - pipWidth;
+            if (landCostString !== "") {
+              currentPage.drawText("-> ", {
+                x: pipsLeftX - arrowWidth,
+                y: baselineY + 0.5,
+                size: 7,
+                font: regular,
+                color: MUTED,
+              });
+            }
+            manaPips.drawCost(currentPage, pipsCost, pipsLeftX, baselineY + 2.8, PIP_DIAMETER, 1.2);
           }
 
           colY -= 11;
+          for (const oracleLine of oracleLines) {
+            currentPage.drawText(oracleLine, {
+              x: rowX + 17,
+              y: colY - 7,
+              size: 7,
+              font: regular,
+              color: MUTED,
+            });
+            colY -= 8.5;
+          }
           for (const noteLine of noteLines) {
             currentPage.drawText(noteLine, {
               x: rowX + 17,

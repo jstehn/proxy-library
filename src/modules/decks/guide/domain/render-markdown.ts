@@ -55,10 +55,21 @@ function renderPrimerBlocks(blocks: readonly PrimerBlock[]): string[] {
   return output;
 }
 
-function formatCardLine(entry: GuideCardEntry): string {
-  const cost = entry.manaCost !== "" ? ` \`${entry.manaCost}\`` : "";
+function formatCardLines(entry: GuideCardEntry): string[] {
+  const cost =
+    entry.manaCost !== ""
+      ? ` \`${entry.manaCost}\``
+      : entry.producedMana.length > 0
+        ? ` → \`${entry.producedMana.map((color) => `{${color}}`).join("")}\``
+        : "";
   const note = entry.note !== null ? ` — *${entry.note}*` : "";
-  return `- ${entry.quantity}x **${entry.name}**${cost}${note}`;
+  const lines = [`- ${entry.quantity}x **${entry.name}**${cost}${note}`];
+  if (entry.oracleText !== null) {
+    const stats = entry.printedStats !== null ? ` (${entry.printedStats})` : "";
+    const flatOracle = entry.oracleText.replace(/\s*\n\s*/g, " / ");
+    lines.push(`  - *${entry.typeLine}${stats}* — ${flatOracle}`);
+  }
+  return lines;
 }
 
 function percent(value: number): string {
@@ -116,12 +127,12 @@ function renderSection(section: GuideSection): string[] {
     case "deckList": {
       if (section.commanders.length > 0) {
         lines.push(`### Commander (${section.commanders.length})`, "");
-        for (const commander of section.commanders) lines.push(formatCardLine(commander));
+        for (const commander of section.commanders) lines.push(...formatCardLines(commander));
         lines.push("");
       }
       for (const group of section.groups) {
         lines.push(`### ${group.title} (${group.cardCount})`, "");
-        for (const entry of group.lines) lines.push(formatCardLine(entry));
+        for (const entry of group.lines) lines.push(...formatCardLines(entry));
         lines.push("");
       }
       return lines;

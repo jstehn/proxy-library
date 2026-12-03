@@ -13,6 +13,7 @@ describe("guideOptionsFrom", () => {
     expect(guideOptionsFrom(new URLSearchParams())).toEqual({
       grouping: "headings",
       includeCardNotes: true,
+      includeOracleText: false,
       includePlan: true,
       includePrimer: true,
       includeCombos: true,
@@ -28,12 +29,13 @@ describe("guideOptionsFrom", () => {
 
   it("parses URLSearchParams overrides and ignores invalid values", () => {
     const parameters = new URLSearchParams(
-      "grouping=role&notes=0&avoid=1&maybeboard=true&paper=a4&toc=false",
+      "grouping=role&notes=0&oracle=1&avoid=1&maybeboard=true&paper=a4&toc=false",
     );
     expect(guideOptionsFrom(parameters)).toEqual({
       ...DEFAULT_GUIDE_OPTIONS,
       grouping: "role",
       includeCardNotes: false,
+      includeOracleText: true,
       includeAvoid: true,
       includeMaybeboard: true,
       includeToc: false,

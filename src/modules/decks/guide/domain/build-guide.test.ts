@@ -20,6 +20,7 @@ function sampleInput(): GuideInput {
       manaCost: "{1}",
       manaValue: 1,
       typeLine: "Artifact",
+      text: "{T}: Add {C}{C}.",
       heading: "Fast Mana",
       roles: ["ramp"],
       note: "Keep almost any hand with this.",
@@ -53,6 +54,7 @@ function sampleInput(): GuideInput {
       manaCost: "",
       manaValue: 0,
       typeLine: "Basic Land — Island",
+      producedMana: ["U"],
       isBasicLand: true,
     }),
     testDeckLine({
@@ -190,5 +192,21 @@ describe("buildGuideDocument & emitters", () => {
     const solRingAnchor = document.cardAnchors.get("sol ring");
     expect(solRingAnchor).toBeDefined();
     expect(html).toContain(`href="#${solRingAnchor}"`);
+    // Land produced mana is shown cleanly; oracle text is off by default
+    expect(html).toContain("→ {U}");
+    expect(html).not.toContain("{T}: Add {C}{C}.");
+  });
+
+  it("includes oracle text across Markdown and HTML only when includeOracleText is enabled", () => {
+    const document = buildGuideDocument(sampleInput(), {
+      ...DEFAULT_GUIDE_OPTIONS,
+      includeOracleText: true,
+    });
+    const markdown = renderGuideMarkdown(document);
+    const html = renderGuideHtml(document);
+
+    expect(markdown).toContain("*Artifact* — {T}: Add {C}{C}.");
+    expect(markdown).toContain("- 34x **Island** → `{U}`");
+    expect(html).toContain("{T}: Add {C}{C}.");
   });
 });

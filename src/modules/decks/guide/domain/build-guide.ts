@@ -1,10 +1,8 @@
 import {
   formatRules,
   isLand,
-  mainType,
   parsePrimer,
   plainInlineText,
-  TYPE_ORDER,
   type Bracket,
   type CardRules,
   type DeckCombo,
@@ -17,9 +15,11 @@ import {
 } from "@/modules/decks/core/client";
 import type { OpeningHandOdds } from "@/modules/decks/play/client";
 import type { TokenLine } from "@/modules/decks/proxies/client";
-import { assertNever } from "@/shared/kernel";
-import { COLORS, TAGS, type ManaColor, type Tag } from "@/shared/mtg";
-import type { GuideGrouping, GuideOptions } from "./guide-options";
+import { COLORS, type ManaColor } from "@/shared/mtg";
+import type { GuideOptions } from "./guide-options";
+import { groupMainLines, GUIDE_ROLE_LABELS, sortedByCost, type RawDeckGroup } from "./group-lines";
+
+export { GUIDE_ROLE_LABELS };
 
 // Builds the canonical, format-agnostic Deck Guide document (design doc 79). Pure.
 
@@ -33,16 +33,6 @@ const FORMAT_NAMES: Readonly<Record<Format, string>> = {
   pauper: "Pauper",
   commander: "Commander",
   limited: "Limited",
-};
-
-export const GUIDE_ROLE_LABELS: Readonly<Record<Tag, string>> = {
-  ramp: "Ramp",
-  draw: "Card draw",
-  removal: "Removal",
-  wipe: "Board wipes",
-  counter: "Counterspells",
-  tutor: "Tutors",
-  protection: "Protection",
 };
 
 export type GuideInput = Readonly<{
@@ -75,6 +65,10 @@ export type GuideCardEntry = Readonly<{
   manaCost: string;
   manaValue: number;
   typeLine: string;
+  /** Colors of mana produced by a land (WUBRG+C order); empty for non-lands. */
+  producedMana: readonly string[];
+  oracleText: string | null;
+  printedStats: string | null;
   note: string | null;
 }>;
 
@@ -179,75 +173,6 @@ function makeSlugger() {
   };
 }
 
-function sortedByCost(lines: readonly DeckLine[]): DeckLine[] {
-  return [...lines].sort(
-    (first, second) => first.manaValue - second.manaValue || first.name.localeCompare(second.name),
-  );
-}
-
-function pluralType(type: string): string {
-  if (type === "Other") return "Other";
-  return type === "Sorcery" ? "Sorceries" : `${type}s`;
-}
-
-type RawGroup = Readonly<{ title: string; lines: readonly DeckLine[] }>;
-
-function typeGroups(main: readonly DeckLine[]): RawGroup[] {
-  const byType = new Map<string, DeckLine[]>();
-  for (const line of main) {
-    const type = mainType(line.typeLine);
-    byType.set(type, [...(byType.get(type) ?? []), line]);
-  }
-  return [...TYPE_ORDER, "Other"]
-    .filter((type) => byType.has(type))
-    .map((type) => ({
-      title: pluralType(type),
-      lines: sortedByCost(byType.get(type) ?? []),
-    }));
-}
-
-function groupMainLines(
-  main: readonly DeckLine[],
-  grouping: GuideGrouping,
-  headings: readonly string[],
-): RawGroup[] {
-  switch (grouping) {
-    case "headings": {
-      const headed: RawGroup[] = headings
-        .map((heading) => ({
-          title: heading,
-          lines: sortedByCost(main.filter((line) => line.heading === heading)),
-        }))
-        .filter((group) => group.lines.length > 0);
-      const rest = main.filter((line) => line.heading === null || !headings.includes(line.heading));
-      return [...headed, ...typeGroups(rest)];
-    }
-    case "type":
-      return typeGroups(main);
-    case "role": {
-      const buckets: RawGroup[] = [];
-      for (const tag of TAGS) {
-        const tagged = main.filter((line) => line.roles.includes(tag));
-        if (tagged.length > 0) {
-          buckets.push({ title: GUIDE_ROLE_LABELS[tag], lines: sortedByCost(tagged) });
-        }
-      }
-      const untagged = main.filter((line) => line.roles.length === 0);
-      const untaggedSpells = untagged.filter((line) => !isLand(line.typeLine));
-      const untaggedLands = untagged.filter((line) => isLand(line.typeLine));
-      if (untaggedSpells.length > 0) {
-        buckets.push({ title: "Other", lines: sortedByCost(untaggedSpells) });
-      }
-      if (untaggedLands.length > 0) {
-        buckets.push({ title: "Lands", lines: sortedByCost(untaggedLands) });
-      }
-      return buckets;
-    }
-    default:
-      return assertNever(grouping);
-  }
-}
-
 function deriveColorIdentity(
   lines: readonly DeckLine[],
   rules: Readonly<Record<string, CardRules>> | undefined,
@@ -274,6 +199,25 @@ function deriveColorIdentity(
   return COLORS.filter((color) => present.has(color));
 }
 
+const MANA_ORDER = ["W", "U", "B", "R", "G", "C"] as const;
+
+function landProducedMana(line: DeckLine): readonly string[] {
+  if (!isLand(line.typeLine) || line.producedMana.length === 0) return [];
+  const present = new Set(line.producedMana.map((symbol) => symbol.toUpperCase()));
+  return MANA_ORDER.filter((symbol) => present.has(symbol));
+}
+
+function oracleTextOf(line: DeckLine): string | null {
+  const raw =
+    line.faceTexts !== undefined && line.faceTexts.length > 0
+      ? line.faceTexts
+          .map((face) => face.trim())
+          .filter((face) => face !== "")
+          .join(" // ")
+      : (line.text ?? "").trim();
+  return raw === "" ? null : raw;
+}
+
 /** Builds a complete, deterministic Deck Guide document from deck data and viewer options. */
 export function buildGuideDocument(input: GuideInput, options: GuideOptions): GuideDocument {
   const slug = makeSlugger();
@@ -287,6 +231,11 @@ export function buildGuideDocument(input: GuideInput, options: GuideOptions): Gu
     const anchorId = existing ?? slug(line.name, "card-");
     if (existing === undefined) cardAnchors.set(key, anchorId);
     const trimmedNote = line.note?.trim() ?? "";
+    const oracleText = options.includeOracleText ? oracleTextOf(line) : null;
+    const printedStats =
+      options.includeOracleText && line.printedStats !== undefined && line.printedStats !== null
+        ? line.printedStats
+        : null;
     return {
       anchorId,
       quantity: line.quantity,
@@ -294,6 +243,9 @@ export function buildGuideDocument(input: GuideInput, options: GuideOptions): Gu
       manaCost: line.manaCost ?? "",
       manaValue: line.manaValue,
       typeLine: line.typeLine,
+      producedMana: landProducedMana(line),
+      oracleText,
+      printedStats,
       note: options.includeCardNotes && trimmedNote !== "" ? trimmedNote : null,
     };
   };
@@ -388,7 +340,7 @@ export function buildGuideDocument(input: GuideInput, options: GuideOptions): Gu
     toEntry,
   );
   const mainLines = input.lines.filter((line) => line.board === "main");
-  const rawGroups: RawGroup[] = groupMainLines(mainLines, options.grouping, input.headings);
+  const rawGroups: RawDeckGroup[] = groupMainLines(mainLines, options.grouping, input.headings);
   if (options.includeSideboard) {
     const side = sortedByCost(input.lines.filter((line) => line.board === "side"));
     if (side.length > 0) rawGroups.push({ title: "Sideboard", lines: side });

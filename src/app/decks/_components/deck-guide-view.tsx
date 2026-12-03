@@ -64,6 +64,7 @@ export function DeckGuideView(props: Props) {
     checked: boolean;
   }>[] = [
     { key: "includeCardNotes", label: "Card notes", checked: options.includeCardNotes },
+    { key: "includeOracleText", label: "Oracle text", checked: options.includeOracleText },
     { key: "includePlan", label: "Game plan", checked: options.includePlan },
     { key: "includePrimer", label: "Primer", checked: options.includePrimer },
     { key: "includeCombos", label: "Combos", checked: options.includeCombos },

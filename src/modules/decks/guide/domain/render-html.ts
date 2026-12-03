@@ -75,9 +75,17 @@ function renderPrimerHtml(
 
 function renderCardEntry(entry: GuideCardEntry): string {
   const cost =
-    entry.manaCost !== "" ? `<span class="mana">${escapeHtml(entry.manaCost)}</span>` : "";
+    entry.manaCost !== ""
+      ? `<span class="mana">${escapeHtml(entry.manaCost)}</span>`
+      : entry.producedMana.length > 0
+        ? `<span class="mana land-mana" title="Produces mana">→ ${escapeHtml(entry.producedMana.map((color) => `{${color}}`).join(""))}</span>`
+        : "";
+  const oracle =
+    entry.oracleText !== null
+      ? `<div class="card-oracle"><span class="card-type">${escapeHtml(entry.typeLine)}${entry.printedStats !== null ? ` (${escapeHtml(entry.printedStats)})` : ""}</span> — ${escapeHtml(entry.oracleText.replace(/\s*\n\s*/g, " · "))}</div>`
+      : "";
   const note = entry.note !== null ? `<div class="card-note">${escapeHtml(entry.note)}</div>` : "";
-  return `<li id="${escapeHtml(entry.anchorId)}" class="card-row"><div class="card-main"><span class="qty">${entry.quantity}x</span> <span class="card-name">${escapeHtml(entry.name)}</span>${cost}</div>${note}</li>`;
+  return `<li id="${escapeHtml(entry.anchorId)}" class="card-row"><div class="card-main"><span class="qty">${entry.quantity}x</span> <span class="card-name">${escapeHtml(entry.name)}</span>${cost}</div>${oracle}${note}</li>`;
 }
 
 function percent(value: number): string {
@@ -274,6 +282,8 @@ a:hover { text-decoration: underline; }
 .qty { font-variant-numeric: tabular-nums; color: #52525b; min-width: 1.45rem; }
 .card-name { font-weight: 500; }
 .mana { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: #3f3f46; white-space: nowrap; }
+.card-oracle { margin-left: 1.75rem; font-size: 0.76rem; color: #3f3f46; line-height: 1.28; }
+.card-type { font-weight: 500; }
 .card-note { margin-left: 1.75rem; font-size: 0.78rem; color: #52525b; font-style: italic; line-height: 1.3; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; }
 table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }

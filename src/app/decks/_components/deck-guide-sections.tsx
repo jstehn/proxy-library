@@ -123,12 +123,29 @@ function CardRow(props: { entry: GuideCardEntry }) {
           <span className="text-muted w-5 shrink-0 tabular-nums">{entry.quantity}x</span>
           <span className="font-medium">{entry.name}</span>
         </div>
-        {entry.manaCost !== "" && (
+        {entry.manaCost !== "" ? (
           <span className="shrink-0">
             <ManaText text={entry.manaCost} />
           </span>
-        )}
+        ) : entry.producedMana.length > 0 ? (
+          <span title="Produces mana" className="inline-flex shrink-0 items-center gap-0.5">
+            <span className="text-muted text-[10px]" aria-hidden="true">
+              →
+            </span>
+            <ManaText text={entry.producedMana.map((color) => `{${color}}`).join("")} />
+          </span>
+        ) : null}
       </div>
+      {entry.oracleText !== null && (
+        <p className="text-muted pl-6 text-[11px] leading-snug">
+          <span className="font-medium">
+            {entry.typeLine}
+            {entry.printedStats !== null ? ` (${entry.printedStats})` : ""}
+          </span>
+          {" — "}
+          <ManaText text={entry.oracleText.replace(/\s*\n\s*/g, " · ")} />
+        </p>
+      )}
       {entry.note !== null && (
         <p className="text-muted pl-6 text-[11px] leading-tight italic">{entry.note}</p>
       )}
