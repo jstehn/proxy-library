@@ -6,6 +6,8 @@ import {
   declaredComboFor,
   isAvoidCard,
   isKeyCard,
+  extractPrimerSection,
+  listPrimerSections,
   patchPrimerSection,
   resolveDeckProfileTargets,
   summarizeDeckProfile,
@@ -231,6 +233,15 @@ describe("patchPrimerSection newline preservation", () => {
     expect(updated).toBe(
       "## Mulligan\n\nKeep 3 lands and trigger him on Turn 3.\n\n## How It Wins\n\nSwing wide.",
     );
+  });
+
+  it("lists and extracts ## primer sections case-insensitively", () => {
+    const primer = "## Plan\n\nGo wide.\n\n## Mulligan\n\nKeep 3 lands.";
+    expect(listPrimerSections(primer)).toEqual(["Plan", "Mulligan"]);
+    expect(listPrimerSections(null)).toEqual([]);
+    expect(extractPrimerSection(primer, "mulligan")).toBe("## Mulligan\n\nKeep 3 lands.");
+    expect(extractPrimerSection(primer, "## Plan")).toBe("## Plan\n\nGo wide.");
+    expect(extractPrimerSection(primer, "Missing")).toBeNull();
   });
 });
 

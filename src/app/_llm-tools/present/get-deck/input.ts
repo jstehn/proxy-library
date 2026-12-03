@@ -21,6 +21,7 @@ export type PresentInput = Readonly<{
   view: "compact" | "full";
   includeText: boolean;
   include: readonly string[];
+  primerSection?: string;
   cards?: readonly string[];
   boards?: readonly Board[];
   cursor?: number;

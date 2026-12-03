@@ -1,4 +1,4 @@
-export const MAX_TOOL_RESPONSE_BYTES = 14_000;
+export const MAX_TOOL_RESPONSE_BYTES = 36_000;
 
 function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -24,7 +24,7 @@ function findLargestArrayKey(record: Record<string, unknown>): string | null {
 }
 
 /**
- * Caps any tool response at `MAX_TOOL_RESPONSE_BYTES` (~40 KB) by paginating the largest array
+ * Caps any tool response at `MAX_TOOL_RESPONSE_BYTES` (~36 KB) by paginating the largest array
  * field with a `next` cursor rather than truncating mid-JSON. If secondary fields still push the
  * payload over the limit, bulky secondary fields are omitted with `omittedFields` listed.
  */

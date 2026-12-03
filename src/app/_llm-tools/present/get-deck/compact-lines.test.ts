@@ -53,24 +53,23 @@ describe("compactCardLine", () => {
     );
   });
 
-  it("adds stats and flags only when they apply, and no text when asked not to", () => {
-    expect(
-      compactCardLine(
-        line({
-          name: "Avacyn, Angel of Horror",
-          manaCost: "{3}{W}{W}{B}{B}",
-          typeLine: "Legendary Creature — Angel",
-          printedStats: "8/8",
-          tags: [],
-          owned: 0,
-          isGameChanger: true,
-          pinned: true,
-          role: "Returns everything that died",
-          note: "centerpiece",
-        }),
-        { includeText: false },
-      ),
-    ).toBe(
+  it("adds stats and flags only when they apply, shows NOTE by default and full note when asked", () => {
+    const avacyn = line({
+      name: "Avacyn, Angel of Horror",
+      manaCost: "{3}{W}{W}{B}{B}",
+      typeLine: "Legendary Creature — Angel",
+      printedStats: "8/8",
+      tags: [],
+      owned: 0,
+      isGameChanger: true,
+      pinned: true,
+      role: "Returns everything that died",
+      note: "centerpiece",
+    });
+    expect(compactCardLine(avacyn, { includeText: false })).toBe(
+      "1 Avacyn, Angel of Horror · {3}{W}{W}{B}{B} · Legendary Creature — Angel 8/8 · SHORT 1 · GC · PINNED · role: Returns everything that died · NOTE",
+    );
+    expect(compactCardLine(avacyn, { includeText: false, includeNotes: true })).toBe(
       "1 Avacyn, Angel of Horror · {3}{W}{W}{B}{B} · Legendary Creature — Angel 8/8 · SHORT 1 · GC · PINNED · role: Returns everything that died · note: centerpiece",
     );
   });

@@ -1,8 +1,20 @@
 import { z } from "zod";
 import type { Scope } from "@/modules/accounts";
+import { createLogger } from "@/shared/logger";
 import { BINDINGS } from "./bindings";
 import { capToolResponse } from "./cap-response";
 import type { LlmTool, ToolContext, ToolOutcome } from "./tool";
+
+const capLogger = createLogger("mcp.cap");
+
+function isTruncatedResponse(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).truncatedByCap === true
+  );
+}
 
 // The tool registry (design doc 28, section 3.2): consolidated, token-efficient tools served
 // identically by /api/mcp and /api/tools/<name>.
@@ -66,11 +78,25 @@ export async function callTool(
   }
   const outcome = await tool.run(context, parsed.data);
   if (outcome.ok) {
+    const capped = capToolResponse(outcome.value, tool.pagesItself === true ? 0 : cursor);
+    if (isTruncatedResponse(capped)) {
+      const omitted = Array.isArray(capped.omittedFields)
+        ? capped.omittedFields.join(", ")
+        : undefined;
+      capLogger.warn("tool response capped", {
+        tool: name,
+        rawBytes: Buffer.byteLength(JSON.stringify(outcome.value), "utf8"),
+        cappedBytes: Buffer.byteLength(JSON.stringify(capped), "utf8"),
+        ...(omitted !== undefined && omitted !== "" ? { omittedFields: omitted } : {}),
+        ...(typeof capped.next === "number" ? { next: capped.next } : {}),
+        ...(typeof capped.totalCount === "number" ? { totalCount: capped.totalCount } : {}),
+      });
+    }
     return {
       kind: "outcome",
       outcome: {
         ok: true,
-        value: capToolResponse(outcome.value, tool.pagesItself === true ? 0 : cursor),
+        value: capped,
       },
     };
   }

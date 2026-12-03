@@ -236,6 +236,48 @@ export function summarizeDeckProfile(profile: DeckPlan | null | undefined): stri
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
+const PRIMER_HEADING = /^##\s+(.+)$/;
+
+/** Lists the `## <section>` headings in a Markdown primer, in order. */
+export function listPrimerSections(primer: string | null | undefined): string[] {
+  const current = (primer ?? "").trim();
+  if (!current) return [];
+  const headings: string[] = [];
+  for (const line of current.split(/\r?\n/)) {
+    const match = line.match(PRIMER_HEADING);
+    if (match?.[1]) headings.push(match[1].trim());
+  }
+  return headings;
+}
+
+/** Extracts a single `## <section>` block from a Markdown primer (case-insensitive), or null. */
+export function extractPrimerSection(
+  primer: string | null | undefined,
+  section: string,
+): string | null {
+  const current = (primer ?? "").trim();
+  const heading = section
+    .trim()
+    .replace(/^#+\s*/, "")
+    .toLowerCase();
+  if (!current || !heading) return null;
+  const lines = current.split(/\r?\n/);
+  let startIndex = -1;
+  let endIndex = lines.length;
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index]?.match(PRIMER_HEADING);
+    if (!match) continue;
+    if (startIndex === -1) {
+      if (match[1]?.trim().toLowerCase() === heading) startIndex = index;
+    } else {
+      endIndex = index;
+      break;
+    }
+  }
+  if (startIndex === -1) return null;
+  return lines.slice(startIndex, endIndex).join("\n").trim();
+}
+
 /**
  * Patches a single `## <section>` heading in a Markdown primer without rewriting other sections.
  * If the section does not exist yet, appends it at the end.

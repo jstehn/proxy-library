@@ -8,7 +8,7 @@ export const getDeckBinding = defineBinding({
   name: "get_deck",
   title: "Get deck",
   description:
-    "Returns a compact deck view (header, profile summary, card lines, bracket, problems). Oracle text is off by default to save tokens, but you should set `includeText: true` (or `include: ['text']`) the first time you pull a deck. Pass `include` for 'facts', 'signals', 'mana_plan', 'primer', 'prices', etc. 'facts', 'signals' and 'mana_plan' are heuristic checks to verify, not verdicts.",
+    "Returns a compact deck view (header, profile summary, primer section headings, card lines, bracket, problems). Oracle text and full card notes are off by default to save tokens (`NOTE` marks cards with notes); pass `includeText: true` the first time you pull a deck, `include: ['notes']` for card notes, or `primerSection: '<heading>' | 'all'` to read the primer without the card list. Pass `include` for 'facts', 'signals', 'mana_plan', 'primer', 'notes', 'prices', etc. 'facts', 'signals' and 'mana_plan' are heuristic checks to verify, not verdicts.",
   scope: "read",
   readOnly: true,
   pagesItself: true,
@@ -27,6 +27,7 @@ export const getDeckBinding = defineBinding({
           "signals",
           "mana_plan",
           "primer",
+          "notes",
           "text",
           "short",
           "owners",
@@ -42,7 +43,15 @@ export const getDeckBinding = defineBinding({
       )
       .optional()
       .describe(
-        "Optional extra sections: 'facts', 'signals', 'mana_plan', 'primer', 'text', 'short', 'owners', 'prices', 'ids', 'tokens', 'odds', 'sources', 'list', 'formatRules', 'legality'.",
+        "Optional extra sections: 'facts', 'signals', 'mana_plan', 'primer', 'notes', 'text', 'short', 'owners', 'prices', 'ids', 'tokens', 'odds', 'sources', 'list', 'formatRules', 'legality'.",
+      ),
+    primerSection: z
+      .string()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe(
+        "Return only this ## primer section without the card list (or 'all' for the full primer alone).",
       ),
     view: z
       .enum(["compact", "full"])
@@ -62,10 +71,12 @@ export const getDeckBinding = defineBinding({
   async call(capabilities, actor, input) {
     const { deckId } = input;
     const asked = { ...input, include: input.include ?? [] };
-    const wants = (name: (typeof asked.include)[number]) => asked.include.includes(name);
+    const primerOnly = input.primerSection !== undefined;
+    const wants = (name: (typeof asked.include)[number]) =>
+      !primerOnly && asked.include.includes(name);
     // The commander's chance to be cast by each turn belongs on the first page of every deck view
     // (about 0.2 s; a deck with no commander, or too few cards, simply has none).
-    const wantsCast = input.cards === undefined && (input.cursor ?? 0) === 0;
+    const wantsCast = !primerOnly && input.cards === undefined && (input.cursor ?? 0) === 0;
     const [overview, signals, manaPlan, commanderCast] = await Promise.all([
       capabilities.deckOverview(actor, {
         deckId,

@@ -263,6 +263,16 @@ describe("the MCP server", () => {
     const full = await call(client, "get_deck", { deckId, include: ["primer"] });
     expect(full.primer).toBe("## Plan\n\nMake [[Beza, the Bounding Spring]] happy.");
     expect(full.profileSummary).toContain("Go wide with tokens.");
+    expect((full.deck as { primerSections?: string[] }).primerSections).toEqual(["Plan"]);
+
+    const sectionOnly = await call(client, "get_deck", { deckId, primerSection: "Plan" });
+    expect(sectionOnly.primer).toBe("## Plan\n\nMake [[Beza, the Bounding Spring]] happy.");
+    expect(sectionOnly.primerSections).toEqual(["Plan"]);
+    expect(sectionOnly.cards).toBeUndefined();
+
+    const allPrimer = await call(client, "get_deck", { deckId, primerSection: "all" });
+    expect(allPrimer.primer).toBe("## Plan\n\nMake [[Beza, the Bounding Spring]] happy.");
+    expect(allPrimer.cards).toBeUndefined();
   });
 
   it("replaces a list only with a fresh fingerprint (rule 11)", async () => {
@@ -616,9 +626,20 @@ describe("line notes and snapshots (design doc 41)", () => {
     expect(deck.lines).toContainEqual(
       expect.objectContaining({ name: "Banishing Light", note: "Clean enchantment removal" }),
     );
-    const compact = await call(client, "get_deck", { deckId, text: false });
+    const compact = await call(client, "get_deck", { deckId, includeText: false });
+    const compactText = Object.values(compact.cards as Record<string, string[]>)
+      .flat()
+      .join("\n");
+    expect(compactText).toContain("NOTE");
+    expect(compactText).not.toContain("Clean enchantment removal");
+
+    const withNotes = await call(client, "get_deck", {
+      deckId,
+      includeText: false,
+      include: ["notes"],
+    });
     expect(
-      Object.values(compact.cards as Record<string, string[]>)
+      Object.values(withNotes.cards as Record<string, string[]>)
         .flat()
         .join("\n"),
     ).toContain("note: Clean enchantment removal");

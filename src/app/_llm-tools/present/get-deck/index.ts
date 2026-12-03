@@ -1,4 +1,7 @@
 import {
+  extractPrimerSection,
+  listPrimerSections,
+  type DeckOverview,
   type DeckView,
   type ManaBasePlanWithCastability,
   type OverviewParts,
@@ -18,6 +21,7 @@ export type { GetDeckAnswer, PresentInput } from "./input";
 
 /** The parts of the overview this request reads, so a plain call stays cheap. */
 export function overviewPartsFor(input: PresentInput): OverviewParts {
+  if (input.primerSection !== undefined) return { profile: true };
   if (input.cards !== undefined) return {};
   const full = input.view === "full";
   const wants = (name: string) => input.include.includes(name);
@@ -32,38 +36,72 @@ export function overviewPartsFor(input: PresentInput): OverviewParts {
 /** get_deck's answer for the model: the deck, plus whatever extra sections were asked for. */
 export function presentGetDeck(answer: GetDeckAnswer, request: PresentInput): unknown {
   const { overview } = answer;
+  if (request.primerSection !== undefined) {
+    return primerSectionPayload(overview, request.primerSection);
+  }
   // Oracle text is asked for with `includeText` or with include: ["text"].
   const input = {
     ...request,
     includeText: request.includeText || request.include.includes("text"),
   };
-  let payload: Record<string, unknown>;
+  const extras = extraSectionsPayload(answer, input);
   if (input.cards !== undefined) {
-    payload = deckCardDetails(overview.view, input.cards);
-  } else {
-    const full = fullDeckPayload(overview, input);
-    payload = input.view === "full" ? full : compactDeckPayload(overview, input, full);
+    const details = compactMoneyFields(deckCardDetails(overview.view, input.cards)) as Record<
+      string,
+      unknown
+    >;
+    return { ...details, ...extras };
   }
-  const result = compactMoneyFields(payload) as Record<string, unknown>;
+  const full = fullDeckPayload(overview, input);
+  if (input.view === "full") {
+    const result = compactMoneyFields(full) as Record<string, unknown>;
+    return { ...result, ...extras };
+  }
+  // Compact view budgets extras into page 0 and leaves continuation pages as pure card lines.
+  const payload = compactDeckPayload(
+    overview,
+    input,
+    full,
+    (input.cursor ?? 0) === 0 ? extras : {},
+  );
+  return compactMoneyFields(payload);
+}
 
+/** Focused primer response when `primerSection` is passed: just the primer (or one `##` section). */
+function primerSectionPayload(overview: DeckOverview, section: string): Record<string, unknown> {
+  const primer = (overview.profile?.primer ?? "").trim();
+  const primerSections = listPrimerSections(primer);
+  const trimmed = section.trim();
+  const body = trimmed.toLowerCase() === "all" ? primer : extractPrimerSection(primer, trimmed);
+  return {
+    deck: { id: overview.view.deck.id, name: overview.view.deck.name },
+    primerSection: trimmed,
+    primer: body,
+    primerSections,
+  };
+}
+
+/** Extra top-level sections attached alongside the deck (and budgeted into page 0). */
+function extraSectionsPayload(answer: GetDeckAnswer, input: PresentInput): Record<string, unknown> {
+  const extras: Record<string, unknown> = {};
   if (answer.facts !== undefined) {
     // The audit's whole-deck score is for the builder's screens; the tool shows the facts only.
     const facts = Object.fromEntries(
       Object.entries(answer.facts.report).filter(([name]) => name !== "score"),
     );
-    result.facts = compactMoneyFields({
+    extras.facts = compactMoneyFields({
       ...facts,
       roleCards: answer.facts.roleCards,
       ...(answer.facts.bracketWithMaybe ? { bracketWithMaybe: answer.facts.bracketWithMaybe } : {}),
     });
   }
-  if (answer.commanderCast !== undefined) result.commanderCast = castTable(answer.commanderCast);
-  if (answer.signals !== undefined) result.signals = answer.signals;
-  if (answer.manaPlan !== undefined) result.manaPlan = manaPlanPayload(answer.manaPlan);
-  if (input.include.includes("primer") && overview.profile) {
-    result.primer = overview.profile.primer ?? "";
+  if (answer.commanderCast !== undefined) extras.commanderCast = castTable(answer.commanderCast);
+  if (answer.signals !== undefined) extras.signals = answer.signals;
+  if (answer.manaPlan !== undefined) extras.manaPlan = manaPlanPayload(answer.manaPlan);
+  if (input.include.includes("primer") && answer.overview.profile) {
+    extras.primer = answer.overview.profile.primer ?? "";
   }
-  return result;
+  return extras;
 }
 
 /** Full detail for the named cards in the deck (get_deck's `cards` input). */

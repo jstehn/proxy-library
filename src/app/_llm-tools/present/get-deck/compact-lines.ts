@@ -27,6 +27,8 @@ export type CompactLineSource = DeckCount &
 export type CompactLineOptions = Readonly<{
   /** Append the card's (trimmed) oracle text. */
   includeText: boolean;
+  /** Include full card notes; when false, lines with a note show a short `NOTE` flag instead. */
+  includeNotes?: boolean;
   /** The group the line sits under; a type line that only repeats it ("Instant") is left out. */
   groupTypeLine?: string;
 }>;
@@ -118,7 +120,9 @@ export function compactCardLine(line: CompactLineSource, options: CompactLineOpt
   if (line.role !== undefined && line.role !== null && line.role !== "") {
     parts.push(`role: ${line.role}`);
   }
-  if (line.note !== null && line.note.trim() !== "") parts.push(`note: ${line.note.trim()}`);
+  if (line.note !== null && line.note.trim() !== "") {
+    parts.push(options.includeNotes === true ? `note: ${line.note.trim()}` : "NOTE");
+  }
   let result = parts.join(" · ");
   if (options.includeText && !line.isBasicLand) {
     const text = shortenOracleText(line.name, line.text, line.faceTexts);
@@ -133,6 +137,7 @@ export type GroupingOptions = Readonly<{
   /** The deck's headings in the player's order. */
   headings: readonly string[];
   includeText: boolean;
+  includeNotes?: boolean;
 }>;
 
 /** The lines in groups: "Commander" first, then the headings in order, then card types. */
@@ -153,6 +158,7 @@ export function groupCompactLines(
     group.push(
       compactCardLine(line, {
         includeText: options.includeText,
+        includeNotes: options.includeNotes,
         ...(byType && GROUP_TYPE_LINES[title] !== undefined
           ? { groupTypeLine: GROUP_TYPE_LINES[title] }
           : {}),

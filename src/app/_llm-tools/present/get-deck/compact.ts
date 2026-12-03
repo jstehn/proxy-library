@@ -5,6 +5,7 @@ import {
   type DeckView,
   formatRules,
   isKeyCard,
+  listPrimerSections,
 } from "@/modules/decks";
 import { problemText } from "@/app/decks/labels";
 import { MAX_TOOL_RESPONSE_BYTES } from "../../cap-response";
@@ -31,6 +32,7 @@ export function compactDeckPayload(
   overview: DeckOverview,
   input: PresentInput,
   fullPayload: Record<string, unknown>,
+  extras: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const { view } = overview;
   const profile = overview.profile?.profile ?? null;
@@ -53,6 +55,7 @@ export function compactDeckPayload(
       byHeading: view.deck.grouping === "custom",
       headings: [...view.deck.headings, "Sideboard", "Maybeboard"],
       includeText: input.includeText,
+      includeNotes: input.include.includes("notes"),
     },
   );
   const cursor = input.cursor ?? 0;
@@ -74,6 +77,8 @@ export function compactDeckPayload(
   const problems = overview.problems;
   const missingLines = shortLinesOf(view, problems);
   const missingCopies = missingLines.reduce((sum, entry) => sum + entry.missing, 0);
+  const primerText = (overview.profile?.primer ?? "").trim();
+  const primerSections = primerText === "" ? [] : listPrimerSections(primerText);
   const header: Record<string, unknown> = {
     deck: {
       id: view.deck.id,
@@ -91,6 +96,11 @@ export function compactDeckPayload(
       lands: stats.lands,
       averageManaValue: stats.averageManaValue,
       ...(missingCopies > 0 ? { shortTotal: missingCopies } : {}),
+      ...(primerSections.length > 0
+        ? { primerSections }
+        : primerText !== ""
+          ? { primerChars: primerText.length }
+          : {}),
       ...(bracket !== null
         ? {
             bracket: {
@@ -140,16 +150,21 @@ export function compactDeckPayload(
         }
       : {}),
     ...includedSections(view, input, fullPayload),
-    more: 'cards: [names] for full detail; boards: ["maybe"] for maybeboard text; include: short | prices | ids | owners | tokens | odds | sources | legality | list | formatRules.',
+    more: 'cards: [names] for full detail; primerSection: "<heading>|all" for primer alone; boards: ["maybe"] for maybeboard text; include: notes | primer | short | prices | ids | owners | tokens | odds | sources | legality | list | formatRules.',
   };
   const budget =
-    MAX_TOOL_RESPONSE_BYTES - jsonByteLength(header) - jsonByteLength(footer) - PAGE_MARGIN_BYTES;
-  const page = pageCompactGroups(groups, Math.max(budget, 4_000), 0);
+    MAX_TOOL_RESPONSE_BYTES -
+    jsonByteLength(header) -
+    jsonByteLength(footer) -
+    jsonByteLength(extras) -
+    PAGE_MARGIN_BYTES;
+  const page = pageCompactGroups(groups, Math.max(budget, 0), 0);
   return {
     ...header,
     cards: page.cards,
     ...(page.next !== undefined ? { next: page.next } : {}),
     ...footer,
+    ...extras,
   };
 }
 
