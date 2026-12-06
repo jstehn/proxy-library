@@ -29,8 +29,11 @@ export type StoredGroupStatus = Readonly<{ fingerprint: Fingerprint; status: Err
 export interface ErrorGroupRepository {
   /** The group's status, locked until the transaction ends; null for a fingerprint not seen yet. */
   statusForUpdate(fingerprint: Fingerprint): Promise<StoredGroupStatus | null>;
-  /** Store the first occurrence of a new group, and the group. */
-  createGroup(first: ErrorOccurrence, title: string): Promise<void>;
+  /**
+   * Store the first occurrence of a new group, and the group. False, storing nothing, when another
+   * process (the app or the worker) created the group first: add the occurrence to it instead.
+   */
+  createGroup(first: ErrorOccurrence, title: string): Promise<boolean>;
   /** Store another occurrence: count it, move `last_seen` and `last_build`, set the status. */
   addOccurrence(occurrence: ErrorOccurrence, status: ErrorStatus): Promise<void>;
   /** Change an existing group's status; false when there is no such group. */

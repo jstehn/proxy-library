@@ -20,15 +20,56 @@ export type LogSettings = Readonly<{
   destination?: { write(line: string): void };
 }>;
 
-// Field names whose values never reach a log line (invariant 4).
-const SECRET_FIELD = /pass(word)?|secret|token|authori[sz]ation|cookie|e-?mail|api[-_]?key/i;
+// Words in a field's name that keep its value off a log line (invariant 4). Whole words, so
+// `accessToken` and `api_key` are hidden but `inputTokens` (a count) is not.
+const SECRET_WORDS = new Set([
+  "pass",
+  "password",
+  "passwd",
+  "secret",
+  "token",
+  "authorization",
+  "authorisation",
+  "cookie",
+  "cookies",
+  "email",
+  "apikey",
+]);
 const MAX_FIELD_LENGTH = 500;
 
-const contextStorage = new AsyncLocalStorage<LogFields>();
-let contextSource: (() => LogFields | undefined) | null = null;
+/** `accessToken`, `api_key`, `e-mail` → `["access", "token"]`, `["api", "key"]`, `["e", "mail"]`. */
+function wordsOf(field: string): string[] {
+  return field
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+}
+
+function isSecretField(field: string): boolean {
+  const words = wordsOf(field);
+  return words.some(
+    (word, index) =>
+      SECRET_WORDS.has(word) ||
+      (word === "api" && words[index + 1] === "key") ||
+      (word === "e" && words[index + 1] === "mail"),
+  );
+}
+
+type LoggingState = {
+  root: pino.Logger;
+  contextStorage: AsyncLocalStorage<LogFields>;
+  contextSource: (() => LogFields | undefined) | null;
+};
+
+declare global {
+  // Next bundles this file once per route and layer; without one shared state, a
+  // `configureLogging` or a context reached only the copy that ran it.
+  var __tcgLogging: LoggingState | undefined;
+}
 
 function currentContext(): LogFields {
-  return { ...contextSource?.(), ...contextStorage.getStore() };
+  return { ...state.contextSource?.(), ...state.contextStorage.getStore() };
 }
 
 function buildRoot(settings: LogSettings): pino.Logger {
@@ -66,11 +107,15 @@ function buildRoot(settings: LogSettings): pino.Logger {
   return pino(options, destination);
 }
 
-let root = buildRoot({ level: "info", output: "json" });
+const state: LoggingState = (globalThis.__tcgLogging ??= {
+  root: buildRoot({ level: "info", output: "json" }),
+  contextStorage: new AsyncLocalStorage<LogFields>(),
+  contextSource: null,
+});
 
 /** Set the level and format for every logger, made already or later. */
 export function configureLogging(settings: LogSettings): void {
-  root = buildRoot(settings);
+  state.root = buildRoot(settings);
 }
 
 /**
@@ -78,7 +123,7 @@ export function configureLogging(settings: LogSettings): void {
  * metric store here, so pages, actions and tool calls label their lines without extra wiring.
  */
 export function setLogContextSource(source: (() => LogFields | undefined) | null): void {
-  contextSource = source;
+  state.contextSource = source;
 }
 
 /** Run work whose log lines all carry `fields` (a worker job: `{ job: "sync" }`). */
@@ -86,17 +131,30 @@ export function runWithLogContext<Result>(
   fields: LogFields,
   work: () => Promise<Result>,
 ): Promise<Result> {
-  return contextStorage.run({ ...contextStorage.getStore(), ...fields }, work);
+  return state.contextStorage.run({ ...state.contextStorage.getStore(), ...fields }, work);
 }
 
 /** A flat, safe value for a log line: secrets hidden, objects summarized, long text cut. */
 function safeValue(field: string, value: unknown): unknown {
-  if (field === "error") return serializeError(value);
-  if (SECRET_FIELD.test(field)) return "[redacted]";
-  if (value === null || value === undefined || typeof value === "number") return value;
-  if (typeof value === "boolean") return value;
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  return text === undefined ? String(value) : text.slice(0, MAX_FIELD_LENGTH);
+  // A thrown value under any name (`error`, `cause`, `reason`): name, message and stack, not "{}".
+  if (field === "error" || value instanceof Error) return serializeError(value);
+  // true/false gives nothing away, so `mustChangePassword: true` stays readable.
+  if (value === null || value === undefined || typeof value === "boolean") return value;
+  if (isSecretField(field)) return "[redacted]";
+  if (typeof value === "number") return value;
+  return textOf(value).slice(0, MAX_FIELD_LENGTH);
+}
+
+/** Any value as text. Never throws: logging must not replace the error being logged. */
+function textOf(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "bigint") return value.toString();
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    // Something that refers to itself, or holds a bigint.
+    return "[unserializable]";
+  }
 }
 
 function safeFields(fields: ErrorLogFields | undefined): Record<string, unknown> {
@@ -109,9 +167,13 @@ function safeFields(fields: ErrorLogFields | undefined): Record<string, unknown>
 
 /** A logger for one part of the system: `scope` is a dotted name like `catalog.sync`. */
 export function createLogger(scope: string, bound: LogFields = {}): Logger {
+  const safeBound = safeFields(bound);
   function write(level: LogLevel, message: string, fields: ErrorLogFields | undefined) {
-    // Looked up on every line, so `configureLogging` reaches loggers made before it ran.
-    root[level]({ scope, ...safeFields(bound), ...safeFields(fields) }, message);
+    // `root` is looked up on every line, so `configureLogging` reaches loggers made before it
+    // ran. A line below the level costs nothing: its fields aren't even looked at.
+    const { root } = state;
+    if (!root.isLevelEnabled(level)) return;
+    root[level]({ scope, ...safeBound, ...safeFields(fields) }, message);
   }
   return {
     debug: (message, fields) => write("debug", message, fields),

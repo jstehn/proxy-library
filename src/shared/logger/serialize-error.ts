@@ -9,11 +9,10 @@ export type SerializedError = {
   stack?: string;
   /** Node system errors (`ECONNREFUSED`, `EAI_AGAIN`) and Postgres SQLSTATE codes (`23505`). */
   code?: string;
-  /** Postgres says which constraint, table or column, and sometimes why. */
+  /** Postgres says which constraint, table or column. */
   constraint?: string;
   table?: string;
   column?: string;
-  detail?: string;
   /** Next.js gives every server error an id; the error page shows it to the player. */
   digest?: string;
   cause?: SerializedError;
@@ -25,7 +24,8 @@ const MAX_STACK_LENGTH = 8_000;
 const MAX_MESSAGE_LENGTH = 2_000;
 const MAX_CAUSE_DEPTH = 3;
 const MAX_INNER_ERRORS = 3;
-const TEXT_FIELDS = ["code", "constraint", "table", "column", "detail", "digest"] as const;
+// Never Postgres's `detail`: it holds the row's values ("Key (email)=(…) already exists").
+const TEXT_FIELDS = ["code", "constraint", "table", "column", "digest"] as const;
 
 function textField(value: object, field: string): string | undefined {
   const fieldValue = (value as Record<string, unknown>)[field];

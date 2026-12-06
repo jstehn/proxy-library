@@ -14,6 +14,7 @@ export function inMemoryErrorGroups() {
       return group === undefined ? null : { fingerprint, status: group.status };
     },
     async createGroup(first, title) {
+      if (groups.has(first.fingerprint)) return false;
       groups.set(first.fingerprint, {
         title,
         status: { kind: "open" },
@@ -21,6 +22,7 @@ export function inMemoryErrorGroups() {
         lastBuild: first.build,
       });
       occurrences.push(first);
+      return true;
     },
     async addOccurrence(occurrence, status) {
       const group = groups.get(occurrence.fingerprint);

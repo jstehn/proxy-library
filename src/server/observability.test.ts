@@ -28,6 +28,18 @@ afterEach(() => {
 });
 
 describe("observability", () => {
+  it("counts queries recorded by another bundled copy of this module", async () => {
+    // Next bundles this file once per route and layer. The database is wired to one copy's
+    // `recordQueryEvent`, while a page runs inside another copy's `runWithMetrics`.
+    vi.resetModules();
+    const otherCopy = await import("./observability");
+    const { snapshot } = await runWithMetrics({ kind: "page", label: "page:/decks" }, async () => {
+      otherCopy.recordQueryEvent({ durationMs: 2, sql: "SELECT 1", isTransactionControl: false });
+    });
+    expect(otherCopy.recordQueryEvent).not.toBe(recordQueryEvent);
+    expect(snapshot.sqlCount).toBe(1);
+  });
+
   it("finds the statement that ran most often, whatever values it ran with", async () => {
     const { snapshot } = await runWithMetrics(
       { kind: "page", label: "page:/decks", log: false },

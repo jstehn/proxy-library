@@ -64,14 +64,39 @@ const MAX_CLIENT_LENGTH = 80;
 const REPEATED_SQL_COUNT = 5;
 const MAX_DISTINCT_STATEMENTS = 200;
 
-const metricsStorage = new AsyncLocalStorage<MetricStore>();
-let fallbackStoreLookup: (() => MetricStore | undefined) | null = null;
-const recentEntries: MetricEntry[] = [];
-let loggingEnabled = true;
+type ObservabilityState = {
+  metricsStorage: AsyncLocalStorage<MetricStore>;
+  /** One per bundled copy of `page-metrics.ts`: each holds its own React `cache()` slot. */
+  fallbackStoreLookups: Set<() => MetricStore | undefined>;
+  recentEntries: MetricEntry[];
+  loggingEnabled: boolean;
+};
+
+declare global {
+  // Next bundles this file once per route and layer (nine copies in a production build). Each
+  // copy with its own store meant the database, wired once to whichever copy built the
+  // container (the health check's), timed queries for route handlers only: every page and
+  // action logged `sqlCount: 0`. One state on globalThis, shared by every copy.
+  var __tcgObservability: ObservabilityState | undefined;
+}
+
+const state: ObservabilityState = (globalThis.__tcgObservability ??= {
+  metricsStorage: new AsyncLocalStorage<MetricStore>(),
+  fallbackStoreLookups: new Set(),
+  recentEntries: [],
+  loggingEnabled: true,
+});
+const { metricsStorage, recentEntries } = state;
 const perfLogger = createLogger("perf");
 
 function activeStore(): MetricStore | undefined {
-  return metricsStorage.getStore() ?? fallbackStoreLookup?.();
+  const store = metricsStorage.getStore();
+  if (store !== undefined) return store;
+  for (const lookup of state.fallbackStoreLookups) {
+    const found = lookup();
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 // Every log line written during a page, action or tool call says which one, which request and
@@ -85,10 +110,12 @@ setLogContextSource(() => {
 /**
  * Register a fallback lookup for the active metric store when `AsyncLocalStorage` has none
  * (used by `page-metrics.ts` with React `cache()`, since `enterWith()` inside an async helper
- * does not survive back to the caller after `await`).
+ * does not survive back to the caller after `await`). Every bundled copy registers its own;
+ * `null` forgets them all (tests).
  */
 export function registerFallbackMetricStore(lookup: (() => MetricStore | undefined) | null): void {
-  fallbackStoreLookup = lookup;
+  if (lookup === null) state.fallbackStoreLookups.clear();
+  else state.fallbackStoreLookups.add(lookup);
 }
 
 /** The page, action or tool call running now, if any: its label, request and player. */
@@ -188,7 +215,7 @@ function pushRecentEntry(entry: MetricEntry): void {
 
 /** Enable or disable console perf logging globally (composition roots disable it in test mode). */
 export function setMetricsLogging(enabled: boolean): void {
-  loggingEnabled = enabled;
+  state.loggingEnabled = enabled;
 }
 
 /** Record a database query timing into the active async operation, if one exists. */
@@ -271,7 +298,7 @@ function finishStore(store: MetricStore, snapshot: MetricEntry | undefined, log:
   // too; the outcomes table (design doc 78, step 3) will count those instead.
   const shouldLog =
     log &&
-    loggingEnabled &&
+    state.loggingEnabled &&
     (entry.wallMs >= SLOW_WALL_MS ||
       entry.sqlCount >= HIGH_SQL_COUNT ||
       entry.repeatedSqlCount >= REPEATED_SQL_COUNT);

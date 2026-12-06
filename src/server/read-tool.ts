@@ -3,6 +3,7 @@ import { allows, type Actor, type Scope } from "@/modules/accounts";
 import type { Capabilities } from "./composition/capabilities";
 import { getContainer } from "./composition/container";
 import type { Reads } from "./composition/reads";
+import { setMetricUser } from "./observability";
 
 /** Who is calling a tool endpoint, what their token may do, and what the app can do for them. */
 export type ToolRequest = Readonly<{
@@ -23,6 +24,8 @@ export async function readTool(request: Request): Promise<ToolRequest | null> {
   const { capabilities, reads } = getContainer();
   const found = await capabilities.accounts.actorFromToken(request.headers.get("authorization"));
   if (found === null) return null;
+  // The tool call's log lines and captured errors name the player, like a page's do.
+  setMetricUser(found.actor.userId);
   return {
     actor: found.actor,
     scopes: found.scopes,

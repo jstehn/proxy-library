@@ -90,12 +90,16 @@ export function makeErrorRecorder(dependencies: ErrorRecorderDependencies): Erro
           label: occurrence.context.label,
           build: occurrence.build,
         };
-        const existing = await errorGroups.statusForUpdate(occurrence.fingerprint);
+        let existing = await errorGroups.statusForUpdate(occurrence.fingerprint);
         if (existing === null) {
-          await errorGroups.createGroup(occurrence, fields.title);
-          // One line per group, ever, for Grafana's "new error" rule (invariant 10).
-          logger.error("new error group", fields);
-          continue;
+          if (await errorGroups.createGroup(occurrence, fields.title)) {
+            // One line per group, ever, for Grafana's "new error" rule (invariant 10).
+            logger.error("new error group", fields);
+            continue;
+          }
+          // The other process created it a moment ago: count this occurrence in it.
+          existing = await errorGroups.statusForUpdate(occurrence.fingerprint);
+          if (existing === null) continue;
         }
         const effect = statusAfterOccurrence(existing.status, occurrence.build);
         await errorGroups.addOccurrence(occurrence, effect.status);

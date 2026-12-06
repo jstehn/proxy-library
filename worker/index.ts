@@ -14,10 +14,15 @@ import {
   valueProducts,
 } from "./commands/sync";
 import { createLogger } from "@/shared/logger";
-import { createWorkerContainer } from "./container";
+import { createWorkerContainer, type WorkerContainer } from "./container";
 import { print } from "./print";
 
 const logger = createLogger("worker");
+// How long a crashing worker waits for its queued errors to be stored before it exits anyway.
+const CRASH_FLUSH_MS = 5_000;
+
+/** The running command's container: a crash stores its error through it before exiting. */
+let running: WorkerContainer | null = null;
 
 const COMMANDS: Record<string, Command> = {
   health,
@@ -44,6 +49,7 @@ async function main(name: string | undefined) {
     return;
   }
   const container = createWorkerContainer();
+  running = container;
   try {
     await command(container);
   } catch (error) {
@@ -57,6 +63,7 @@ async function main(name: string | undefined) {
     });
     throw error;
   } finally {
+    running = null;
     await container.close();
   }
 }
@@ -68,7 +75,26 @@ function exitAfter(message: string, error: unknown): never {
   logger.error(message, { command: process.argv[2], error });
   process.exit(1);
 }
-process.on("unhandledRejection", (reason) => exitAfter("unhandled promise rejection", reason));
-process.on("uncaughtException", (error) => exitAfter("uncaught exception", error));
+
+/**
+ * A crash outside any job's `catch`: stored as an error group too, and so are the errors still
+ * queued (a draft timer that failed a second ago), before the process exits.
+ */
+function crash(message: string, error: unknown): void {
+  const container = running;
+  if (container === null) exitAfter(message, error);
+  container.errorRecorder.capture(error, {
+    source: "worker",
+    label: `crash:${process.argv[2] ?? "worker"}`,
+    requestId: null,
+    userId: null,
+    path: null,
+  });
+  logger.error(message, { command: process.argv[2], error });
+  const waited = new Promise<void>((resolve) => setTimeout(resolve, CRASH_FLUSH_MS));
+  void Promise.race([container.errorRecorder.flush(), waited]).finally(() => process.exit(1));
+}
+process.on("unhandledRejection", (reason) => crash("unhandled promise rejection", reason));
+process.on("uncaughtException", (error) => crash("uncaught exception", error));
 
 main(process.argv[2]).catch((error: unknown) => exitAfter("worker command failed", error));

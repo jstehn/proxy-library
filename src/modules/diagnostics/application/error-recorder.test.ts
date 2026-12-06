@@ -106,6 +106,35 @@ describe("makeErrorRecorder", () => {
     expect(first.errorGroups.groups.get(fingerprint)?.status).toEqual({ kind: "open" });
   });
 
+  it("counts an occurrence in a group another process created a moment earlier", async () => {
+    const app = setup();
+    const worker = makeErrorRecorder({
+      unitOfWork: inMemoryUnitOfWork({ errorGroups: app.errorGroups }),
+      clock: fixedClock("2026-12-02T10:00:00Z"),
+      logger: recordingLogger(),
+      build: "abc1234",
+    });
+    // One bug, thrown in both processes (same stack, so the same fingerprint). The app looked
+    // first and saw no group; then the worker created it before the app's insert.
+    const thrown = new Error("boom");
+    const statusForUpdate = app.errorGroups.statusForUpdate.bind(app.errorGroups);
+    let looks = 0;
+    app.errorGroups.statusForUpdate = async (fingerprint) => {
+      looks += 1;
+      if (looks === 1) {
+        worker.capture(thrown, CONTEXT);
+        await worker.flush();
+        return null;
+      }
+      return statusForUpdate(fingerprint);
+    };
+    app.recorder.capture(thrown, CONTEXT);
+    await app.recorder.flush();
+    expect([...app.errorGroups.groups.values()][0]?.count).toBe(2);
+    expect(app.errorGroups.occurrences).toHaveLength(2);
+    expect(app.linesSaying("new error group")).toHaveLength(0);
+  });
+
   it("logs and drops a batch the database refuses, without throwing", async () => {
     const { errorGroups, recorder, linesSaying } = setup();
     errorGroups.createGroup = async () => {

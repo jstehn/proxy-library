@@ -66,6 +66,52 @@ describe("createLogger", () => {
     expect(String(lines[0]?.note)).toHaveLength(500);
   });
 
+  it("hides whole secret words only, and never booleans", () => {
+    const lines = captureLines();
+    createLogger("auth").info("checked", {
+      accessToken: "pl_abc",
+      api_key: "k",
+      "e-mail": "someone@example.com",
+      inputTokens: 1234,
+      mustChangePassword: true,
+    });
+    expect(lines[0]).toMatchObject({
+      accessToken: "[redacted]",
+      api_key: "[redacted]",
+      "e-mail": "[redacted]",
+      inputTokens: 1234,
+      mustChangePassword: true,
+    });
+  });
+
+  it("never throws, whatever the fields hold", () => {
+    const lines = captureLines();
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const logger = createLogger("test");
+    expect(() => logger.warn("odd values", { count: BigInt(10), thing: cyclic })).not.toThrow();
+    expect(lines[0]).toMatchObject({ count: "10", thing: "[unserializable]" });
+  });
+
+  it("writes an error under any field name as name, message and stack", () => {
+    const lines = captureLines();
+    createLogger("test").warn("refused", { reason: new TypeError("boom") });
+    expect(lines[0]?.reason).toMatchObject({ name: "TypeError", message: "boom" });
+  });
+
+  it("doesn't look at the fields of a line below the level", () => {
+    captureLines("info");
+    let looked = 0;
+    const watched = {
+      toJSON() {
+        looked += 1;
+        return "x";
+      },
+    };
+    createLogger("test").debug("quiet", { watched } as never);
+    expect(looked).toBe(0);
+  });
+
   it("carries the fields of `.with(...)`", () => {
     const lines = captureLines();
     createLogger("drafts.timers").with({ draftId: 7 }).error("failed", { seat: 2 });
@@ -102,7 +148,7 @@ describe("log context", () => {
 });
 
 describe("serializeError", () => {
-  it("keeps a Postgres error's code, table and constraint, and none of its client", () => {
+  it("keeps a Postgres error's code, table and constraint, and none of its client or values", () => {
     const pgError = Object.assign(new Error("duplicate key value violates unique constraint"), {
       name: "DatabaseError",
       code: "23505",
@@ -121,6 +167,7 @@ describe("serializeError", () => {
     });
     expect(Object.keys(serialized)).not.toContain("client");
     expect(Object.keys(serialized)).not.toContain("severity");
+    expect(Object.keys(serialized)).not.toContain("detail");
   });
 
   it("follows the cause chain three levels deep", () => {

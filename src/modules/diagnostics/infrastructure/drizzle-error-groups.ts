@@ -53,18 +53,27 @@ export function drizzleErrorGroups(db: DbExecutor): ErrorGroupRepository {
     },
 
     async createGroup(first, title) {
-      await db.insert(errorGroups).values({
-        fingerprint: first.fingerprint,
-        source: first.context.source,
-        title: title.slice(0, 300),
-        firstSeenAt: first.occurredAt,
-        lastSeenAt: first.occurredAt,
-        count: 1,
-        status: "open",
-        firstBuild: first.build,
-        lastBuild: first.build,
-      });
+      // `statusForUpdate` locks nothing for a group that doesn't exist yet, so the app and the
+      // worker can both get here for one new fingerprint. The second waits for the first's
+      // transaction, inserts nothing, and adds its occurrence to the group instead.
+      const created = await db
+        .insert(errorGroups)
+        .values({
+          fingerprint: first.fingerprint,
+          source: first.context.source,
+          title: title.slice(0, 300),
+          firstSeenAt: first.occurredAt,
+          lastSeenAt: first.occurredAt,
+          count: 1,
+          status: "open",
+          firstBuild: first.build,
+          lastBuild: first.build,
+        })
+        .onConflictDoNothing()
+        .returning({ fingerprint: errorGroups.fingerprint });
+      if (created.length === 0) return false;
       await db.insert(errorOccurrences).values(occurrenceRow(first));
+      return true;
     },
 
     async addOccurrence(occurrence, status) {
