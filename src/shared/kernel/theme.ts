@@ -24,6 +24,7 @@ export const THEME_IDS = [
   "lorwyn",
   "kaladesh",
   "strixhaven",
+  "zendikar",
 ] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];

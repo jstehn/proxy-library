@@ -15,6 +15,7 @@ import {
   phyrexiaTheme,
   ravnicaTheme,
   therosTheme,
+  zendikarTheme,
 } from "./presets/planes-wave2";
 import type { ThemeCategory, ThemeDefinition } from "./types";
 
@@ -41,6 +42,7 @@ const THEME_REGISTRY: Readonly<Record<ThemeId, ThemeDefinition>> = {
   lorwyn: lorwynTheme,
   kaladesh: kaladeshTheme,
   strixhaven: strixhavenTheme,
+  zendikar: zendikarTheme,
 };
 
 const ALL_THEMES: readonly ThemeDefinition[] = THEME_IDS.map((id) => THEME_REGISTRY[id]);

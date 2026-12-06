@@ -81,7 +81,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`${FONT_VARIABLES} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
-        <ThemeBackdrop backdrop={backdrop} />
+        <ThemeBackdrop themeId={theme.id} backdrop={backdrop} />
         <a href="#main-content" className={SKIP_LINK}>
           Skip to content
         </a>
