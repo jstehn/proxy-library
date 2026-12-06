@@ -48,6 +48,7 @@ export function presentChangePreview(
       pips: preview.before.stats.pips,
       sources: preview.before.stats.sources,
       value: money(preview.before.stats.priceCents),
+      cheapestValue: money(preview.before.stats.cheapestPriceCents),
       shortTotal: preview.before.shortTotal,
     },
     after: {
@@ -59,6 +60,7 @@ export function presentChangePreview(
       pips: preview.after.stats.pips,
       sources: preview.after.stats.sources,
       value: money(preview.after.stats.priceCents),
+      cheapestValue: money(preview.after.stats.cheapestPriceCents),
       shortTotal: preview.after.shortTotal,
     },
     priceDelta: money(preview.priceDeltaCents),

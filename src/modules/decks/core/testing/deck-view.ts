@@ -33,6 +33,7 @@ export function aLine(name: string, overrides: Partial<DeckLine> = {}): DeckLine
     text: "",
     isGameChanger: false,
     priceCents: 25,
+    cheapestPriceCents: overrides.cheapestPriceCents ?? overrides.priceCents ?? 25,
     setCode: "tst",
     collectorNumber: "1",
     rarity: "common",

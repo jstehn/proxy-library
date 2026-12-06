@@ -196,8 +196,13 @@ function includedSections(
   const played = view.lines;
   const sections: Record<string, unknown> = {};
   if (wanted.has("prices")) {
+    const pricedStats = fullPayload.stats as {
+      value: { text: string };
+      cheapestValue: { text: string };
+    };
     sections.prices = {
-      value: (fullPayload.stats as { value: { text: string } }).value.text,
+      value: pricedStats.value.text,
+      cheapestValue: pricedStats.cheapestValue.text,
       cards: Object.fromEntries(
         played.flatMap((line) =>
           line.priceCents === null || line.isBasicLand

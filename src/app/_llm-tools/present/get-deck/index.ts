@@ -151,6 +151,7 @@ function deckCardDetails(view: DeckView, names: readonly string[]): Record<strin
           }
         : {}),
       price: moneyOrNull(line.priceCents),
+      cheapestPrice: moneyOrNull(line.cheapestPriceCents),
     }));
   });
   return {

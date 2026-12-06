@@ -4,7 +4,7 @@ import type { BracketFlag } from "@/shared/mtg";
 import { formatRules } from "../domain/format-rules";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { type DbExecutor, latestPrice } from "@/shared/db";
+import { type DbExecutor, latestPrice, latestPriceRows } from "@/shared/db";
 import { UserId } from "@/shared/kernel";
 import { ColorSchema, FinishSchema, type Tag, type Theme } from "@/shared/mtg";
 import { BOARDS, DeckId, FORMATS, GROUPINGS, type Deck } from "../domain/deck";
@@ -105,6 +105,7 @@ export async function deckView(
     theme_tags: Theme[];
     leader_themes: Theme[];
     price_cents: number | null;
+    cheapest_price_cents: number | null;
     set_code: string;
     collector_number: string;
     rarity: string;
@@ -153,6 +154,13 @@ export async function deckView(
                group by e2.oracle_id, e2.deck_id) used
         join decks other on other.id = used.deck_id
        group by used.oracle_id
+    ),
+    cheapest_prices as (
+      select p.oracle_id, min(latest.usd_cents) as cheapest_price_cents
+        from printings p
+        join lateral ${latestPriceRows("p.id")} latest on true
+       where p.oracle_id in (select oracle_id from deck_oracles)
+       group by p.oracle_id
     )
     select e.oracle_id, e.board, e.quantity, e.printing_id as pinned_printing, e.finish as pinned_finish,
            e.heading, e.note, e.tags, e.role, e.pinned, shown.id as printing_id,
@@ -169,6 +177,7 @@ export async function deckView(
              `coalesce(e.finish, owned_finish.finish,
                     case when 'nonfoil' = any(shown.finishes) then 'nonfoil' else shown.finishes[1] end)`,
            )} as price_cents,
+           cp.cheapest_price_cents,
            shown.set_code, shown.collector_number, shown.rarity,
            shown.edhrec_rank,
            (select array_agg(distinct keyword) from printings kp cross join unnest(kp.keywords) as keyword
@@ -185,6 +194,7 @@ export async function deckView(
       left join card_features cf on cf.oracle_id = e.oracle_id
       left join owned_totals ot on ot.oracle_id = e.oracle_id
       left join other_uses ou on ou.oracle_id = e.oracle_id
+      left join cheapest_prices cp on cp.oracle_id = e.oracle_id
       -- The newest printing carries the current rules facts (legalities, identity).
       join lateral (
         select p.type_line ~ '^Basic\\y.*\\yLand\\y' as is_basic_land,
@@ -272,6 +282,8 @@ export async function deckView(
       isGameChanger: row.is_game_changer,
       bracketFlags: bracketFlagsOf(row.is_game_changer, row.bracket_flags),
       priceCents: row.price_cents === null ? null : Number(row.price_cents),
+      cheapestPriceCents:
+        row.cheapest_price_cents === null ? null : Number(row.cheapest_price_cents),
       setCode: row.set_code,
       collectorNumber: row.collector_number,
       rarity: row.rarity,

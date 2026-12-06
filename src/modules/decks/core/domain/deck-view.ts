@@ -59,6 +59,8 @@ export type DeckLine = DeckCount &
     signals: SignalIO;
     /** Latest market price of one copy in its finish, in cents, if known. */
     priceCents: number | null;
+    /** Latest market price of one copy at its cheapest printing and finish, in cents, if known. */
+    cheapestPriceCents: number | null;
     setCode: string;
     collectorNumber: string;
     /** The shown printing's rarity, for the cut ranking's tie-break (design doc 32). */

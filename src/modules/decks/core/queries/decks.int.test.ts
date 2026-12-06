@@ -190,6 +190,23 @@ describe("your most special copy", () => {
     expect(await picks(BEZA)).toEqual(everywhere(plain, "nonfoil"));
   });
 
+  it("reports each card's cheapest printing price alongside the shown printing's price", async () => {
+    const plain = await printing("BLB", "2");
+    const promo = await printing("PBLB", "2p");
+    await own(promo, "foil", 1);
+    await price(promo, "foil", 4000);
+    await price(plain, "nonfoil", 150);
+    const deckId = await newDeck();
+    await decks.importList(jack, { deckId, text: `1 ${BEZA}` });
+    const view = await deckView(db, jack.userId, deckId);
+    expect(view?.lines[0]).toMatchObject({
+      printingId: promo,
+      finish: "foil",
+      priceCents: 4000,
+      cheapestPriceCents: 150,
+    });
+  });
+
   it("with equal prices, prefers a foil, then a special frame (a promo)", async () => {
     const plain = await printing("BLB", "2");
     const promo = await printing("PBLB", "2p");

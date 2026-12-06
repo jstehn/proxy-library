@@ -3,7 +3,7 @@ import { bracketFlagsOf } from "@/modules/decks/core/client";
 import type { BracketFlag } from "@/shared/mtg";
 import { eq, sql } from "drizzle-orm";
 import { parseList } from "@/shared/card-search";
-import { type DbExecutor, latestPrice } from "@/shared/db";
+import { type DbExecutor, latestPrice, latestPriceRows } from "@/shared/db";
 import { featureArray, signalIO } from "@/modules/catalog/cards/queries/search-sql";
 import { type UserId } from "@/shared/kernel";
 import { ColorSchema, type Tag, type Theme } from "@/shared/mtg";
@@ -64,6 +64,7 @@ export function lineToPreview(line: DeckLine, rules: CardRules): PreviewLine {
     themes: line.themes,
     signals: line.signals,
     priceCents: line.priceCents,
+    cheapestPriceCents: line.cheapestPriceCents,
     text: line.text,
     isGameChanger: line.isGameChanger,
     bracketFlags: line.bracketFlags,
@@ -98,6 +99,7 @@ export async function loadCardsForPreview(
     signals: SignalIO;
     theme_tags: Theme[];
     price_cents: number | null;
+    cheapest_price_cents: number | null;
     is_basic_land: boolean;
     face_text: string;
     has_power_toughness: boolean;
@@ -111,6 +113,13 @@ export async function loadCardsForPreview(
   }>(sql`
     with wanted as (
       select unnest(${sql.param(unique)}::text[]) as oracle_id
+    ),
+    cheapest_prices as (
+      select p.oracle_id, min(latest.usd_cents) as cheapest_price_cents
+        from printings p
+        join lateral ${latestPriceRows("p.id")} latest on true
+       where p.oracle_id in (select oracle_id from wanted)
+       group by p.oracle_id
     )
     select w.oracle_id,
            shown.name, shown.type_line, shown.mana_value, shown.mana_cost, shown.produced_mana,
@@ -126,6 +135,7 @@ export async function loadCardsForPreview(
              `coalesce(owned_finish.finish,
                     case when 'nonfoil' = any(shown.finishes) then 'nonfoil' else shown.finishes[1] end)`,
            )} as price_cents,
+           cp.cheapest_price_cents,
            newest.is_basic_land, newest.face_text, newest.has_power_toughness,
            exists (select 1 from printings g
                     where g.oracle_id = w.oracle_id and g.is_game_changer) as is_game_changer,
@@ -133,6 +143,7 @@ export async function loadCardsForPreview(
            coalesce((select sum(c.quantity) from ${owned} c join printings p on p.id = c.printing_id
                       where p.oracle_id = w.oracle_id), 0)::int as owned
       from wanted w
+      left join cheapest_prices cp on cp.oracle_id = w.oracle_id
       join lateral (
         select p.type_line ~ '^Basic\\y.*\\yLand\\y' as is_basic_land,
                coalesce((select string_agg(f->>'text', ' ') from jsonb_array_elements(p.faces) f), '') as face_text,
@@ -186,6 +197,8 @@ export async function loadCardsForPreview(
       themes: row.theme_tags,
       signals: row.signals,
       priceCents: row.price_cents === null ? null : Number(row.price_cents),
+      cheapestPriceCents:
+        row.cheapest_price_cents === null ? null : Number(row.cheapest_price_cents),
       text: row.face_text,
       isGameChanger: row.is_game_changer,
       bracketFlags: bracketFlagsOf(row.is_game_changer, row.bracket_flags),

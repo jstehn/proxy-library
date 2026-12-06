@@ -69,6 +69,7 @@ export function provisionalLine(
     isGameChanger: card.isGameChanger,
     bracketFlags: card.bracketFlags,
     priceCents: card.priceCents,
+    cheapestPriceCents: card.priceCents,
     setCode: card.setCode,
     collectorNumber: card.collectorNumber,
     // Not in the grid's facts; the server's answer brings them (they only nudge the cut ranking).

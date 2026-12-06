@@ -87,6 +87,10 @@ export function StatsPanel(props: {
         />
         <Figure label="Other mana sources" value={String(stats.otherManaSources)} />
         <Figure label="Price" value={Cents.format(Cents.of(stats.priceCents))} />
+        <Figure
+          label="Cheapest printings"
+          value={Cents.format(Cents.of(stats.cheapestPriceCents))}
+        />
       </dl>
 
       <div className="flex flex-col gap-1">

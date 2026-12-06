@@ -123,6 +123,7 @@ export function fullDeckPayload(
       ...(line.isGameChanger ? { isGameChanger: true } : {}),
       ...(input.includeText ? { text: line.text } : {}),
       price: moneyOrNull(line.priceCents),
+      cheapestPrice: moneyOrNull(line.cheapestPriceCents),
     })),
     stats: {
       cardCount: stats.cardCount,
@@ -136,6 +137,7 @@ export function fullDeckPayload(
       sources: stats.sources,
       roles: stats.tags,
       value: money(stats.priceCents),
+      cheapestValue: money(stats.cheapestPriceCents),
       costToComplete: money(missingTotalCents),
     },
     formatRules: {

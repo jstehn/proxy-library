@@ -191,6 +191,8 @@ describe("the MCP server", () => {
         .flat()
         .join("\n"),
     ).not.toMatch(/exile/i);
+    expect(withPrices.prices.value).toMatch(/^\$/);
+    expect(withPrices.prices.cheapestValue).toMatch(/^\$/);
     expect(withPrices.prices.cards["Banishing Light"]).toMatch(/^\$/);
     expect(withPrices.ids["Banishing Light"]).toMatchObject({ oracleId: expect.any(String) });
 
@@ -475,6 +477,9 @@ describe("the maybeboard and disabled cut suggestions", () => {
     );
     expect(deck.stats.cardCount).toBe(13); // the maybeboard isn't counted
     expect(deck.shortList).not.toContain("Agate Assault");
+    expect(typeof deck.stats.value).toBe("number");
+    expect(typeof deck.stats.cheapestValue).toBe("number");
+    expect(deck.stats.cheapestValue).toBeLessThanOrEqual(deck.stats.value);
     expect(typeof deck.stats.costToComplete).toBe("number");
     expect(deck.toComplete.missingCopies).toBe(2);
     expect(deck.toComplete.total).toEqual(deck.stats.costToComplete);

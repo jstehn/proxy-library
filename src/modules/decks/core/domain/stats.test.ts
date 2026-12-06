@@ -35,6 +35,7 @@ describe("deckStats", () => {
       pips: { W: 0, U: 0, B: 0, R: 0, G: 0 },
       sources: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
       priceCents: 0,
+      cheapestPriceCents: 0,
       tags: { ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0, protection: 0 },
     });
   });
@@ -98,6 +99,57 @@ describe("deckStats", () => {
     expect(stats.pips).toEqual({ W: 7, U: 5, B: 0, R: 0, G: 0 });
     expect(stats.sources).toEqual({ W: 12, U: 3, B: 0, R: 0, G: 0, C: 1 });
     expect(stats.priceCents).toBe(10 * 5 + 2 * 100 + 150 + 3 * 20 + 4 * 10);
+    expect(stats.cheapestPriceCents).toBe(10 * 5 + 2 * 100 + 150 + 3 * 20 + 4 * 10);
+  });
+
+  it("computes value at cheapest printings separately from shown printing price", () => {
+    const stats = deckStats([
+      {
+        quantity: 1,
+        manaValue: 1,
+        typeLine: "Artifact",
+        board: "main",
+        priceCents: 2500,
+        cheapestPriceCents: 150,
+      },
+      {
+        quantity: 2,
+        manaValue: 2,
+        typeLine: "Instant",
+        board: "side",
+        priceCents: 400,
+        cheapestPriceCents: 50,
+      },
+      // Unpriced shown printing, priced cheaper printing.
+      {
+        quantity: 1,
+        manaValue: 3,
+        typeLine: "Sorcery",
+        board: "main",
+        priceCents: null,
+        cheapestPriceCents: 75,
+      },
+      // Explicitly unpriced card in all printings.
+      {
+        quantity: 1,
+        manaValue: 4,
+        typeLine: "Creature",
+        board: "main",
+        priceCents: null,
+        cheapestPriceCents: null,
+      },
+      // Maybeboard excluded from both.
+      {
+        quantity: 1,
+        manaValue: 5,
+        typeLine: "Enchantment",
+        board: "maybe",
+        priceCents: 999,
+        cheapestPriceCents: 100,
+      },
+    ]);
+    expect(stats.priceCents).toBe(2500 + 2 * 400);
+    expect(stats.cheapestPriceCents).toBe(150 + 2 * 50 + 75);
   });
 });
 

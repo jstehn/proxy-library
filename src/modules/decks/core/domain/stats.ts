@@ -35,6 +35,8 @@ export type StatsLine = DeckCount &
     producedMana?: readonly string[];
     /** Market price of one copy, in cents, if known. */
     priceCents?: number | null;
+    /** Market price of one copy at its cheapest printing and finish, in cents, if known. */
+    cheapestPriceCents?: number | null;
     /** Rules text of every face, for themes (design doc 20). */
     text?: string;
     /** What job the card does in a deck (the catalog's card features). Missing: no tags. */
@@ -86,6 +88,8 @@ export type DeckStats = Readonly<{
   sources: Readonly<Record<ManaSource, number>>;
   /** The whole deck's market value, sideboard included, in cents (unknown prices count 0). */
   priceCents: number;
+  /** The whole deck's value at each card's cheapest printing, sideboard included, in cents. */
+  cheapestPriceCents: number;
   /** Cards (main deck and commander) with each role; a card with two roles counts in both. */
   tags: Readonly<Record<Tag, number>>;
 }>;
@@ -124,12 +128,18 @@ export function deckStats(lines: readonly StatsLine[]): DeckStats {
   let lands = 0;
   let otherManaSources = 0;
   let priceCents = 0;
+  let cheapestPriceCents = 0;
   const tags = Object.fromEntries(TAGS.map((tag) => [tag, 0])) as Record<Tag, number>;
 
   for (const line of lines) {
     // The maybeboard is counted nowhere; the sideboard only in count, limits, and deck's value.
     if (!isCounted(line.board)) continue;
     priceCents += (line.priceCents ?? 0) * line.quantity;
+    const cheapest =
+      line.cheapestPriceCents === undefined
+        ? (line.priceCents ?? 0)
+        : (line.cheapestPriceCents ?? 0);
+    cheapestPriceCents += cheapest * line.quantity;
     if (line.board === "side") sideboardCount += line.quantity;
     if (!isPlayed(line.board)) continue;
     cardCount += line.quantity;
@@ -165,6 +175,7 @@ export function deckStats(lines: readonly StatsLine[]): DeckStats {
     pips,
     sources,
     priceCents,
+    cheapestPriceCents,
     tags,
   };
 }

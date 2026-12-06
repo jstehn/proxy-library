@@ -26,6 +26,7 @@ export function testDeckLine(overrides: Partial<DeckLine> & { name: string }): D
     bracketFlags: [],
     signals: { makes: [], uses: [] },
     priceCents: 100,
+    cheapestPriceCents: overrides.cheapestPriceCents ?? overrides.priceCents ?? 100,
     setCode: "m21",
     collectorNumber: "1",
     rarity: "common",
