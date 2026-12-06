@@ -63,6 +63,9 @@ const MAX_SQL_LENGTH = 160;
 const MAX_CLIENT_LENGTH = 80;
 const REPEATED_SQL_COUNT = 5;
 const MAX_DISTINCT_STATEMENTS = 200;
+/** One statement this slow gets its own line, whatever the operation's totals. */
+const SLOW_QUERY_MS = 200;
+const MAX_SLOW_SQL_LENGTH = 400;
 
 type ObservabilityState = {
   metricsStorage: AsyncLocalStorage<MetricStore>;
@@ -88,6 +91,7 @@ const state: ObservabilityState = (globalThis.__tcgObservability ??= {
 });
 const { metricsStorage, recentEntries } = state;
 const perfLogger = createLogger("perf");
+const slowQueryLogger = createLogger("perf.query");
 
 function activeStore(): MetricStore | undefined {
   const store = metricsStorage.getStore();
@@ -220,6 +224,14 @@ export function setMetricsLogging(enabled: boolean): void {
 
 /** Record a database query timing into the active async operation, if one exists. */
 export function recordQueryEvent(event: QueryTimingEvent): void {
+  // Logged even outside an operation (a worker job): the line's context says where it ran.
+  // `scripts/ops/perf-summary.sh --queries` groups these by statement.
+  if (state.loggingEnabled && event.durationMs >= SLOW_QUERY_MS) {
+    slowQueryLogger.info("slow query", {
+      durationMs: roundMs(event.durationMs),
+      sql: statementShape(event.sql).slice(0, MAX_SLOW_SQL_LENGTH),
+    });
+  }
   const store = activeStore();
   if (store === undefined) return;
   store.sqlCount += 1;

@@ -309,6 +309,43 @@ describe("observability", () => {
     configureLogging({ level: "silent", output: "json" });
   });
 
+  it("logs each slow statement on its own line, values stripped, with its operation", async () => {
+    const lines: Record<string, unknown>[] = [];
+    configureLogging({
+      level: "info",
+      output: "json",
+      destination: { write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>) },
+    });
+    const queryLines = () => lines.filter((line) => line.scope === "perf.query");
+
+    await runWithMetrics({ kind: "page", label: "page:/decks", log: false }, async () => {
+      recordQueryEvent({ durationMs: 199, sql: "SELECT 1", isTransactionControl: false });
+      recordQueryEvent({
+        durationMs: 412.34,
+        sql: "SELECT *\n  FROM decks WHERE owner_id = $1 AND name = 'Atraxa' LIMIT 20",
+        isTransactionControl: false,
+      });
+    });
+    expect(queryLines()).toEqual([
+      expect.objectContaining({
+        message: "slow query",
+        operation: "page:/decks",
+        durationMs: 412.3,
+        sql: "SELECT * FROM decks WHERE owner_id = ? AND name = ? LIMIT ?",
+      }),
+    ]);
+
+    lines.length = 0;
+    recordQueryEvent({ durationMs: 300, sql: "SELECT 2", isTransactionControl: false });
+    expect(queryLines()).toHaveLength(1);
+
+    lines.length = 0;
+    setMetricsLogging(false);
+    recordQueryEvent({ durationMs: 300, sql: "SELECT 3", isTransactionControl: false });
+    expect(queryLines()).toHaveLength(0);
+    configureLogging({ level: "silent", output: "json" });
+  });
+
   it("labels log lines written inside an operation with it, its request and its player", async () => {
     const lines: Record<string, unknown>[] = [];
     configureLogging({

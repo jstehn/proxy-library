@@ -240,6 +240,14 @@ scripts/ops/perf-summary.sh              # the last 3 days
 scripts/ops/perf-summary.sh "1 day ago"
 ```
 
+Any single statement that takes 200 ms or more also gets its own `slow query` line (scope
+`perf.query`), with its values stripped and the page, call or worker job it ran in. Group them by
+statement, from the app and the worker:
+
+```sh
+scripts/ops/perf-summary.sh --queries "1 day ago"
+```
+
 **Admin → Performance** shows the last 100 operations since the app started, plus Postgres's
 top statements when `pg_stat_statements` is on.
 
