@@ -183,3 +183,25 @@ export function deckStats(lines: readonly StatsLine[]): DeckStats {
 /** The roles that have a target to aim for; the rest are only counted. */
 export const TARGETED_TAGS = ["ramp", "draw", "removal", "wipe"] as const satisfies readonly Tag[];
 export type TargetedTag = (typeof TARGETED_TAGS)[number];
+
+/**
+ * Colors whose share of mana sources trails their share of colored pips by more than 8 percentage
+ * points. Only counts sources for colors the deck actually casts so "any color" dorks/altars don't
+ * dilute a mono-color deck's source share via unused colors.
+ */
+export function underservedColorsOf(stats: Pick<DeckStats, "pips" | "sources">): ManaColor[] {
+  const underserved: ManaColor[] = [];
+  const totalPips = COLORS.reduce((sum, color) => sum + stats.pips[color], 0);
+  const totalSources = COLORS.reduce(
+    (sum, color) => (stats.pips[color] > 0 ? sum + stats.sources[color] : sum),
+    0,
+  );
+  if (totalPips === 0 || totalSources === 0) return underserved;
+  for (const color of COLORS) {
+    if (stats.pips[color] === 0) continue;
+    const pipShare = stats.pips[color] / totalPips;
+    const sourceShare = stats.sources[color] / totalSources;
+    if (sourceShare + 0.08 < pipShare) underserved.push(color);
+  }
+  return underserved;
+}

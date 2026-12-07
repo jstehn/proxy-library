@@ -79,6 +79,9 @@ export function compactDeckPayload(
   const missingCopies = missingLines.reduce((sum, entry) => sum + entry.missing, 0);
   const primerText = (overview.profile?.primer ?? "").trim();
   const primerSections = primerText === "" ? [] : listPrimerSections(primerText);
+  const maybeCount = view.lines
+    .filter((line) => line.board === "maybe")
+    .reduce((sum, line) => sum + line.quantity, 0);
   const header: Record<string, unknown> = {
     deck: {
       id: view.deck.id,
@@ -93,6 +96,7 @@ export function compactDeckPayload(
         : {}),
       cards: stats.cardCount,
       ...(stats.sideboardCount ? { sideboard: stats.sideboardCount } : {}),
+      ...(maybeCount > 0 ? { maybeboard: maybeCount } : {}),
       lands: stats.lands,
       averageManaValue: stats.averageManaValue,
       ...(missingCopies > 0 ? { shortTotal: missingCopies } : {}),
@@ -120,13 +124,8 @@ export function compactDeckPayload(
       : {}),
     fingerprint: fullPayload.fingerprint,
   };
-  const maybeNames =
-    requestedBoards === null
-      ? view.lines.filter((line) => line.board === "maybe").map((line) => line.name)
-      : [];
   const otherProblems = problems.filter((problem) => problem.kind !== "Short").map(problemText);
   const footer: Record<string, unknown> = {
-    ...(maybeNames.length > 0 ? { maybe: maybeNames } : {}),
     stats: {
       curve: stats.curve,
       types: stats.types,
@@ -149,8 +148,8 @@ export function compactDeckPayload(
           },
         }
       : {}),
-    ...includedSections(view, input, fullPayload),
-    more: 'cards: [names] for full detail; primerSection: "<heading>|all" for primer alone; boards: ["maybe"] for maybeboard text; include: notes | primer | short | prices | ids | owners | tokens | odds | sources | legality | list | formatRules.',
+    ...includedSections(input, fullPayload, shownLines),
+    more: 'cards: [names] for full detail; primerSection: "<heading>|all" for primer alone; boards: ["maybe"] for maybeboard; include: notes | primer | short | prices | ids | owners | tokens | odds | sources | legality | list | formatRules.',
   };
   const budget =
     MAX_TOOL_RESPONSE_BYTES -
@@ -188,38 +187,57 @@ function shortLinesOf(view: DeckView, problems: readonly DeckProblem[]): ShortLi
 
 /** The extra sections the compact view was asked for with `include`. */
 function includedSections(
-  view: DeckView,
   input: PresentInput,
   fullPayload: Record<string, unknown>,
+  shownLines: readonly DeckLine[],
 ): Record<string, unknown> {
   const wanted = new Set(input.include);
-  const played = view.lines;
   const sections: Record<string, unknown> = {};
   if (wanted.has("prices")) {
     const pricedStats = fullPayload.stats as {
       value: { text: string };
       cheapestValue: { text: string };
     };
+    const priced = shownLines.filter(
+      (line) => !line.isBasicLand && (line.priceCents !== null || line.cheapestPriceCents !== null),
+    );
+    const priceEntry = (line: DeckLine) => ({
+      printing: line.priceCents !== null ? money(line.priceCents).text : null,
+      cheapest:
+        line.cheapestPriceCents !== null
+          ? money(line.cheapestPriceCents).text
+          : line.priceCents !== null
+            ? money(line.priceCents).text
+            : null,
+    });
+    const topExpensive = [...priced]
+      .sort(
+        (a, b) =>
+          (b.cheapestPriceCents ?? b.priceCents ?? 0) -
+            (a.cheapestPriceCents ?? a.priceCents ?? 0) ||
+          (b.priceCents ?? 0) - (a.priceCents ?? 0) ||
+          a.name.localeCompare(b.name),
+      )
+      .slice(0, 15)
+      .map((line) => ({ name: line.name, ...priceEntry(line) }));
     sections.prices = {
       value: pricedStats.value.text,
       cheapestValue: pricedStats.cheapestValue.text,
-      cards: Object.fromEntries(
-        played.flatMap((line) =>
-          line.priceCents === null || line.isBasicLand
-            ? []
-            : [[line.name, money(line.priceCents).text] as const],
-        ),
-      ),
+      topExpensive,
+      cards: Object.fromEntries(priced.map((line) => [line.name, priceEntry(line)])),
     };
   }
   if (wanted.has("ids")) {
     sections.ids = Object.fromEntries(
-      played.map((line) => [line.name, { oracleId: line.oracleId, printingId: line.printingId }]),
+      shownLines.map((line) => [
+        line.name,
+        { oracleId: line.oracleId, printingId: line.printingId },
+      ]),
     );
   }
   if (wanted.has("owners")) {
     sections.owners = Object.fromEntries(
-      played
+      shownLines
         .filter((line) => !line.isBasicLand)
         .map((line) => [
           line.name,

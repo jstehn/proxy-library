@@ -564,4 +564,16 @@ describe("token efficiency & bug fix bindings", () => {
       outcome: { ok: false, error: { kind: "InvalidInput" } },
     });
   });
+
+  it("edit_deck schema rejects notes longer than 200 characters", async () => {
+    const context = contextWith({});
+    const tooLong = await callTool(context, "edit_deck", {
+      deckId: 1,
+      changes: [{ card: "Sol Ring", note: "a".repeat(201) }],
+    });
+    expect(tooLong).toMatchObject({
+      kind: "problem",
+      problem: { kind: "InvalidInput" },
+    });
+  });
 });

@@ -175,7 +175,8 @@ describe("the MCP server", () => {
     const textLines: string[] = Object.values(withText.cards as Record<string, string[]>).flat();
     expect(textLines.find((line) => line.includes("Banishing Light"))).toMatch(/ — .*exile/i);
     expect(allLines.find((line) => line.includes("Plains"))).toBe("3 Plains · Basic Land — Plains");
-    expect(deck.maybe).toEqual(["Carrot Cake"]);
+    expect(deck.maybe).toBeUndefined();
+    expect(deck.deck.maybeboard).toBe(1);
     expect(deck.deck.shortTotal).toBeGreaterThan(0);
     expect(deck.short).toBeUndefined();
     expect(deck.prices).toBeUndefined();
@@ -193,8 +194,18 @@ describe("the MCP server", () => {
     ).not.toMatch(/exile/i);
     expect(withPrices.prices.value).toMatch(/^\$/);
     expect(withPrices.prices.cheapestValue).toMatch(/^\$/);
-    expect(withPrices.prices.cards["Banishing Light"]).toMatch(/^\$/);
+    expect(withPrices.prices.cards["Banishing Light"]).toMatchObject({
+      printing: expect.stringMatching(/^\$/),
+      cheapest: expect.stringMatching(/^\$/),
+    });
+    expect(withPrices.prices.cards["Carrot Cake"]).toBeUndefined();
+    expect(withPrices.prices.topExpensive[0]).toMatchObject({
+      name: expect.any(String),
+      printing: expect.stringMatching(/^\$/),
+      cheapest: expect.stringMatching(/^\$/),
+    });
     expect(withPrices.ids["Banishing Light"]).toMatchObject({ oracleId: expect.any(String) });
+    expect(withPrices.ids["Carrot Cake"]).toBeUndefined();
 
     const detail = await call(client, "get_deck", {
       deckId: created.deckId,

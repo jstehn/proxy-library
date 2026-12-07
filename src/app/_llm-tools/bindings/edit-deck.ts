@@ -3,6 +3,7 @@ import {
   DeckId,
   MAX_HEADING_LENGTH,
   MAX_HEADINGS,
+  MAX_NOTE_LENGTH,
   type ApplyPreviewError,
   type ReplaceListError,
   type ReplaceReport,
@@ -58,7 +59,11 @@ export const editDeckBinding = defineBinding({
             .optional()
             .describe("Target quantity (0 removes)."),
           board: z.enum(["main", "side", "commander", "maybe"]).default("main").describe("Board."),
-          note: z.string().max(400).optional().describe("Card note."),
+          note: z
+            .string()
+            .max(MAX_NOTE_LENGTH)
+            .optional()
+            .describe(`Card note (up to ${MAX_NOTE_LENGTH} characters; "" clears).`),
           heading: z.string().max(200).optional().describe("Custom heading."),
           tags: z.array(z.string().min(1).max(40)).max(20).optional().describe("Tags."),
           role: z.string().max(120).optional().describe("One-line role."),

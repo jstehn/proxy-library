@@ -127,6 +127,7 @@ export {
   TYPE_ORDER,
   colorPips,
   deckStats,
+  underservedColorsOf,
   isLand,
   mainType,
   type DeckStats,

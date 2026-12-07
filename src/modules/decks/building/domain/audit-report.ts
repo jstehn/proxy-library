@@ -1,6 +1,9 @@
 import type { Bracket, BracketRuleReason, Format, TargetedTag } from "@/modules/decks/core/client";
 import type { CardCastability, GoldfishReport } from "@/modules/decks/play/client";
 import type { DeckScore } from "@/modules/decks/scoring/client";
+import type { LandProfile } from "./land-profile";
+
+export type { LandProfile };
 
 // What the one-shot deck audit reports (legality, bracket, roles, mana, ownership, goldfish).
 // `queries/audit.ts` builds it; the types live here so the application layer can name them.
@@ -48,6 +51,7 @@ export type DeckAuditReport = Readonly<{
     underservedColors: readonly string[];
     averageCastOnCurvePct: number;
     strugglingSpells: readonly CardCastability[];
+    landProfile: LandProfile;
   };
   ownership: {
     ownedCards: number;

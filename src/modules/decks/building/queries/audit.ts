@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
 import { Cents, type UserId, seededRng } from "@/shared/kernel";
-import { COLORS } from "@/shared/mtg";
 import {
   isPlayed,
   bracketLine,
@@ -13,12 +12,14 @@ import {
   deckProblems,
   formatRules,
   deckStats,
+  underservedColorsOf,
   TARGETED_TAGS,
 } from "@/modules/decks/core/client";
 import { simulateCastOnCurve, library, simulateOpeningHands } from "@/modules/decks/play/client";
 import { decks } from "@/modules/decks/core/infrastructure/schema";
 import { lineToOptimizerCard, scoreDeck } from "@/modules/decks/scoring/client";
 import type { AuditFinding, AuditRoleStatus, DeckAuditReport } from "../domain/audit-report";
+import { summarizeLandProfile } from "../domain/land-profile";
 import { combosForDeck, deckView, withFeatures } from "@/modules/decks/core";
 import type { DeckView } from "@/modules/decks/core/client";
 
@@ -80,19 +81,7 @@ export async function auditDeckView(db: DbExecutor, view: DeckView): Promise<Dec
           return { tag, count, target, deficit: Math.max(0, target - count) };
         });
 
-  const underservedColors: string[] = [];
-  const totalPips = COLORS.reduce((s, c) => s + stats.pips[c], 0);
-  // Sum sources only for colors the deck actually casts so "any color" dorks/altars don't dilute
-  // a mono-color deck's source share via unused colors.
-  const totalSources = COLORS.reduce((s, c) => (stats.pips[c] > 0 ? s + stats.sources[c] : s), 0);
-  if (totalPips > 0 && totalSources > 0) {
-    for (const color of COLORS) {
-      if (stats.pips[color] === 0) continue;
-      const pipShare = stats.pips[color] / totalPips;
-      const sourceShare = stats.sources[color] / totalSources;
-      if (sourceShare + 0.08 < pipShare) underservedColors.push(color);
-    }
-  }
+  const underservedColors = underservedColorsOf(stats);
 
   let ownedCards = 0;
   let missingCards = 0;
@@ -122,11 +111,13 @@ export async function auditDeckView(db: DbExecutor, view: DeckView): Promise<Dec
     freeMulligan: formatRules(view.deck.format).freeFirstMulligan,
   });
 
-  const castability = simulateCastOnCurve(await withFeatures(db, view.lines), {
+  const featuredLines = await withFeatures(db, view.lines);
+  const castability = simulateCastOnCurve(featuredLines, {
     rng: seededRng(`audit-mana-${view.deck.id}`),
     trials: 400,
     profile: deckProfile,
   });
+  const landProfile = summarizeLandProfile(featuredLines);
 
   const findings: AuditFinding[] = [];
   if (problems.length > 0) {
@@ -229,6 +220,7 @@ export async function auditDeckView(db: DbExecutor, view: DeckView): Promise<Dec
         ...s,
         castOnCurvePct: Math.round(s.castOnCurvePct * 100),
       })),
+      landProfile,
     },
     ownership: {
       ownedCards,

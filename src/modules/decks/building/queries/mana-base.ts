@@ -5,6 +5,7 @@ import {
   resolveDeckProfileTargets,
   type DeckPlan,
   deckStats,
+  underservedColorsOf,
 } from "@/modules/decks/core/client";
 import type { BracketFlag } from "@/shared/mtg";
 import { featureArray } from "@/modules/catalog/cards/queries/search-sql";
@@ -19,6 +20,7 @@ import {
   type LandCandidate,
   type ManaBasePlanWithCastability,
 } from "../domain/mana-base";
+import { isRepeatablePainLand } from "../domain/land-profile";
 import { decks } from "@/modules/decks/core/infrastructure/schema";
 import { deckProfile } from "@/modules/decks/scoring/client";
 import { cheapestForSale, legalInFormat, notOwned, ownedPerCard } from "./candidate-pool";
@@ -74,6 +76,7 @@ function toCandidate(featuresOf: FeaturesOf, row: LandRow): LandCandidate {
     typeLine: row.type_line,
     entersTapped,
     helpsOpponents,
+    isPainLand: isRepeatablePainLand(row.face_text),
     producedMana: row.produced_mana ?? [],
     isBasicLand: row.is_basic_land,
     ownedCopies: Number(row.owned),
@@ -108,6 +111,7 @@ export async function landPoolsForDeck(
   );
   const pipColors = COLORS.filter((color) => stats.pips[color] > 0);
   const deckColors = pipColors.length > 0 ? pipColors : cmdColors;
+  const underservedColors = underservedColorsOf(stats);
   const profile = deckProfile(context.lines, context.format);
   const deckRoles = profile.gaps.map((gap) => gap.tag);
   const themes = [...new Set([...profile.themes, ...extraThemes])];
@@ -136,6 +140,7 @@ export async function landPoolsForDeck(
     db.execute<LandRow>(sql`
       with fits as (
         select p.oracle_id,
+               coalesce(p.produced_mana && ${textArray(underservedColors)}, false) as underserved_fit,
                (select count(*) from unnest(p.produced_mana) as made
                  where made = any(${textArray(deckColors)})) >= ${colorsWanted} as colors_fit,
                coalesce(${featureArray("role_tags")} && ${textArray(deckRoles)}, false) as role_fit,
@@ -143,14 +148,15 @@ export async function landPoolsForDeck(
           from printings p join card_sets s on s.code = p.set_code and s.is_enabled
          where ${playable} and ${notOwned(userId, context.usesRealCards)}
       ),
-    -- The best-fitting lands first (colours, then role, then theme), not an arbitrary few.
+    -- The best-fitting lands first (underserved colors, then duals, role, theme), not an arbitrary few.
     matching as (
       select oracle_id
-        from (select oracle_id, bool_or(colors_fit) as colors_fit, bool_or(role_fit) as role_fit,
+        from (select oracle_id, bool_or(underserved_fit) as underserved_fit,
+                     bool_or(colors_fit) as colors_fit, bool_or(role_fit) as role_fit,
                      bool_or(theme_fit) as theme_fit
                 from fits group by oracle_id) fit
-       where colors_fit or role_fit or theme_fit
-       order by colors_fit desc, role_fit desc, theme_fit desc, oracle_id
+       where underserved_fit or colors_fit or role_fit or theme_fit
+       order by underserved_fit desc, colors_fit desc, role_fit desc, theme_fit desc, oracle_id
        limit ${STORE_LIMIT}
     ),
     cheapest as (

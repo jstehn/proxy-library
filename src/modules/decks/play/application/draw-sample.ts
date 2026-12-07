@@ -116,7 +116,10 @@ const MISS_WORDS = { notDrawn: "not drawn", tooLittleMana: "too little mana" } a
 export function makeDrawSample(readers: DrawSampleReaders) {
   async function drawSample(request: DrawSampleRequest): Promise<Result<DrawSample, CastFailure>> {
     const { userId, deckId } = request;
-    const view = await readers.deckView(userId, deckId);
+    const [view, profile] = await Promise.all([
+      readers.deckView(userId, deckId),
+      request.cast !== undefined ? readers.profile(userId, deckId) : Promise.resolve(null),
+    ]);
     if (view === null) return err({ kind: "DeckNotFound" });
 
     const cards = library(view.lines);
@@ -152,9 +155,7 @@ export function makeDrawSample(readers: DrawSampleReaders) {
     };
     if (request.cast === undefined) return ok({ deckId, samples, odds });
 
-    const cast = await castCurves({
-      userId,
-      deckId,
+    const cast = castCurvesOf(view, profile, {
       cards: request.cast,
       onTheDraw: request.onTheDraw ?? false,
       lastTurn: request.lastTurn ?? 10,
@@ -190,10 +191,15 @@ export function castCurvesOf(
   if (cards.length < OPENING_HAND) return err({ kind: "DeckTooSmall", minimum: OPENING_HAND });
 
   const targets: CastTarget[] = [];
+  const seenTargets = new Set<string>();
   for (const name of request.cards) {
-    const target = castTarget(view, profile, name);
-    if (target === undefined) return err({ kind: "CastCardNotInDeck", name });
-    targets.push(target);
+    const resolved = castTargets(view, profile, name);
+    if (resolved.length === 0) return err({ kind: "CastCardNotInDeck", name });
+    for (const target of resolved) {
+      if (seenTargets.has(target.name)) continue;
+      seenTargets.add(target.name);
+      targets.push(target);
+    }
   }
   const rule = {
     policy: COMMANDER_KEEP,
@@ -234,35 +240,34 @@ function describeCurve(curve: CastCurve): CastReport["cards"][number] {
   };
 }
 
-/** The card to cast (or the commander), with cost reducers the deck declares counted. */
-function castTarget(
-  view: CastDeckView,
-  profile: DeckPlan | null,
-  name: string,
-): CastTarget | undefined {
+/** The card(s) to cast (or all commanders, including partners), with cost reducers counted. */
+function castTargets(view: CastDeckView, profile: DeckPlan | null, name: string): CastTarget[] {
   const wanted = name.trim().toLowerCase();
-  const line =
+  const lines =
     wanted === COMMANDER_WORD
-      ? view.lines.find((candidate) => candidate.board === "commander")
-      : view.lines.find((candidate) => candidate.name.toLowerCase() === wanted);
-  if (line === undefined) return undefined;
+      ? view.lines.filter((candidate) => candidate.board === "commander")
+      : view.lines.filter((candidate) => candidate.name.toLowerCase() === wanted).slice(0, 1);
+  if (lines.length === 0) return [];
   const commanderNames = view.lines.filter((l) => l.board === "commander").map((l) => l.name);
-  const manaValue = effectiveManaValue(
-    line.manaValue ?? 0,
-    {
+  const commanderProfile = commanderOnlyProfile(profile ?? undefined, commanderNames);
+  return lines.map((line) => {
+    const manaValue = effectiveManaValue(
+      line.manaValue ?? 0,
+      {
+        typeLine: line.typeLine,
+        manaCost: line.manaCost,
+        isBlitz: line.keywords.includes("Blitz"),
+        isCommander: line.board === "commander",
+      },
+      commanderProfile,
+      0,
+    );
+    return {
+      name: line.name,
       typeLine: line.typeLine,
-      manaCost: line.manaCost,
-      isBlitz: line.keywords.includes("Blitz"),
-      isCommander: line.board === "commander",
-    },
-    commanderOnlyProfile(profile ?? undefined, commanderNames),
-    0,
-  );
-  return {
-    name: line.name,
-    typeLine: line.typeLine,
-    manaValue,
-    pips: parseCost(line.manaCost).pips,
-    mustDraw: line.board !== "commander",
-  };
+      manaValue,
+      pips: parseCost(line.manaCost).pips,
+      mustDraw: line.board !== "commander",
+    };
+  });
 }

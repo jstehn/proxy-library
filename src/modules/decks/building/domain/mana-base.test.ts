@@ -322,3 +322,39 @@ describe("planManaBase invariants", () => {
     );
   });
 });
+
+describe("color-aware considerBuying and painlands", () => {
+  it("prioritizes lands fixing underserved colors and skips colorless utility lands when a color is underserved", () => {
+    // White is heavily underserved (30 W pips, only 4 W sources vs 25 G sources).
+    const lines: ProfileLine[] = [
+      spell("{1}{W}", 2, 30),
+      spell("{1}{G}", 2, 30),
+      deckLand(["G"], 25),
+      deckLand(["W"], 4),
+    ];
+    const result = plan({
+      lines,
+      deckThemes: ["tokens"],
+      store: [
+        land("Captivating Cave", { producedMana: ["C"], themes: ["tokens"], priceCents: 10 }),
+        land("Temple Garden", {
+          producedMana: ["G", "W"],
+          entersTapped: "sometimes",
+          priceCents: 1200,
+        }),
+        land("Bountiful Promenade", {
+          producedMana: ["G", "W"],
+          entersTapped: "never",
+          priceCents: 1500,
+        }),
+        land("Brushland", { producedMana: ["C", "G", "W"], isPainLand: true, priceCents: 300 }),
+      ],
+    });
+    const names = result.considerBuying.map((entry) => entry.card.name);
+    expect(names).not.toContain("Captivating Cave");
+    expect(names[0]).toBe("Bountiful Promenade");
+    expect(names.indexOf("Bountiful Promenade")).toBeLessThan(names.indexOf("Brushland"));
+    const brushland = result.considerBuying.find((entry) => entry.card.name === "Brushland");
+    expect(brushland?.reasons).toContainEqual({ kind: "drawback", note: "Costs life each tap" });
+  });
+});

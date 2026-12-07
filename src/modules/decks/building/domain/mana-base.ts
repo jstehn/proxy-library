@@ -5,6 +5,7 @@ import {
   formatRules,
   colorPips,
   deckStats,
+  underservedColorsOf,
   type DeckStats,
   type ProfileLine,
 } from "@/modules/decks/core/client";
@@ -37,6 +38,8 @@ export type LandCandidate = Pick<CardIdentity, "oracleId"> &
     /** From the card features (design doc 66). */
     entersTapped: EntersTapped;
     helpsOpponents: boolean;
+    /** Repeatedly deals damage or costs life when tapped for colored mana. */
+    isPainLand?: boolean;
   }>;
 
 /** Why the land target moved away from the format's usual count. */
@@ -117,11 +120,14 @@ const BASIC_EQUIVALENT = 2;
 const LAND_WEIGHTS = {
   /** A short color it makes: this much, plus up to 1 more the shorter the color is. */
   shortColor: 2,
+  /** Extra weight for a color whose source share trails its pip share. */
+  underservedColor: 3,
   /** A deck color it makes that isn't short. */
   otherColor: 1,
   makesDeckColor: 3,
   utility: 3,
   helpsOpponent: -4,
+  painLand: -1,
   alwaysTapped: -2,
   sometimesTapped: -1,
 } as const;
@@ -224,11 +230,12 @@ export function planManaBase(input: ManaBaseInput): ManaBasePlan {
   );
   const deckColors = sources.map((source) => source.color);
   const targets = new Map(sources.map((source) => [source.color, source.target]));
+  const underserved = new Set(underservedColorsOf(stats));
   const needed = Math.max(0, target.lands - stats.lands);
 
-  const picks = pickNonBasics(input, needed, gaps, deckColors, targets);
+  const picks = pickNonBasics(input, needed, gaps, deckColors, targets, underserved);
   const pickedCount = picks.reduce((sum, pick) => sum + pick.quantity, 0);
-  const considerBuying = rankStoreLands(input, gaps, deckColors, targets);
+  const considerBuying = rankStoreLands(input, gaps, deckColors, targets, underserved);
   const basics = fillBasics(input, needed - pickedCount, gaps, stats, deckColors);
 
   return {
@@ -254,6 +261,7 @@ function scoreLand(
   gaps: Gaps,
   deckColors: readonly ManaColor[],
   targets: ReadonlyMap<ManaColor, number>,
+  underserved: ReadonlySet<ManaColor>,
 ): Scored {
   let score = 0;
   const reasons: LandReason[] = [];
@@ -261,12 +269,15 @@ function scoreLand(
   for (const color of deckColors) {
     if (!card.producedMana.includes(color)) continue;
     const gap = gaps.get(color) ?? 0;
+    const isUnderserved = underserved.has(color);
     if (gap > 0) {
       score += LAND_WEIGHTS.shortColor + gap / (targets.get(color) ?? gap);
       fixes.push(color);
     } else {
       score += LAND_WEIGHTS.otherColor;
+      if (isUnderserved) fixes.push(color);
     }
+    if (isUnderserved) score += LAND_WEIGHTS.underservedColor;
   }
   // A colorless deck's only color is colorless mana.
   if (deckColors.length === 0 && card.producedMana.includes("C")) score += LAND_WEIGHTS.otherColor;
@@ -279,6 +290,10 @@ function scoreLand(
   if (card.helpsOpponents) {
     score += LAND_WEIGHTS.helpsOpponent;
     reasons.push({ kind: "drawback", note: "Helps opponents" });
+  }
+  if (card.isPainLand) {
+    score += LAND_WEIGHTS.painLand;
+    reasons.push({ kind: "drawback", note: "Costs life each tap" });
   }
 
   const roles = card.roles.filter((role) => input.deckRoles.includes(role));
@@ -323,6 +338,7 @@ function pickNonBasics(
   gaps: Gaps,
   deckColors: readonly ManaColor[],
   targets: ReadonlyMap<ManaColor, number>,
+  underserved: ReadonlySet<ManaColor>,
 ): PlannedLand[] {
   const copiesLeft = new Map<string, number>();
   for (const card of input.owned) {
@@ -334,7 +350,7 @@ function pickNonBasics(
   for (let added = 0; added < needed; added += 1) {
     const best = input.owned
       .filter((card) => (copiesLeft.get(card.oracleId) ?? 0) > 0)
-      .map((card) => scoreLand(card, input, gaps, deckColors, targets))
+      .map((card) => scoreLand(card, input, gaps, deckColors, targets, underserved))
       .sort(byScore)[0];
     if (best === undefined || best.score <= BASIC_EQUIVALENT) break;
     copiesLeft.set(best.card.oracleId, (copiesLeft.get(best.card.oracleId) ?? 0) - 1);
@@ -360,13 +376,25 @@ function rankStoreLands(
   gaps: Gaps,
   deckColors: readonly ManaColor[],
   targets: ReadonlyMap<ManaColor, number>,
+  underserved: ReadonlySet<ManaColor>,
 ): PlannedLand[] {
   const owned = new Set(input.owned.map((card) => card.oracleId));
-  return input.store
+  const needsColorFixing =
+    deckColors.length > 0 && (underserved.size > 0 || [...gaps.values()].some((gap) => gap > 0));
+  const scored = input.store
     .filter((card) => !card.isBasicLand && !owned.has(card.oracleId))
     .filter((card) => !input.inDeck.has(card.oracleId))
-    .map((card) => scoreLand(card, input, gaps, deckColors, targets))
-    .filter((scored) => scored.score > BASIC_EQUIVALENT)
+    .map((card) => scoreLand(card, input, gaps, deckColors, targets, underserved))
+    .filter((entry) => entry.score > BASIC_EQUIVALENT);
+
+  // When any deck color is short or underserved, avoid recommending colorless utility lands
+  // whenever color-producing store candidates exist.
+  const colorProducing = needsColorFixing
+    ? scored.filter((entry) => deckColors.some((c) => entry.card.producedMana.includes(c)))
+    : scored;
+  const pool = colorProducing.length > 0 ? colorProducing : scored;
+
+  return pool
     .sort(
       (first, second) =>
         second.score - first.score ||
@@ -374,11 +402,11 @@ function rankStoreLands(
         byScore(first, second),
     )
     .slice(0, CONSIDER_BUYING)
-    .map((scored) => ({
-      card: scored.card,
+    .map((entry) => ({
+      card: entry.card,
       quantity: 1,
-      tapped: scored.tapped,
-      reasons: scored.reasons,
+      tapped: entry.tapped,
+      reasons: entry.reasons,
     }));
 }
 
