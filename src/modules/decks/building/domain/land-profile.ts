@@ -1,21 +1,20 @@
-import type { EntersTapped } from "@/modules/catalog";
+import type { EntersTapped, LandMechanics } from "@/modules/catalog";
 import { isPlayed, type DeckCount } from "@/modules/decks/core/client";
 import { cardTypes, COLORS, type ManaColor } from "@/shared/mtg";
 
 // Pure breakdown of a deck's lands for mana-base diagnostics: pure vs. MDFC lands, Turn-1 untapped
 // color sources, basic land subtypes, always-tapped lands, and repeatable painlands.
 
-export const BASIC_LAND_TYPES = ["Plains", "Island", "Swamp", "Mountain", "Forest"] as const;
-export type BasicLandType = (typeof BASIC_LAND_TYPES)[number];
+const BASIC_LAND_TYPES = ["Plains", "Island", "Swamp", "Mountain", "Forest"] as const;
+type BasicLandType = (typeof BASIC_LAND_TYPES)[number];
 
 export type LandProfileLine = DeckCount &
   Readonly<{
     name: string;
     typeLine: string;
-    text: string;
-    faceTexts?: readonly string[];
     producedMana?: readonly string[];
     entersTapped?: EntersTapped;
+    landMechanics?: LandMechanics;
   }>;
 
 export type LandProfile = Readonly<{
@@ -32,51 +31,13 @@ export type LandProfile = Readonly<{
   repeatablePainLands: readonly string[];
 }>;
 
-/**
- * Conditional tapped lands that cannot enter untapped on Turn 1 because they require other lands
- * already on the battlefield (checklands, tangolands, slowlands). Shocklands, bolt MDFCs,
- * fastlands ("two or fewer other lands"), and bondlands ("two or more opponents") stay T1-untapped.
- */
-const T1_TAPPED_CONDITION =
-  /enters(?: the battlefield)? tapped unless you control (?:an? (?:plains|island|swamp|mountain|forest)|two or more |three or more )/i;
-
-/**
- * Repeatable painland patterns: a `{T}` mana ability that deals damage or costs life each tap,
- * or City of Brass's triggered damage when tapped. Shocklands / bolt MDFCs pay life once on ETB,
- * not per tap, so they do not match.
- */
-const PAIN_TAP_ABILITY =
-  /\{T\}[^:\n]*?(?:Pay \d+ life|you lose \d+ life)[^:\n]*?:\s*Add\b|\{T\}[^:\n]*:\s*Add\b[^\n]*?(?:deals \d+ damage to you|you lose \d+ life)/i;
-const PAIN_BECOMES_TAPPED = /becomes tapped,\s*it deals \d+ damage to you/i;
-
-/** An activated fetchland ability that puts the fetched land onto the battlefield untapped. */
-const UNTAPPED_FETCH =
-  /search your library for ([^.\n]*?)\bcard\b[^.\n]*?put it onto the battlefield(?! tapped)/i;
-
-const BASIC_TYPE_PATTERNS: readonly (readonly [BasicLandType, RegExp])[] = [
-  ["Plains", /\bplains\b/i],
-  ["Island", /\bisland\b/i],
-  ["Swamp", /\bswamp\b/i],
-  ["Mountain", /\bmountain\b/i],
-  ["Forest", /\bforest\b/i],
-];
-
-function fullText(line: Pick<LandProfileLine, "text" | "faceTexts">): string {
-  if (line.faceTexts !== undefined && line.faceTexts.length > 0) {
-    return line.faceTexts.join("\n");
-  }
-  return line.text;
-}
-
-/** Whether a land repeatedly costs life or deals damage to you when tapped for mana. */
-export function isRepeatablePainLand(text: string): boolean {
-  return PAIN_TAP_ABILITY.test(text) || PAIN_BECOMES_TAPPED.test(text);
-}
-
 /** Whether a land can enter untapped on Turn 1. */
-function canEnterUntappedT1(entersTapped: EntersTapped | undefined, text: string): boolean {
+function canEnterUntappedT1(
+  entersTapped: EntersTapped | undefined,
+  landMechanics: LandMechanics | undefined,
+): boolean {
   if (entersTapped === "always") return false;
-  if (entersTapped === "sometimes" && T1_TAPPED_CONDITION.test(text)) return false;
+  if (entersTapped === "sometimes" && landMechanics?.tappedOnTurnOne) return false;
   return true;
 }
 
@@ -112,7 +73,6 @@ export function summarizeLandProfile(lines: readonly LandProfileLine[]): LandPro
 
   type PlayedLand = {
     line: LandProfileLine;
-    text: string;
     isBasic: boolean;
     basicTypes: BasicLandType[];
     untappedT1: boolean;
@@ -126,7 +86,6 @@ export function summarizeLandProfile(lines: readonly LandProfileLine[]): LandPro
     const types = cardTypes(line.typeLine);
     if (!types.isLand) continue;
 
-    const text = fullText(line);
     const enters = line.entersTapped ?? "never";
     if (types.isLandOnFront) {
       pureLands += line.quantity;
@@ -142,9 +101,9 @@ export function summarizeLandProfile(lines: readonly LandProfileLine[]): LandPro
     const basicTypes = basicTypesOf(line.typeLine);
     for (const type of basicTypes) landTypeCounts[type] += line.quantity;
 
-    if (isRepeatablePainLand(text)) painLands.add(line.name);
+    if (line.landMechanics?.repeatablePain) painLands.add(line.name);
 
-    const untappedT1 = canEnterUntappedT1(enters, text);
+    const untappedT1 = canEnterUntappedT1(enters, line.landMechanics);
     const producedColors = COLORS.filter((color) => (line.producedMana ?? []).includes(color));
     if (untappedT1) {
       for (const color of producedColors) untappedT1Sources[color] += line.quantity;
@@ -152,7 +111,6 @@ export function summarizeLandProfile(lines: readonly LandProfileLine[]): LandPro
 
     playedLands.push({
       line,
-      text,
       isBasic: types.isBasic,
       basicTypes,
       untappedT1,
@@ -181,18 +139,14 @@ export function summarizeLandProfile(lines: readonly LandProfileLine[]): LandPro
 
   for (const entry of playedLands) {
     if (!entry.untappedT1) continue;
-    const match = UNTAPPED_FETCH.exec(entry.text);
-    if (match === null) continue;
-    const sought = match[1] ?? "";
+    const fetchTarget = entry.line.landMechanics?.untappedFetch;
+    if (fetchTarget === undefined || fetchTarget === null) continue;
     const fetchedColors = new Set<ManaColor>();
-    const namedTypes = BASIC_TYPE_PATTERNS.filter(([, pattern]) => pattern.test(sought)).map(
-      ([type]) => type,
-    );
-    if (namedTypes.length > 0) {
-      for (const type of namedTypes) {
+    if (fetchTarget.kind === "types") {
+      for (const type of fetchTarget.types) {
         for (const color of colorsByBasicType.get(type) ?? []) fetchedColors.add(color);
       }
-    } else if (/\bbasic land\b/i.test(sought)) {
+    } else {
       for (const color of basicColorsInDeck) fetchedColors.add(color);
     }
     // Only add colors not already counted via producedMana (e.g. a fetchland that also taps).

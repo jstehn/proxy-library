@@ -34,12 +34,29 @@ export type LandFetch = Readonly<{
   colors: readonly ManaSymbol[];
 }>;
 
+export type BasicLandSubtype = "Plains" | "Island" | "Swamp" | "Mountain" | "Forest";
+
+export type UntappedFetchTarget =
+  Readonly<{ kind: "types"; types: readonly BasicLandSubtype[] }> | Readonly<{ kind: "basic" }>;
+
+/** Land-specific rules parsed from oracle text for mana-base diagnostics. */
+export type LandMechanics = Readonly<{
+  /** Repeatedly costs life or deals damage when tapped for mana (painlands, City of Brass). */
+  repeatablePain: boolean;
+  /** Conditional tapped land that cannot enter untapped on Turn 1 (checklands, tangolands, slowlands). */
+  tappedOnTurnOne: boolean;
+  /** Activated fetchland ability putting a land onto the battlefield untapped, or null. */
+  untappedFetch: UntappedFetchTarget | null;
+}>;
+
 /** Every feature a recognizer fills, by field name. Each field has exactly one recognizer. */
 export type CardFeatureFields = Readonly<{
   tapMana: TapMana;
   entersTapped: EntersTapped;
   /** Set for a spell that fetches a land onto the battlefield; null for every other card. */
   landFetch: LandFetch | null;
+  /** Land-specific mana-base mechanics (painlands, T1-tapped conditions, untapped fetches). */
+  landMechanics: LandMechanics;
   /** The card gives an opponent something (cards, life, mana, a creature): a drawback on a land. */
   helpsOpponents: boolean;
   /** The `is:` land cycles the card belongs to ("shockland", …); empty when it is not a land. */

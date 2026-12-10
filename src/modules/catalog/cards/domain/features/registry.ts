@@ -2,6 +2,7 @@ import { entersTapped } from "./recognizers/enters-tapped";
 import { helpsOpponents } from "./recognizers/helps-opponents";
 import { landCycles } from "./recognizers/land-cycles";
 import { landFetch } from "./recognizers/land-fetch";
+import { landMechanics } from "./recognizers/land-mechanics";
 import { bracketFlags } from "./recognizers/bracket-flags";
 import { grants } from "./recognizers/grants";
 import { faces, signalIO, signals } from "./recognizers/signals";
@@ -26,6 +27,7 @@ export const RECOGNIZERS: readonly AnyRecognizer[] = [
   helpsOpponents, // P14
   landCycles, // P14
   landFetch, // P28b
+  landMechanics,
 ];
 
 /** What a card does, worked out from its text. Pure: the same card always gives the same answer. */

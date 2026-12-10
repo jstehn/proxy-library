@@ -36,6 +36,13 @@ const SUGGESTED_SECTIONS = [
 const INLINE_PATTERN =
   /``([^`\n]+(?:`[^`\n]+)*)``|`([^`\n]+)`|\[\[([^\]]+)\]\]|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*(?!\s)([^*\n]*?\S)\*\*|~~(?!\s)([^~\n]*?\S)~~|\*(?!\s)([^*\n]*?\S)\*|(?<!\w)_(?!\s)([^_\n]*?\S)_(?!\w)/g;
 
+const FORMATTED_GROUPS: readonly (readonly [number, "bold" | "strike" | "italic"])[] = [
+  [6, "bold"],
+  [7, "strike"],
+  [8, "italic"],
+  [9, "italic"],
+];
+
 /** Text split into plain, formatted, code, link, and [[Card Name]] runs. */
 export function parseInline(text: string): PrimerInline[] {
   const runs: PrimerInline[] = [];
@@ -54,14 +61,14 @@ export function parseInline(text: string): PrimerInline[] {
       runs.push({ kind: "card", name: match[3].trim() });
     } else if (match[4] !== undefined && match[5] !== undefined) {
       runs.push({ kind: "link", label: match[4], href: match[5] });
-    } else if (match[6] !== undefined) {
-      runs.push({ kind: "bold", text: match[6] });
-    } else if (match[7] !== undefined) {
-      runs.push({ kind: "strike", text: match[7] });
-    } else if (match[8] !== undefined) {
-      runs.push({ kind: "italic", text: match[8] });
-    } else if (match[9] !== undefined) {
-      runs.push({ kind: "italic", text: match[9] });
+    } else {
+      for (const [group, kind] of FORMATTED_GROUPS) {
+        const matchedText = match[group];
+        if (matchedText !== undefined) {
+          runs.push({ kind, text: matchedText });
+          break;
+        }
+      }
     }
     last = start + match[0].length;
   }

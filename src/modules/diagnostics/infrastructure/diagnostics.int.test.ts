@@ -40,7 +40,7 @@ beforeEach(async () => {
 
 describe("diagnostics tables", () => {
   it("keeps an occurrence when the request's transaction rolls back", async () => {
-    const recorder = recorderFor("abc1234");
+    const recorder = recorderFor("abc1234", new Date().toISOString());
     await expect(
       app.db.transaction(async (transaction) => {
         await transaction.execute(sql`select 1`);

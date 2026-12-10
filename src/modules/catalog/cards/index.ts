@@ -17,7 +17,13 @@ export {
   type SealedContent,
   type SealedProduct,
 } from "./domain/types";
-export type { CardFeatures, EntersTapped, SignalFact, TapMana } from "./domain/features/types";
+export type {
+  CardFeatures,
+  EntersTapped,
+  LandMechanics,
+  SignalFact,
+  TapMana,
+} from "./domain/features/types";
 export { extractFeatures } from "./domain/features/registry";
 export { printingCards } from "./queries/printing-cards";
 export * as catalogQueries from "./queries";

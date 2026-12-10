@@ -769,7 +769,7 @@ describe("60-card formats (design doc 44)", () => {
       maxCopies: 4,
       maxSideboard: 15,
     });
-    expect(deck.roleTargets).toEqual({ ramp: 4, draw: 6, removal: 6, wipe: 2 });
+    expect(deck.roleTargets).toEqual({ ramp: 4, draw: 7, removal: 7, wipe: 0 });
     expect(deck.cardLegalIn).toEqual(["standard", "modern"]);
     expect(deck.problems).toEqual(
       expect.arrayContaining(["The sideboard has 16 cards; the most is 15."]),

@@ -71,7 +71,6 @@ export {
   parseInline,
   parseNamedLines,
   parsePrimer,
-  plainInlineText,
   withSuggestedSections,
   type NamedLine,
   type PrimerBlock,

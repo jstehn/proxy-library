@@ -1,6 +1,5 @@
 // The pure code of decks/building that the other areas, the module root and the browser use (ADR 0016, 0029).
 export type { DeckAuditReport, LandProfile } from "./domain/audit-report";
-export { isRepeatablePainLand, summarizeLandProfile } from "./domain/land-profile";
 export type { BrowseCard } from "./domain/browse-card";
 export type {
   DeckDraft,

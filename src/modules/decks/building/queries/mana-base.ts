@@ -20,7 +20,6 @@ import {
   type LandCandidate,
   type ManaBasePlanWithCastability,
 } from "../domain/mana-base";
-import { isRepeatablePainLand } from "../domain/land-profile";
 import { decks } from "@/modules/decks/core/infrastructure/schema";
 import { deckProfile } from "@/modules/decks/scoring/client";
 import { cheapestForSale, legalInFormat, notOwned, ownedPerCard } from "./candidate-pool";
@@ -69,14 +68,14 @@ function playableLand(format: string, colorLimit: readonly string[] | null): SQL
 }
 
 function toCandidate(featuresOf: FeaturesOf, row: LandRow): LandCandidate {
-  const { entersTapped, helpsOpponents } = featuresOf(row.oracle_id);
+  const { entersTapped, helpsOpponents, landMechanics } = featuresOf(row.oracle_id);
   return {
     oracleId: row.oracle_id,
     name: row.name,
     typeLine: row.type_line,
     entersTapped,
     helpsOpponents,
-    isPainLand: isRepeatablePainLand(row.face_text),
+    isPainLand: landMechanics.repeatablePain,
     producedMana: row.produced_mana ?? [],
     isBasicLand: row.is_basic_land,
     ownedCopies: Number(row.owned),

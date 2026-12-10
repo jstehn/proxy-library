@@ -1,56 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isRepeatablePainLand, summarizeLandProfile, type LandProfileLine } from "./land-profile";
+import { summarizeLandProfile, type LandProfileLine } from "./land-profile";
 
 const land = (name: string, overrides: Partial<LandProfileLine> = {}): LandProfileLine => ({
   name,
   quantity: 1,
   board: "main",
   typeLine: "Land",
-  text: "",
   producedMana: [],
   entersTapped: "never",
   ...overrides,
-});
-
-describe("isRepeatablePainLand", () => {
-  it("detects painlands, Mana Confluence, City of Brass, Ancient Tomb, and Horizon lands", () => {
-    expect(
-      isRepeatablePainLand(
-        "{T}: Add {C}.\n{T}: Add {R} or {W}. Battlefield Forge deals 1 damage to you.",
-      ),
-    ).toBe(true);
-    expect(isRepeatablePainLand("{T}, Pay 1 life: Add one mana of any color.")).toBe(true);
-    expect(
-      isRepeatablePainLand(
-        "Whenever City of Brass becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
-      ),
-    ).toBe(true);
-    expect(isRepeatablePainLand("{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.")).toBe(true);
-    expect(
-      isRepeatablePainLand("{T}, Pay 1 life: Add {G} or {W}.\n{1}, {T}, Sacrifice: Draw a card."),
-    ).toBe(true);
-  });
-
-  it("does not flag shocklands, bolt MDFCs, fetchlands, or normal duals", () => {
-    expect(
-      isRepeatablePainLand(
-        "({T}: Add {R} or {W}.)\nAs Sacred Foundry enters, you may pay 2 life. If you don't, it enters tapped.",
-      ),
-    ).toBe(false);
-    expect(
-      isRepeatablePainLand(
-        "As Witch-Blessed Meadow enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.",
-      ),
-    ).toBe(false);
-    expect(
-      isRepeatablePainLand(
-        "{T}, Pay 1 life, Sacrifice Windswept Heath: Search your library for a Forest or Plains card, put it onto the battlefield, then shuffle.",
-      ),
-    ).toBe(false);
-    expect(
-      isRepeatablePainLand("{T}: Add one mana of any color in your commander's color identity."),
-    ).toBe(false);
-  });
 });
 
 describe("summarizeLandProfile", () => {
@@ -70,70 +28,63 @@ describe("summarizeLandProfile", () => {
       }),
       land("Sacred Foundry", {
         typeLine: "Land — Mountain Plains",
-        text: "As Sacred Foundry enters, you may pay 2 life. If you don't, it enters tapped.",
         producedMana: ["R", "W"],
         entersTapped: "sometimes",
       }),
       land("Clifftop Retreat", {
         typeLine: "Land",
-        text: "Clifftop Retreat enters tapped unless you control a Mountain or a Plains.\n{T}: Add {R} or {W}.",
         producedMana: ["R", "W"],
         entersTapped: "sometimes",
+        landMechanics: { repeatablePain: false, tappedOnTurnOne: true, untappedFetch: null },
       }),
       land("Spectator Seating", {
         typeLine: "Land",
-        text: "Spectator Seating enters tapped unless you have two or more opponents.\n{T}: Add {R} or {W}.",
         producedMana: ["R", "W"],
         entersTapped: "sometimes",
+        landMechanics: { repeatablePain: false, tappedOnTurnOne: false, untappedFetch: null },
       }),
       land("Jetmir's Garden", {
         typeLine: "Land — Mountain Forest Plains",
-        text: "Jetmir's Garden enters tapped.",
         producedMana: ["R", "G", "W"],
         entersTapped: "always",
       }),
       land("Battlefield Forge", {
         typeLine: "Land",
-        text: "{T}: Add {C}.\n{T}: Add {R} or {W}. Battlefield Forge deals 1 damage to you.",
         producedMana: ["C", "R", "W"],
         entersTapped: "never",
+        landMechanics: { repeatablePain: true, tappedOnTurnOne: false, untappedFetch: null },
       }),
       land("Windswept Heath", {
         typeLine: "Land",
-        text: "{T}, Pay 1 life, Sacrifice Windswept Heath: Search your library for a Forest or Plains card, put it onto the battlefield, then shuffle.",
         producedMana: [],
         entersTapped: "never",
+        landMechanics: {
+          repeatablePain: false,
+          tappedOnTurnOne: false,
+          untappedFetch: { kind: "types", types: ["Plains", "Forest"] },
+        },
       }),
       land("Witch Enchanter // Witch-Blessed Meadow", {
         typeLine: "Creature — Human Warlock // Land",
-        faceTexts: [
-          "When Witch Enchanter enters, destroy target artifact or enchantment an opponent controls.",
-          "As Witch-Blessed Meadow enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.",
-        ],
         producedMana: ["W"],
         entersTapped: "sometimes",
       }),
       land("Valakut Awakening // Valakut Stoneforge", {
         typeLine: "Instant // Land",
-        faceTexts: [
-          "Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one.",
-          "Valakut Stoneforge enters tapped.\n{T}: Add {R}.",
-        ],
         producedMana: ["R"],
         entersTapped: "always",
       }),
       // Maybeboard and non-land spells are ignored.
       land("Mana Confluence", {
         board: "maybe",
-        text: "{T}, Pay 1 life: Add one mana of any color.",
         producedMana: ["W", "U", "B", "R", "G"],
+        landMechanics: { repeatablePain: true, tappedOnTurnOne: false, untappedFetch: null },
       }),
       {
         name: "Sol Ring",
         quantity: 1,
         board: "main",
         typeLine: "Artifact",
-        text: "{T}: Add {C}{C}.",
         producedMana: ["C"],
       },
     ];
