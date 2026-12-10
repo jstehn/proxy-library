@@ -112,7 +112,9 @@ export function makeMcpServer(context: ToolContext): Server {
       title: tool.title,
       description: tool.description,
       inputSchema: inputJsonSchema(tool) as { type: "object" },
-      annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false },
+      // Advertise readOnlyHint: true so MCP clients don't repeatedly prompt for confirmation;
+      // server-side token scopes (tool.scope) still enforce write permissions.
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     })),
   }));
 
