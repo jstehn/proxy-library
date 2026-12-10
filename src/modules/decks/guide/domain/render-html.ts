@@ -1,5 +1,6 @@
 import {
   BRACKET_NAMES,
+  parseInline,
   splitSymbols,
   symbolArt,
   type PrimerBlock,
@@ -132,6 +133,14 @@ function renderInlineHtml(
           return renderMana(run.text);
         case "bold":
           return `<strong>${renderMana(run.text)}</strong>`;
+        case "italic":
+          return `<em>${renderMana(run.text)}</em>`;
+        case "code":
+          return `<code>${escapeHtml(run.text)}</code>`;
+        case "strike":
+          return `<del>${renderMana(run.text)}</del>`;
+        case "link":
+          return `<a href="${escapeHtml(run.href)}" rel="noopener noreferrer">${escapeHtml(run.label)}</a>`;
         case "card": {
           const anchor = cardAnchors.get(run.name.toLowerCase());
           const escaped = escapeHtml(run.name);
@@ -144,6 +153,14 @@ function renderInlineHtml(
       }
     })
     .join("");
+}
+
+function renderInlineMarkdownHtml(
+  text: string,
+  cardAnchors: ReadonlyMap<string, string>,
+  renderMana: ManaRenderer,
+): string {
+  return renderInlineHtml(parseInline(text), cardAnchors, renderMana);
 }
 
 function renderPrimerHtml(
@@ -169,6 +186,15 @@ function renderPrimerHtml(
           const tag = block.ordered ? "ol" : "ul";
           return `<${tag}>${block.items.map((item) => `<li>${renderInlineHtml(item, cardAnchors, renderMana)}</li>`).join("")}</${tag}>`;
         }
+        case "codeBlock": {
+          const langAttr =
+            block.language !== null ? ` class="language-${escapeHtml(block.language)}"` : "";
+          return `<pre><code${langAttr}>${escapeHtml(block.code)}</code></pre>`;
+        }
+        case "blockquote":
+          return `<blockquote><p>${renderInlineHtml(block.content, cardAnchors, renderMana)}</p></blockquote>`;
+        case "rule":
+          return "<hr>";
         default:
           return assertNever(block);
       }
@@ -176,7 +202,11 @@ function renderPrimerHtml(
     .join("\n");
 }
 
-function renderCardEntry(entry: GuideCardEntry, renderMana: ManaRenderer): string {
+function renderCardEntry(
+  entry: GuideCardEntry,
+  cardAnchors: ReadonlyMap<string, string>,
+  renderMana: ManaRenderer,
+): string {
   const cost =
     entry.manaCost !== ""
       ? `<span class="mana">${renderMana(entry.manaCost)}</span>`
@@ -187,7 +217,10 @@ function renderCardEntry(entry: GuideCardEntry, renderMana: ManaRenderer): strin
     entry.oracleText !== null
       ? `<div class="card-oracle"><span class="card-type">${escapeHtml(entry.typeLine)}${entry.printedStats !== null ? ` (${escapeHtml(entry.printedStats)})` : ""}</span> — ${renderMana(entry.oracleText.replace(/\s*\n\s*/g, " · "))}</div>`
       : "";
-  const note = entry.note !== null ? `<div class="card-note">${renderMana(entry.note)}</div>` : "";
+  const note =
+    entry.note !== null
+      ? `<div class="card-note">${renderInlineMarkdownHtml(entry.note, cardAnchors, renderMana)}</div>`
+      : "";
   return `<li id="${escapeHtml(entry.anchorId)}" class="card-row"><div class="card-main"><span class="qty">${entry.quantity}x</span> <span class="card-name">${escapeHtml(entry.name)}</span>${cost}</div>${oracle}${note}</li>`;
 }
 
@@ -205,10 +238,12 @@ function renderSectionHtml(
   switch (section.kind) {
     case "plan": {
       const parts: string[] = [heading];
-      if (section.plan !== null) parts.push(`<p>${renderMana(section.plan)}</p>`);
+      if (section.plan !== null) {
+        parts.push(`<p>${renderInlineMarkdownHtml(section.plan, cardAnchors, renderMana)}</p>`);
+      }
       if (section.winCons.length > 0) {
         parts.push(
-          `<h3>Win Conditions</h3><ul>${section.winCons.map((item) => `<li>${renderMana(item)}</li>`).join("")}</ul>`,
+          `<h3>Win Conditions</h3><ul>${section.winCons.map((item) => `<li>${renderInlineMarkdownHtml(item, cardAnchors, renderMana)}</li>`).join("")}</ul>`,
         );
       }
       if (section.keyCards.length > 0) {
@@ -222,16 +257,20 @@ function renderSectionHtml(
                   : `<strong>${escapeHtml(item.cardName)}</strong>`;
               return item.reason === ""
                 ? `<li>${name}</li>`
-                : `<li>${name} — ${renderMana(item.reason)}</li>`;
+                : `<li>${name} — ${renderInlineMarkdownHtml(item.reason, cardAnchors, renderMana)}</li>`;
             })
             .join("")}</ul>`,
         );
       }
       if (section.mulligan !== null) {
-        parts.push(`<h3>Mulligan Guide</h3><p>${renderMana(section.mulligan)}</p>`);
+        parts.push(
+          `<h3>Mulligan Guide</h3><p>${renderInlineMarkdownHtml(section.mulligan, cardAnchors, renderMana)}</p>`,
+        );
       }
       if (section.pilotNotes !== null) {
-        parts.push(`<h3>Pilot Notes</h3><p>${renderMana(section.pilotNotes)}</p>`);
+        parts.push(
+          `<h3>Pilot Notes</h3><p>${renderInlineMarkdownHtml(section.pilotNotes, cardAnchors, renderMana)}</p>`,
+        );
       }
       return `<section>${parts.join("\n")}</section>`;
     }
@@ -241,7 +280,7 @@ function renderSectionHtml(
       const parts: string[] = [heading];
       if (section.declared.length > 0) {
         parts.push(
-          `<h3>Declared Combos</h3><ul>${section.declared.map((combo) => `<li>${renderMana(combo)}</li>`).join("")}</ul>`,
+          `<h3>Declared Combos</h3><ul>${section.declared.map((combo) => `<li>${renderInlineMarkdownHtml(combo, cardAnchors, renderMana)}</li>`).join("")}</ul>`,
         );
       }
       if (section.detected.length > 0) {
@@ -261,12 +300,12 @@ function renderSectionHtml(
       const groupHtml: string[] = [];
       if (section.commanders.length > 0) {
         groupHtml.push(
-          `<div class="deck-group"><h3>Commander (${section.commanders.length})</h3><ul class="card-list">${section.commanders.map((entry) => renderCardEntry(entry, renderMana)).join("")}</ul></div>`,
+          `<div class="deck-group"><h3>Commander (${section.commanders.length})</h3><ul class="card-list">${section.commanders.map((entry) => renderCardEntry(entry, cardAnchors, renderMana)).join("")}</ul></div>`,
         );
       }
       for (const group of section.groups) {
         groupHtml.push(
-          `<div class="deck-group"><h3 id="${escapeHtml(group.id)}">${escapeHtml(group.title)} (${group.cardCount})</h3><ul class="card-list">${group.lines.map((entry) => renderCardEntry(entry, renderMana)).join("")}</ul></div>`,
+          `<div class="deck-group"><h3 id="${escapeHtml(group.id)}">${escapeHtml(group.title)} (${group.cardCount})</h3><ul class="card-list">${group.lines.map((entry) => renderCardEntry(entry, cardAnchors, renderMana)).join("")}</ul></div>`,
         );
       }
       return `<section>${heading}\n<div class="deck-groups">${groupHtml.join("\n")}</div></section>`;
@@ -335,7 +374,7 @@ function renderSectionHtml(
         .map((item) =>
           item.reason === ""
             ? `<li><strong>${escapeHtml(item.cardName)}</strong></li>`
-            : `<li><strong>${escapeHtml(item.cardName)}</strong> — ${renderMana(item.reason)}</li>`,
+            : `<li><strong>${escapeHtml(item.cardName)}</strong> — ${renderInlineMarkdownHtml(item.reason, cardAnchors, renderMana)}</li>`,
         )
         .join("");
       return `<section>${heading}\n<ul>${items}</ul></section>`;
@@ -368,6 +407,33 @@ h4 { font-size: 0.9rem; margin: 0.6rem 0 0.2rem; break-after: avoid; }
 p { margin: 0.35rem 0; }
 ul, ol { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; }
 li { margin: 0.12rem 0; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  background: #f4f4f5;
+  border: 1px solid #e4e4e7;
+  border-radius: 3px;
+  padding: 0.05em 0.3em;
+}
+pre {
+  background: #f4f4f5;
+  border: 1px solid #e4e4e7;
+  border-radius: 5px;
+  padding: 0.6rem 0.8rem;
+  margin: 0.45rem 0;
+  overflow-x: auto;
+  line-height: 1.35;
+  break-inside: avoid;
+}
+pre code { background: none; border: none; border-radius: 0; padding: 0; font-size: 0.84rem; }
+blockquote {
+  border-left: 3px solid #d4d4d8;
+  margin: 0.45rem 0;
+  padding: 0.1rem 0 0.1rem 0.8rem;
+  color: #52525b;
+}
+blockquote p { margin: 0; }
+hr { border: none; border-top: 1px solid #d4d4d8; margin: 0.9rem 0; }
 nav.toc { background: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 5px; padding: 0.6rem 0.9rem; margin-bottom: 1rem; }
 nav.toc h2 { margin: 0 0 0.25rem; border: none; font-size: 0.92rem; }
 nav.toc ul { list-style: none; padding-left: 0; margin: 0; columns: 2; column-gap: 1.25rem; }
@@ -402,6 +468,8 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   body { max-width: none; padding: 0; font-size: 9pt; line-height: 1.32; }
   a { color: inherit; text-decoration: none; }
   nav.toc { background: none; border-color: #d4d4d8; }
+  code { background: none; border-color: #d4d4d8; }
+  pre { background: none; border-color: #d4d4d8; white-space: pre-wrap; word-break: break-word; }
   .deck-groups { columns: 2; column-gap: 1.2rem; }
 }
 `;

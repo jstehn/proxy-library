@@ -1,17 +1,25 @@
-// The deck primer's text (design doc 61): a small, safe Markdown subset (## headings, - lists,
-// **bold**, [[Card Name]] links) read into blocks the page and deck guide render themselves,
-// never as raw HTML, plus the "Card — reason" lines the profile editor uses. Pure.
+// The deck primer's text (design doc 61): a small, safe Markdown subset (headings, lists,
+// fenced code blocks, blockquotes, horizontal rules, **bold**, *italic*, `code`, ~~strike~~,
+// [links](https://...), [[Card Name]] links) read into blocks the page and deck guide render
+// themselves, never as raw HTML, plus the "Card — reason" lines the profile editor uses. Pure.
 
-/** A run of text inside a block: plain, bold, or a [[Card Name]] link. */
+/** A run of text inside a block: plain, formatted, code, link, or a [[Card Name]] link. */
 export type PrimerInline =
   | Readonly<{ kind: "text"; text: string }>
   | Readonly<{ kind: "bold"; text: string }>
+  | Readonly<{ kind: "italic"; text: string }>
+  | Readonly<{ kind: "code"; text: string }>
+  | Readonly<{ kind: "strike"; text: string }>
+  | Readonly<{ kind: "link"; label: string; href: string }>
   | Readonly<{ kind: "card"; name: string }>;
 
 export type PrimerBlock =
-  | Readonly<{ kind: "heading"; level: 1 | 2 | 3; content: readonly PrimerInline[] }>
+  | Readonly<{ kind: "heading"; level: 1 | 2 | 3 | 4; content: readonly PrimerInline[] }>
   | Readonly<{ kind: "list"; ordered?: boolean; items: readonly (readonly PrimerInline[])[] }>
-  | Readonly<{ kind: "paragraph"; content: readonly PrimerInline[] }>;
+  | Readonly<{ kind: "paragraph"; content: readonly PrimerInline[] }>
+  | Readonly<{ kind: "codeBlock"; language: string | null; code: string }>
+  | Readonly<{ kind: "blockquote"; content: readonly PrimerInline[] }>
+  | Readonly<{ kind: "rule" }>;
 
 /** The sections a primer starts with when the player asks for them. */
 const SUGGESTED_SECTIONS = [
@@ -25,16 +33,36 @@ const SUGGESTED_SECTIONS = [
   "Watch out for",
 ] as const;
 
-/** Text split into plain, **bold** and [[Card Name]] runs. */
+const INLINE_PATTERN =
+  /``([^`\n]+(?:`[^`\n]+)*)``|`([^`\n]+)`|\[\[([^\]]+)\]\]|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*(?!\s)([^*\n]*?\S)\*\*|~~(?!\s)([^~\n]*?\S)~~|\*(?!\s)([^*\n]*?\S)\*|(?<!\w)_(?!\s)([^_\n]*?\S)_(?!\w)/g;
+
+/** Text split into plain, formatted, code, link, and [[Card Name]] runs. */
 export function parseInline(text: string): PrimerInline[] {
   const runs: PrimerInline[] = [];
-  const pattern = /\[\[([^\]]+)\]\]|\*\*([^*]+)\*\*/g;
   let last = 0;
-  for (const match of text.matchAll(pattern)) {
+  for (const match of text.matchAll(INLINE_PATTERN)) {
     const start = match.index ?? 0;
     if (start > last) runs.push({ kind: "text", text: text.slice(last, start) });
-    if (match[1] !== undefined) runs.push({ kind: "card", name: match[1].trim() });
-    else if (match[2] !== undefined) runs.push({ kind: "bold", text: match[2] });
+    if (match[1] !== undefined) {
+      const raw = match[1];
+      const code =
+        raw.startsWith(" ") && raw.endsWith(" ") && raw.trim() !== "" ? raw.slice(1, -1) : raw;
+      runs.push({ kind: "code", text: code });
+    } else if (match[2] !== undefined) {
+      runs.push({ kind: "code", text: match[2] });
+    } else if (match[3] !== undefined) {
+      runs.push({ kind: "card", name: match[3].trim() });
+    } else if (match[4] !== undefined && match[5] !== undefined) {
+      runs.push({ kind: "link", label: match[4], href: match[5] });
+    } else if (match[6] !== undefined) {
+      runs.push({ kind: "bold", text: match[6] });
+    } else if (match[7] !== undefined) {
+      runs.push({ kind: "strike", text: match[7] });
+    } else if (match[8] !== undefined) {
+      runs.push({ kind: "italic", text: match[8] });
+    } else if (match[9] !== undefined) {
+      runs.push({ kind: "italic", text: match[9] });
+    }
     last = start + match[0].length;
   }
   if (last < text.length) runs.push({ kind: "text", text: text.slice(last) });
@@ -43,15 +71,34 @@ export function parseInline(text: string): PrimerInline[] {
 
 /** Plain text from a sequence of inline runs (for headings, TOC entries, and slugs). */
 export function plainInlineText(runs: readonly PrimerInline[]): string {
-  return runs.map((run) => (run.kind === "card" ? run.name : run.text)).join("");
+  return runs
+    .map((run) => {
+      switch (run.kind) {
+        case "card":
+          return run.name;
+        case "link":
+          return run.label;
+        case "text":
+        case "bold":
+        case "italic":
+        case "code":
+        case "strike":
+          return run.text;
+      }
+    })
+    .join("");
 }
 
-/** The primer's Markdown read into headings, lists and paragraphs. */
+/** The primer's Markdown read into headings, lists, code blocks, quotes, rules, and paragraphs. */
 export function parsePrimer(markdown: string): PrimerBlock[] {
   const blocks: PrimerBlock[] = [];
   let paragraph: string[] = [];
   let list: string[] = [];
   let listOrdered = false;
+  let quote: string[] = [];
+  let fence: { char: string; length: number; language: string | null; lines: string[] } | null =
+    null;
+
   const flushParagraph = () => {
     if (paragraph.length > 0) {
       blocks.push({ kind: "paragraph", content: parseInline(paragraph.join(" ")) });
@@ -69,41 +116,106 @@ export function parsePrimer(markdown: string): PrimerBlock[] {
       listOrdered = false;
     }
   };
+  const flushQuote = () => {
+    if (quote.length > 0) {
+      blocks.push({ kind: "blockquote", content: parseInline(quote.join(" ")) });
+      quote = [];
+    }
+  };
+  const flushAll = () => {
+    flushParagraph();
+    flushList();
+    flushQuote();
+  };
+
   for (const raw of markdown.split(/\r?\n/)) {
     const line = raw.trim();
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+
+    if (fence !== null) {
+      if (
+        line.length >= fence.length &&
+        line.startsWith(fence.char.repeat(fence.length)) &&
+        [...line].every((ch) => ch === fence?.char)
+      ) {
+        blocks.push({
+          kind: "codeBlock",
+          language: fence.language,
+          code: fence.lines.join("\n"),
+        });
+        fence = null;
+      } else {
+        fence.lines.push(raw);
+      }
+      continue;
+    }
+
+    const fenceOpen = /^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)\s*$/.exec(line);
+    if (fenceOpen !== null) {
+      flushAll();
+      const marks = fenceOpen[1] ?? "```";
+      const language = (fenceOpen[2] ?? "").trim();
+      fence = {
+        char: marks[0] ?? "`",
+        length: marks.length,
+        language: language === "" ? null : language,
+        lines: [],
+      };
+      continue;
+    }
+
+    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+    const rule = /^(?:---+|\*\*\*+|___+)$/.exec(line);
+    const blockquote = /^>\s?(.*)$/.exec(line);
     const bullet = /^[-*]\s+(.+)$/.exec(line);
     const numbered = /^\d+\.\s+(.+)$/.exec(line);
+
     if (line === "") {
-      flushParagraph();
-      flushList();
+      flushAll();
     } else if (heading !== null) {
-      flushParagraph();
-      flushList();
+      flushAll();
       const marks = heading[1] ?? "##";
-      const level: 1 | 2 | 3 = marks === "#" ? 1 : marks === "##" ? 2 : 3;
+      const level: 1 | 2 | 3 | 4 =
+        marks.length === 1 ? 1 : marks.length === 2 ? 2 : marks.length === 3 ? 3 : 4;
       blocks.push({
         kind: "heading",
         level,
         content: parseInline(heading[2] ?? ""),
       });
+    } else if (rule !== null) {
+      flushAll();
+      blocks.push({ kind: "rule" });
+    } else if (blockquote !== null) {
+      flushParagraph();
+      flushList();
+      const text = (blockquote[1] ?? "").trim();
+      if (text !== "") quote.push(text);
     } else if (bullet !== null) {
       flushParagraph();
+      flushQuote();
       if (list.length > 0 && listOrdered) flushList();
       listOrdered = false;
       list.push(bullet[1] ?? "");
     } else if (numbered !== null) {
       flushParagraph();
+      flushQuote();
       if (list.length > 0 && !listOrdered) flushList();
       listOrdered = true;
       list.push(numbered[1] ?? "");
     } else {
       flushList();
+      flushQuote();
       paragraph.push(line);
     }
   }
-  flushParagraph();
-  flushList();
+
+  if (fence !== null) {
+    blocks.push({
+      kind: "codeBlock",
+      language: fence.language,
+      code: fence.lines.join("\n"),
+    });
+  }
+  flushAll();
   return blocks;
 }
 

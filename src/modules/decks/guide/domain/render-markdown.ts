@@ -19,6 +19,14 @@ function renderInlineMarkdown(runs: readonly PrimerInline[]): string {
           return run.text;
         case "bold":
           return `**${run.text}**`;
+        case "italic":
+          return `*${run.text}*`;
+        case "code":
+          return run.text.includes("`") ? `\`\` ${run.text} \`\`` : `\`${run.text}\``;
+        case "strike":
+          return `~~${run.text}~~`;
+        case "link":
+          return `[${run.label}](${run.href})`;
         case "card":
           return `[[${run.name}]]`;
         default:
@@ -48,6 +56,15 @@ function renderPrimerBlocks(blocks: readonly PrimerBlock[]): string[] {
           output.push(`${marker} ${renderInlineMarkdown(item)}`);
         }
         output.push("");
+        break;
+      case "codeBlock":
+        output.push(`\`\`\`${block.language ?? ""}`, block.code, "```", "");
+        break;
+      case "blockquote":
+        output.push(`> ${renderInlineMarkdown(block.content)}`, "");
+        break;
+      case "rule":
+        output.push("---", "");
         break;
       default:
         assertNever(block);

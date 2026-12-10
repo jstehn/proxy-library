@@ -32,6 +32,38 @@ function InlineRuns(props: {
                 <ManaText text={run.text} />
               </strong>
             );
+          case "italic":
+            return (
+              <em key={index}>
+                <ManaText text={run.text} />
+              </em>
+            );
+          case "code":
+            return (
+              <code
+                key={index}
+                className="bg-surface-muted border-border-subtle rounded border px-1 py-0.5 font-mono text-[0.85em]"
+              >
+                {run.text}
+              </code>
+            );
+          case "strike":
+            return (
+              <del key={index}>
+                <ManaText text={run.text} />
+              </del>
+            );
+          case "link":
+            return (
+              <a
+                key={index}
+                href={run.href}
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              >
+                {run.label}
+              </a>
+            );
           case "card": {
             const anchor = props.cardAnchors[run.name.toLowerCase()];
             return anchor !== undefined ? (
@@ -107,6 +139,28 @@ function PrimerBlocksView(props: {
                 ))}
               </ul>
             );
+          case "codeBlock":
+            return (
+              <pre
+                key={index}
+                className="bg-surface-muted border-border-subtle overflow-x-auto rounded border p-2.5 font-mono text-xs"
+              >
+                <code>{block.code}</code>
+              </pre>
+            );
+          case "blockquote":
+            return (
+              <blockquote
+                key={index}
+                className="border-border-subtle text-muted border-l-2 pl-3 text-sm leading-snug"
+              >
+                <p>
+                  <InlineRuns runs={block.content} cardAnchors={props.cardAnchors} />
+                </p>
+              </blockquote>
+            );
+          case "rule":
+            return <hr key={index} className="border-border-subtle my-1" />;
           default:
             return assertNever(block);
         }

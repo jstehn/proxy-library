@@ -100,6 +100,22 @@ export function drawPdfGuideSection(canvas: PdfGuideCanvas, section: GuideSectio
             }
             canvas.advanceY(2);
             break;
+          case "codeBlock":
+            for (const line of block.code.split(/\r?\n/)) {
+              canvas.drawParagraph(line === "" ? " " : line, {
+                indent: 10,
+                fontSize: 8.5,
+                gapAfter: 1,
+              });
+            }
+            canvas.advanceY(3);
+            break;
+          case "blockquote":
+            canvas.drawInlineRuns(block.content, 10, "| ");
+            break;
+          case "rule":
+            canvas.drawParagraph("---", { gapAfter: 3 });
+            break;
           default:
             assertNever(block);
         }

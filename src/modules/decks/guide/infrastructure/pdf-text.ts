@@ -84,6 +84,22 @@ export function richTokensFromPrimer(
       }
       continue;
     }
+    if (run.kind === "link") {
+      for (const piece of safeText(regular, run.label).split(/(\s+)/)) {
+        if (piece !== "") {
+          tokens.push({ kind: "text", text: piece, font: regular, color: cardAccent });
+        }
+      }
+      continue;
+    }
+    if (run.kind === "code") {
+      for (const piece of safeText(regular, run.text).split(/(\s+)/)) {
+        if (piece !== "") {
+          tokens.push({ kind: "text", text: piece, font: regular, color: ink });
+        }
+      }
+      continue;
+    }
     const font = run.kind === "bold" ? bold : regular;
     tokens.push(...richTokensFromText(run.text, font, ink));
   }

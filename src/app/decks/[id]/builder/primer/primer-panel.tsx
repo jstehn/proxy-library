@@ -205,6 +205,22 @@ export function PrimerPanel(props: Props) {
                           </li>
                         ))}
                       </ul>
+                    ) : block.kind === "codeBlock" ? (
+                      <pre
+                        key={index}
+                        className="bg-surface-muted border-border-subtle overflow-x-auto rounded border p-2 font-mono text-xs"
+                      >
+                        <code>{block.code}</code>
+                      </pre>
+                    ) : block.kind === "blockquote" ? (
+                      <blockquote
+                        key={index}
+                        className="border-border-subtle text-muted border-l-2 pl-3"
+                      >
+                        <Inline links={links} runs={block.content} />
+                      </blockquote>
+                    ) : block.kind === "rule" ? (
+                      <hr key={index} className="border-border-subtle my-1" />
                     ) : (
                       <p key={index} className="break-words">
                         <Inline links={links} runs={block.content} />
@@ -414,19 +430,44 @@ function CardName(props: { name: string; links: CardLinks }) {
   );
 }
 
-/** Plain, bold and card-link runs of primer text. */
+/** Plain, formatted, code, link, and card-link runs of primer text. */
 function Inline(props: { runs: readonly PrimerInline[]; links: CardLinks }) {
   return (
     <>
-      {props.runs.map((run, index) =>
-        run.kind === "card" ? (
-          <CardName key={index} name={run.name} links={props.links} />
-        ) : run.kind === "bold" ? (
-          <strong key={index}>{run.text}</strong>
-        ) : (
-          <span key={index}>{run.text}</span>
-        ),
-      )}
+      {props.runs.map((run, index) => {
+        switch (run.kind) {
+          case "card":
+            return <CardName key={index} name={run.name} links={props.links} />;
+          case "bold":
+            return <strong key={index}>{run.text}</strong>;
+          case "italic":
+            return <em key={index}>{run.text}</em>;
+          case "code":
+            return (
+              <code
+                key={index}
+                className="bg-surface-muted border-border-subtle rounded border px-1 py-0.5 font-mono text-[0.85em]"
+              >
+                {run.text}
+              </code>
+            );
+          case "strike":
+            return <del key={index}>{run.text}</del>;
+          case "link":
+            return (
+              <a
+                key={index}
+                href={run.href}
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              >
+                {run.label}
+              </a>
+            );
+          case "text":
+            return <span key={index}>{run.text}</span>;
+        }
+      })}
     </>
   );
 }

@@ -214,4 +214,53 @@ describe("buildGuideDocument & emitters", () => {
     expect(html).toContain("ms-c");
     expect(html).toContain('<span class="mana-fallback">{T}</span>');
   });
+
+  it("renders inline code, fenced code blocks, and Markdown formatting safely in HTML export", () => {
+    const base = sampleInput();
+    if (base.profile === null) throw new Error("expected sample profile");
+    const input: GuideInput = {
+      ...base,
+      profile: {
+        ...base.profile,
+        profile: {
+          ...base.profile.profile,
+          plan: "Sequence `T1 Sol Ring` into *tempo* and **card advantage**.",
+          mulligan: "Keep hands with `2-3 lands` and ~~slow~~ *cheap* cantrips.",
+        },
+        primer: [
+          "## Lines",
+          "",
+          "Cast `[[Sol Ring]]` on turn 1, then *hold* ~~greed~~ [guide](https://example.com/guide).",
+          "",
+          "```mtg",
+          "T1: Island -> Sol Ring (<script>)",
+          "T2: Talrand",
+          "```",
+          "",
+          "> Always leave `{U}{U}` open for [[Counterspell]].",
+          "",
+          "---",
+        ].join("\n"),
+      },
+    };
+
+    const document = buildGuideDocument(input, DEFAULT_GUIDE_OPTIONS);
+    const html = renderGuideHtml(document);
+
+    expect(html).toContain("<code>T1 Sol Ring</code>");
+    expect(html).toContain("<em>tempo</em>");
+    expect(html).toContain("<strong>card advantage</strong>");
+    expect(html).toContain("<code>2-3 lands</code>");
+    expect(html).toContain("<del>slow</del>");
+    expect(html).toContain("<code>[[Sol Ring]]</code>");
+    expect(html).toContain(
+      '<a href="https://example.com/guide" rel="noopener noreferrer">guide</a>',
+    );
+    expect(html).toContain(
+      '<pre><code class="language-mtg">T1: Island -&gt; Sol Ring (&lt;script&gt;)\nT2: Talrand</code></pre>',
+    );
+    expect(html).not.toContain("<script>)\n");
+    expect(html).toContain("<blockquote><p>Always leave <code>{U}{U}</code> open for ");
+    expect(html).toContain("<hr>");
+  });
 });

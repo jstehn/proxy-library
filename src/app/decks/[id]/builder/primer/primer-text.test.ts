@@ -18,6 +18,34 @@ describe("parseInline", () => {
       { kind: "text", text: "." },
     ]);
   });
+
+  it("parses inline code, italics, strikethrough, and safe links without interpreting inside backticks", () => {
+    expect(
+      parseInline(
+        "Use `**raw** [[Not A Card]]` or `` `nested` ``, *italic*, _also italic_, ~~cut~~, and [Scryfall](https://scryfall.com).",
+      ),
+    ).toEqual([
+      { kind: "text", text: "Use " },
+      { kind: "code", text: "**raw** [[Not A Card]]" },
+      { kind: "text", text: " or " },
+      { kind: "code", text: "`nested`" },
+      { kind: "text", text: ", " },
+      { kind: "italic", text: "italic" },
+      { kind: "text", text: ", " },
+      { kind: "italic", text: "also italic" },
+      { kind: "text", text: ", " },
+      { kind: "strike", text: "cut" },
+      { kind: "text", text: ", and " },
+      { kind: "link", label: "Scryfall", href: "https://scryfall.com" },
+      { kind: "text", text: "." },
+    ]);
+  });
+
+  it("ignores unsafe link schemes and preserves snake_case and spaced asterisks", () => {
+    expect(parseInline("[bad](javascript:alert(1)) foo_bar_baz 2 * 3 * 4")).toEqual([
+      { kind: "text", text: "[bad](javascript:alert(1)) foo_bar_baz 2 * 3 * 4" },
+    ]);
+  });
 });
 
 describe("parsePrimer", () => {
@@ -37,6 +65,31 @@ describe("parsePrimer", () => {
       content: [{ kind: "text", text: "Blitz value and recursion." }],
     });
     expect(blocks[3]).toMatchObject({ kind: "heading", level: 3 });
+  });
+
+  it("parses fenced code blocks, blockquotes, and horizontal rules", () => {
+    const blocks = parsePrimer(
+      "```text\n  T1: Land -> Sol Ring\n  T2: Commander\n```\n\n> Keep *hands* with `2+` lands.\n\n---\n\n#### Deep Note",
+    );
+    expect(blocks).toEqual([
+      {
+        kind: "codeBlock",
+        language: "text",
+        code: "  T1: Land -> Sol Ring\n  T2: Commander",
+      },
+      {
+        kind: "blockquote",
+        content: [
+          { kind: "text", text: "Keep " },
+          { kind: "italic", text: "hands" },
+          { kind: "text", text: " with " },
+          { kind: "code", text: "2+" },
+          { kind: "text", text: " lands." },
+        ],
+      },
+      { kind: "rule" },
+      { kind: "heading", level: 4, content: [{ kind: "text", text: "Deep Note" }] },
+    ]);
   });
 
   it("treats HTML as plain text, never markup", () => {
