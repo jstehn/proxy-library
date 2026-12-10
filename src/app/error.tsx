@@ -3,6 +3,8 @@
 // player gets a plain sentence, a "Try again" button, a way home, and a reference to quote. The
 // reference is Next's digest, which src/instrumentation.ts logs with the stack (design doc 78).
 import Link from "next/link";
+import { useEffect } from "react";
+import { sendBrowserError } from "@/app/_components/report-browser-error";
 import { Button, buttonClass } from "@/ui/button";
 import { PageMessage } from "@/ui/page-message";
 
@@ -11,6 +13,10 @@ export default function RouteError(props: {
   retry: () => void;
 }) {
   const { error, retry } = props;
+  useEffect(() => {
+    // Errors with a digest were already captured on the server by src/instrumentation.ts.
+    if (error.digest === undefined) sendBrowserError(error);
+  }, [error]);
   return (
     <PageMessage
       title="Something went wrong"

@@ -61,7 +61,12 @@ import {
   pdfLibRenderer,
   readManaSvgGlyphs,
 } from "@/modules/decks/infrastructure";
-import { makeErrorRecorder, makeManageErrors, makeOperationRecorder } from "@/modules/diagnostics";
+import {
+  makeBrowserErrorReporter,
+  makeErrorRecorder,
+  makeManageErrors,
+  makeOperationRecorder,
+} from "@/modules/diagnostics";
 import { drizzleErrorGroups, drizzleOperationEvents } from "@/modules/diagnostics/infrastructure";
 import { makeDrafts } from "@/modules/drafts";
 import {
@@ -171,6 +176,10 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     unitOfWork: diagnosticsUnitOfWork,
     clock,
     build: config.build,
+  });
+  const browserErrors = makeBrowserErrorReporter({
+    recorder: errorRecorder,
+    clock,
   });
 
   const auth = createAuthHandle({
@@ -423,6 +432,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
       wishlist,
       youtube,
       manageErrors,
+      browserErrors,
       loggerFor: createLogger,
     }),
     checkHealth,

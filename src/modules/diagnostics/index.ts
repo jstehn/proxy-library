@@ -1,6 +1,11 @@
 // The diagnostics module's public API (design doc 78): the only file other modules and the app
 // may import.
 export { makeErrorRecorder, type ErrorRecorder } from "./application/error-recorder";
+export {
+  makeBrowserErrorReporter,
+  MAX_BROWSER_REPORT_BYTES,
+  type BrowserErrorReporter,
+} from "./application/browser-errors";
 export { makeOperationRecorder } from "./application/operation-recorder";
 export {
   makeManageErrors,

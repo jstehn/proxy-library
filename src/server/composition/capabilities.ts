@@ -17,7 +17,7 @@ import {
 } from "@/modules/decks";
 import { wireDeckCapabilities } from "@/modules/decks/wiring";
 import { pick, type Clock, type Logger } from "@/shared/kernel";
-import type { ManageErrors } from "@/modules/diagnostics";
+import type { BrowserErrorReporter, ManageErrors } from "@/modules/diagnostics";
 import type { Drafts } from "@/modules/drafts";
 import { wireDraftCapabilities } from "@/modules/drafts/wiring";
 import type { Inventory } from "@/modules/inventory";
@@ -87,6 +87,7 @@ type CapabilityDependencies = Readonly<{
   wishlist: Wishlist;
   youtube: YoutubeService;
   manageErrors: ManageErrors;
+  browserErrors: BrowserErrorReporter;
   loggerFor: (scope: string) => Logger;
 }>;
 
@@ -113,8 +114,12 @@ export function buildCapabilities(dependencies: CapabilityDependencies) {
     ...wireYoutubeCapabilities(dependencies),
     ...wireLookupCapabilities(dependencies),
     ...wireSiteCapabilities(dependencies),
-    // Admin → Diagnostics (design doc 78): resolve, ignore or reopen an error group.
-    diagnostics: pick(dependencies.manageErrors, "setErrorStatus"),
+    // Admin → Diagnostics (design doc 78): resolve, ignore or reopen an error group, and ingest
+    // rate-limited browser error reports from signed-in players.
+    diagnostics: {
+      ...pick(dependencies.manageErrors, "setErrorStatus"),
+      ...pick(dependencies.browserErrors, "reportBrowserError"),
+    },
     now: () => clock.now(),
   };
 }
