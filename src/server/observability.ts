@@ -324,7 +324,8 @@ export function registerOperationSink(sink: OperationSink | null): void {
   globalThis.__tcgOperationSink = sink ?? undefined;
 }
 
-function isNextControlFlow(thrown: unknown): boolean {
+/** True for Next.js redirect/notFound control-flow throws, which are not application defects. */
+export function isNextControlFlow(thrown: unknown): boolean {
   if (typeof thrown !== "object" || thrown === null || !("digest" in thrown)) return false;
   return typeof thrown.digest === "string" && thrown.digest.startsWith("NEXT_");
 }

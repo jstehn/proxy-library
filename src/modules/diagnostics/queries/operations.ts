@@ -177,11 +177,17 @@ export async function outcomeSummary(
     });
 }
 
+type PlayerTrailFilter = Readonly<{
+  userId: string;
+  before?: Date;
+  limit?: number;
+}>;
+
 /** A player's recent operations up to `before` (the 20 before a crash, or their latest 20). */
 export async function playerTrail(
   db: DbExecutor,
   _admin: AdminActor,
-  filter: Readonly<{ userId: string; before?: Date; limit?: number }>,
+  filter: PlayerTrailFilter,
 ): Promise<PlayerTrail> {
   const limit = Math.max(1, Math.min(100, Math.trunc(filter.limit ?? 20)));
   const beforeClause =

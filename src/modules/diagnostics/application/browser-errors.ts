@@ -23,14 +23,24 @@ export type BrowserErrorReporterDependencies = Readonly<{
   clock: Clock;
 }>;
 
+const ID_SEGMENT = /^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|[\w-]{24,})$/i;
+const UTF8_ENCODER = new TextEncoder();
+
 function cleanPath(raw: string | undefined): string {
   if (raw === undefined || raw.trim() === "") return "/";
   const trimmed = raw.trim();
   const withoutQuery = trimmed.split("?")[0]?.split("#")[0] ?? "/";
   const normalized = withoutQuery.startsWith("/") ? withoutQuery : `/${withoutQuery}`;
-  return normalized.slice(0, 120);
+  // Collapse numeric ids, UUIDs and public deck tokens so tokens never enter diagnostics and
+  // errors on different decks/cards group together (matches `pageLabelFor`).
+  const collapsed = normalized
+    .split("/")
+    .map((segment) => (ID_SEGMENT.test(segment) ? ":id" : segment))
+    .join("/");
+  return (collapsed || "/").slice(0, 120);
 }
 
+/** Creates the rate-limited browser error ingestion use case (design doc 78, §5 & invariant 5). */
 export function makeBrowserErrorReporter(dependencies: BrowserErrorReporterDependencies) {
   const { recorder, clock } = dependencies;
   const windows = new Map<string, number[]>();
@@ -56,10 +66,10 @@ export function makeBrowserErrorReporter(dependencies: BrowserErrorReporterDepen
     input: BrowserErrorReport,
   ): Result<void, BrowserErrorRejection> {
     const byteSize =
-      (input.name?.length ?? 0) +
-      input.message.length +
-      (input.stack?.length ?? 0) +
-      (input.path?.length ?? 0);
+      UTF8_ENCODER.encode(input.name ?? "").byteLength +
+      UTF8_ENCODER.encode(input.message).byteLength +
+      UTF8_ENCODER.encode(input.stack ?? "").byteLength +
+      UTF8_ENCODER.encode(input.path ?? "").byteLength;
     if (byteSize > MAX_BROWSER_REPORT_BYTES) return err({ kind: "TooLarge" });
 
     const nowMs = clock.now().getTime();

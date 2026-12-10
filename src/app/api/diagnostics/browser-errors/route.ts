@@ -10,6 +10,8 @@ const BrowserErrorSchema = z.object({
 });
 
 function isSameOrigin(request: Request): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite !== null && fetchSite !== "same-origin" && fetchSite !== "none") return false;
   const origin = request.headers.get("origin");
   if (origin === null) return true;
   try {

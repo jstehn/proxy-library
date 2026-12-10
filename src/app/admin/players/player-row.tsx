@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useActionState } from "react";
 import type { PlayerListItem } from "@/modules/accounts";
 import { MoneyForm } from "./money-form";
@@ -32,6 +33,12 @@ export function PlayerRow(props: PlayerRowProps) {
         {player.canSelfFund && <Badge>self-funding</Badge>}
         {player.isDisabled && <Badge tone="danger">disabled</Badge>}
         {player.authentikLinked && <Badge>Authentik linked</Badge>}
+        <Link
+          href={`/admin/diagnostics/trail?userId=${encodeURIComponent(player.userId)}`}
+          className="text-muted ml-auto text-xs underline"
+        >
+          Activity trail
+        </Link>
       </div>
 
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">

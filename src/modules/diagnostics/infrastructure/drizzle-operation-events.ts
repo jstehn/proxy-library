@@ -3,6 +3,7 @@ import type { DbExecutor } from "@/shared/db";
 import type { OperationEventRepository } from "../application/ports";
 import { operationEvents } from "./schema";
 
+/** Drizzle repository for `operation_events` (design doc 78, §8). */
 export function drizzleOperationEvents(db: DbExecutor): OperationEventRepository {
   return {
     async insertBatch(events) {

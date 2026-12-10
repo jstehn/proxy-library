@@ -29,6 +29,7 @@ export type OperationRecorder = Readonly<{
 
 const MAX_QUEUED = 2_000;
 
+/** Creates a write-behind operation recorder that batches outcomes off the request path. */
 export function makeOperationRecorder(
   dependencies: OperationRecorderDependencies,
 ): OperationRecorder {

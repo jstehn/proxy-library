@@ -26,7 +26,10 @@ installable PWA. Code: `docker-compose.yml`, `public/sw.js`, `src/app/globals.cs
    fields named like secrets are hidden. Every uncaught server error is logged once, with the
    digest the error page shows (`src/instrumentation.ts`, `src/app/error.tsx`). The worker exits
    when a loop fails so Docker restarts it; `pnpm dev:all` restarts it too and keeps
-   `.dev/logs/`. (doc 78 §4; `src/shared/logger`, `worker/index.ts`)
+   `.dev/logs/`. To help diagnose bugs, the admin can see which pages and actions a player's
+   account used (names and timings only, never passwords or what they typed), and signed-in
+   browsers send rate-limited client error reports to `/api/diagnostics/browser-errors`. (doc 78
+   §4, §5, §13.3; `src/shared/logger`, `src/modules/diagnostics`, `worker/index.ts`)
 
 ## Not carried
 

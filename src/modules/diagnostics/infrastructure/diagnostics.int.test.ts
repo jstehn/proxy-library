@@ -123,13 +123,13 @@ describe("diagnostics tables", () => {
 
   it("records operation outcomes, summarizes them, builds a player trail, and prunes old rows", async () => {
     const nowIso = new Date().toISOString();
-    const ops = makeOperationRecorder({
+    const operations = makeOperationRecorder({
       unitOfWork,
       clock: fixedClock(nowIso),
       logger: recordingLogger(),
       build: "abc1234",
     });
-    ops.record({
+    operations.record({
       requestId: "r1",
       userId: "alice",
       kind: "page",
@@ -138,7 +138,7 @@ describe("diagnostics tables", () => {
       wallMs: 40,
       sqlCount: 4,
     });
-    ops.record({
+    operations.record({
       requestId: "r2",
       userId: "alice",
       kind: "action",
@@ -147,7 +147,7 @@ describe("diagnostics tables", () => {
       wallMs: 25,
       sqlCount: 3,
     });
-    ops.record({
+    operations.record({
       requestId: "r3",
       userId: "alice",
       kind: "action",
@@ -156,7 +156,24 @@ describe("diagnostics tables", () => {
       wallMs: 90,
       sqlCount: 5,
     });
-    await ops.flush();
+    await operations.flush();
+
+    const oldOperations = makeOperationRecorder({
+      unitOfWork,
+      clock: fixedClock("2026-10-01T10:00:00Z"),
+      logger: recordingLogger(),
+      build: "old1234",
+    });
+    oldOperations.record({
+      requestId: "r0",
+      userId: "alice",
+      kind: "page",
+      label: "page:/store",
+      outcome: { kind: "ok" },
+      wallMs: 30,
+      sqlCount: 2,
+    });
+    await oldOperations.flush();
 
     const summary = await outcomeSummary(app.db, admin, { sinceHours: 24, kind: "all" });
     expect(summary[0]).toMatchObject({
@@ -169,7 +186,14 @@ describe("diagnostics tables", () => {
     });
 
     const trail = await playerTrail(app.db, admin, { userId: "alice", limit: 20 });
-    expect(trail.entries).toHaveLength(3);
+    expect(trail.entries).toHaveLength(4);
+
+    const manage = makeManageErrors({
+      unitOfWork,
+      clock: fixedClock(nowIso),
+      build: "abc1234",
+    });
+    expect(await manage.pruneErrors()).toBe(1);
 
     const recent = await recentStoredOperations(app.db, admin, 10);
     expect(recent).toHaveLength(3);

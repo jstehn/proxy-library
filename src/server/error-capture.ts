@@ -5,7 +5,7 @@
 // registers its recorder here, and the catch points call `captureServerError`. An error thrown
 // before the container exists waits in a short list until it does.
 import type { ErrorContext, ErrorRecorder } from "@/modules/diagnostics";
-import { currentOperation } from "./observability";
+import { currentOperation, isNextControlFlow } from "./observability";
 
 type PendingError = Readonly<{ thrown: unknown; context: ErrorContext }>;
 
@@ -32,15 +32,6 @@ export type CaptureDetails = Readonly<{
   /** A route pattern, never an address. */
   path?: string | null;
 }>;
-
-/**
- * Next.js throws to redirect and for `notFound()`: errors whose digest starts with `NEXT_`
- * (`NEXT_REDIRECT;…`, `NEXT_HTTP_ERROR_FALLBACK;404`). They are how the page works, not bugs.
- */
-function isNextControlFlow(thrown: unknown): boolean {
-  if (typeof thrown !== "object" || thrown === null || !("digest" in thrown)) return false;
-  return typeof thrown.digest === "string" && thrown.digest.startsWith("NEXT_");
-}
 
 /** Store a thrown error as an occurrence of its error group. Never throws. */
 export function captureServerError(thrown: unknown, details: CaptureDetails = {}): void {

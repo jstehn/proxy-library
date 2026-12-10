@@ -19,9 +19,9 @@ const PERIODS = [
 const KINDS: readonly (OperationKind | "all")[] = ["all", ...OPERATION_KINDS];
 
 function deltaLabel(current: number, previous: number): string | null {
-  const diff = current - previous;
-  if (diff === 0) return null;
-  return diff > 0 ? `+${diff}` : String(diff);
+  const difference = current - previous;
+  if (difference === 0) return null;
+  return difference > 0 ? `+${difference}` : String(difference);
 }
 
 export default async function OutcomesPage(props: PageProps<"/admin/diagnostics/outcomes">) {

@@ -29,11 +29,20 @@ describe("makeBrowserErrorReporter", () => {
     expect(captured).toHaveLength(1);
     expect(captured[0].context).toEqual({
       source: "browser",
-      label: "browser:/decks/42",
+      label: "browser:/decks/:id",
       requestId: null,
       userId: alice.userId,
-      path: "/decks/42",
+      path: "/decks/:id",
     });
+
+    // Public deck tokens are also collapsed so secrets never enter diagnostics.
+    expect(
+      reporter.reportBrowserError(alice, {
+        message: "Token page crash",
+        path: "/d/aB3dE5gH7jK9mN1pQ3sT5vX7/guide",
+      }),
+    ).toEqual(ok());
+    expect(captured[1].context.path).toBe("/d/:id/guide");
   });
 
   it("rejects oversized reports and enforces 20 reports per minute per player", () => {
