@@ -108,7 +108,6 @@ export function makeSellList(dependencies: StoreDependencies) {
         })),
       );
 
-      const ref = `store:${transactionIds[0]}`;
       // Take every card in one batch: if any line lacks enough copies, nothing is removed.
       const given = await giveUpCards(
         services,
@@ -118,18 +117,21 @@ export function makeSellList(dependencies: StoreDependencies) {
           finish: entry.line.finish,
           quantity: entry.line.quantity,
         })),
-        { source: "sale", ref, at: now },
+        { source: "sale", ref: `store:${transactionIds[0]}`, at: now },
       );
       if (!given.ok) return given;
 
-      await receive(services, {
-        userId: actor.userId,
-        amount: total,
-        kind: "sellback",
-        note: null,
-        ref,
-        now,
-      });
+      // One ledger entry per store transaction (matching buy-list.ts) so every sale reconciles 1:1.
+      for (const [index, entry] of priced.entries()) {
+        await receive(services, {
+          userId: actor.userId,
+          amount: entry.lineTotal,
+          kind: "sellback",
+          note: null,
+          ref: `store:${transactionIds[index]}`,
+          now,
+        });
+      }
 
       const cards = input.lines.reduce((sum, line) => sum + line.quantity, 0);
       return ok({ cards, total, transactionIds });

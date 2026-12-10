@@ -246,13 +246,31 @@ async function draftTimerLoop(
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
   while (!isStopping()) {
-    // Which draft failed is not known here yet: one draft's error still stops the round for the
-    // rest (backlog: "draft timers and resets"). Tried again in 5 seconds.
     const outcome = await runJob(
       container,
       "draft-timers",
       async () => {
         const report = await container.drafts.runTimers();
+        for (const failure of report.failed ?? []) {
+          if (failure.error !== undefined) {
+            logger.error("draft timer failed", {
+              draftId: Number(failure.draftId),
+              error: failure.error,
+            });
+            container.errorRecorder.capture(failure.error, {
+              source: "worker",
+              label: "job:draft-timers",
+              requestId: null,
+              userId: null,
+              path: null,
+            });
+          } else {
+            logger.warn("draft timer skipped", {
+              draftId: Number(failure.draftId),
+              reason: failure.reason,
+            });
+          }
+        }
         if (report.autoPicks > 0 || report.extensions > 0) {
           logger.info("draft timers ran", {
             drafts: report.drafts,

@@ -25,8 +25,8 @@ export const sync: Command = async (container) => {
   }
   const kind = process.argv[3] === "full" ? "full" : "prices";
   const { catalog } = container;
-  await catalog.recoverInterruptedRuns();
   // Queue it like the admin button does (unless something is already waiting), then run it.
+  // Don't call recoverInterruptedRuns() here: a live scheduled sync may be running in another process.
   await catalog.queueSync(kind);
   print(`running ${kind} sync…`);
   const result = await catalog.runNextQueuedSync();

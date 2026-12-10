@@ -94,7 +94,14 @@ export function httpScryfallGateway(fetchFn: Fetch, cacheDirectory: string): Scr
       let invalidLines = 0;
       for await (const line of lines) {
         if (line.trim() === "") continue;
-        const parsed = ScryfallCardSchema.safeParse(JSON.parse(line));
+        let raw: unknown;
+        try {
+          raw = JSON.parse(line);
+        } catch {
+          invalidLines++;
+          continue; // one malformed JSON line shouldn't fail the whole sync
+        }
+        const parsed = ScryfallCardSchema.safeParse(raw);
         if (!parsed.success) {
           invalidLines++;
           continue; // one odd card shouldn't stop the whole sync

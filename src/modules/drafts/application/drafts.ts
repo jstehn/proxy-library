@@ -158,7 +158,18 @@ export type AddBotError =
   DraftNotFound | BotsForAdminsOnly | NotHost | DraftNotOpen | DraftFull | InsufficientFunds;
 export type RemoveBotError = DraftNotFound | NotHost | DraftNotOpen | BotNotFound;
 
-export type TimerReport = Readonly<{ drafts: number; autoPicks: number; extensions: number }>;
+type TimerFailure = Readonly<{
+  draftId: DraftId;
+  reason: string;
+  error?: unknown;
+}>;
+
+export type TimerReport = Readonly<{
+  drafts: number;
+  autoPicks: number;
+  extensions: number;
+  failed?: readonly TimerFailure[];
+}>;
 
 const choosingWith =
   (facts: FactsLookup): ChooseCard =>
@@ -670,7 +681,8 @@ export function makeDrafts(dependencies: DraftsDependencies) {
 
   /**
    * The worker's job (rule 10): every draft with a deadline that has passed gets its grace or its
-   * automatic action, each draft in its own transaction.
+   * automatic action, each draft in its own transaction. One failing draft is reported in `failed`
+   * and never blocks the rest.
    */
   async function runTimers(): Promise<TimerReport> {
     const due = await unitOfWork.run<DraftId[], never>(async (services) =>
@@ -678,16 +690,32 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     );
     let autoPicks = 0;
     let extensions = 0;
+    const failed: TimerFailure[] = [];
     for (const draftId of due.ok ? due.value : []) {
-      await withDraft<void, CardNoLongerOwned>(draftId, async (services, draft, now) => {
-        const context = await contextFor(services, draft, now);
-        const outcome = runTableTimers(draft, context, choosingWith(context.cards));
-        autoPicks += outcome.autoPicks.length;
-        extensions += outcome.extensions;
-        return save(services, draft, outcome.draft, now);
-      });
+      try {
+        const result = await withDraft<void, CardNoLongerOwned>(
+          draftId,
+          async (services, draft, now) => {
+            const context = await contextFor(services, draft, now);
+            const outcome = runTableTimers(draft, context, choosingWith(context.cards));
+            autoPicks += outcome.autoPicks.length;
+            extensions += outcome.extensions;
+            return save(services, draft, outcome.draft, now);
+          },
+        );
+        if (!result.ok) {
+          failed.push({ draftId, reason: result.error.kind });
+        }
+      } catch (error) {
+        failed.push({ draftId, reason: "defect", error });
+      }
     }
-    return { drafts: due.ok ? due.value.length : 0, autoPicks, extensions };
+    return {
+      drafts: due.ok ? due.value.length : 0,
+      autoPicks,
+      extensions,
+      ...(failed.length > 0 ? { failed } : {}),
+    };
   }
 
   /** Makes the draft deck again, for a player who had no room, or deleted it. */

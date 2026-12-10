@@ -27,6 +27,10 @@ export async function GET(request: Request, context: RouteContext<"/api/drafts/[
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      if (request.signal.aborted) {
+        controller.close();
+        return;
+      }
       let open = true;
       function send(text: string) {
         if (!open) return;

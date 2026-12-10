@@ -88,8 +88,11 @@ describe("sellList", () => {
     const sellbacks = wallet.services.wallets
       .entriesFor(jack.userId)
       .filter((entry) => entry.kind === "sellback");
-    expect(sellbacks).toHaveLength(1);
-    expect(sellbacks[0].amount).toBe(Cents.of(800));
+    expect(sellbacks).toHaveLength(2);
+    expect(sellbacks.map((entry) => entry.amount)).toEqual([Cents.of(300), Cents.of(500)]);
+    expect(sellbacks.map((entry) => entry.ref)).toEqual(
+      result.value.transactionIds.map((id) => `store:${id}`),
+    );
   });
 
   it("refuses and leaves collection untouched if payout dropped below expectedTotal", async () => {

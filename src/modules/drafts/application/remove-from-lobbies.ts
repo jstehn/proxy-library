@@ -22,6 +22,7 @@ export async function removeFromLobbies(
     const left = leaveDraft(draft, userId);
     if (!left.ok) continue; // started meanwhile: nothing to undo
     for (const refund of left.value.refunds) {
+      if (refund.amount <= 0) continue;
       await receive(services, {
         userId: refund.userId,
         amount: refund.amount,
