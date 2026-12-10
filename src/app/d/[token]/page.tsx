@@ -7,6 +7,8 @@ import { readPage } from "@/server/page-instance";
 import { Alert } from "@/ui/form";
 import { ManaStylesheet } from "@/ui/mtg/mana";
 import { copyPublicDeckAction } from "../../decks/actions";
+import { problemsOf } from "../../decks/[id]/builder/derive";
+import { sanitizeSharedLines } from "../../decks/[id]/shared-lines";
 import { SharedDeckView } from "../../decks/[id]/shared-view";
 import { FORMAT_LABELS } from "../../decks/labels";
 import { Button } from "@/ui/button";
@@ -73,8 +75,8 @@ export default async function PublicDeckPage(props: PageProps<"/d/[token]">) {
       </header>
       {typeof searchParams.error === "string" && <Alert tone="error">{searchParams.error}</Alert>}
       <SharedDeckView
-        lines={view.lines}
-        rules={view.rules}
+        lines={sanitizeSharedLines(view.lines)}
+        problems={problemsOf(deck.format, view.lines, view.rules)}
         cards={Object.fromEntries(cards)}
         format={deck.format}
         targetBracket={deck.targetBracket}

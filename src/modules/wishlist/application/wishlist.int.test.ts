@@ -180,4 +180,35 @@ describe("wishing for many cards at once (task 71)", () => {
     );
     expect((await wishlistQueries.forCard(db, jack, regular))[0].quantity).toBe(3);
   });
+
+  it("sharedFor requires both wishlist sharing and profile visibility (or self)", async () => {
+    await wishlist.setSharing(jack, false);
+    await db.execute(sql`
+      insert into player_profiles (user_id, wishlist_visibility, updated_at)
+      values (${jack.userId}, 'everyone', now())
+      on conflict (user_id) do update set wishlist_visibility = 'everyone'
+    `);
+    // Sharing off: hidden from others even when profile visibility is everyone, visible to self.
+    expect(await wishlistQueries.sharedFor(db, bob, jack.userId)).toBeNull();
+    expect(await wishlistQueries.sharedFor(db, jack, jack.userId)).not.toBeNull();
+
+    // Sharing on + profile visibility 'friends': hidden from non-friends, visible once friends.
+    await wishlist.setSharing(jack, true);
+    await db.execute(sql`
+      update player_profiles set wishlist_visibility = 'friends' where user_id = ${jack.userId}
+    `);
+    expect(await wishlistQueries.sharedFor(db, bob, jack.userId)).toBeNull();
+
+    await db.execute(sql`
+      insert into friendships (requester_id, addressee_id, status, created_at, accepted_at)
+      values (${jack.userId}, ${bob.userId}, 'accepted', now(), now())
+    `);
+    expect(await wishlistQueries.sharedFor(db, bob, jack.userId)).not.toBeNull();
+
+    // Profile visibility 'only_me': hidden even from friends.
+    await db.execute(sql`
+      update player_profiles set wishlist_visibility = 'only_me' where user_id = ${jack.userId}
+    `);
+    expect(await wishlistQueries.sharedFor(db, bob, jack.userId)).toBeNull();
+  });
 });

@@ -8,8 +8,18 @@ describe("safeNextPath", () => {
     );
   });
 
-  it("refuses other sites and anything that isn't a path", () => {
-    for (const raw of ["//evil.example", "/\\evil.example", "https://evil.example", "", null, 3]) {
+  it("refuses other sites, control characters, backslashes, and anything that isn't a path", () => {
+    for (const raw of [
+      "//evil.example",
+      "/\\evil.example",
+      "/\t/evil.example",
+      "/\r\n/evil.example",
+      "/foo\\bar",
+      "https://evil.example",
+      "",
+      null,
+      3,
+    ]) {
       expect(safeNextPath(raw)).toBeNull();
     }
   });

@@ -92,6 +92,7 @@ export async function playerProfile(
     showcase_printing_ids: string[] | null;
     stats_visibility: string | null;
     wishlist_visibility: string | null;
+    wishlist_is_shared: boolean;
     requester_id: string | null;
     friendship_status: string | null;
   }>(sql`
@@ -106,11 +107,13 @@ export async function playerProfile(
            pp.showcase_printing_ids,
            pp.stats_visibility,
            pp.wishlist_visibility,
+           coalesce(ws.is_shared, false) as wishlist_is_shared,
            f.requester_id,
            f.status as friendship_status
       from players p
       join auth_users u on u.id = p.user_id
       left join player_profiles pp on pp.user_id = p.user_id
+      left join wishlist_settings ws on ws.user_id = p.user_id
       left join friendships f
         on (f.requester_id = ${viewerId} and f.addressee_id = p.user_id)
         or (f.addressee_id = ${viewerId} and f.requester_id = p.user_id)
@@ -134,7 +137,9 @@ export async function playerProfile(
   const statsVisibility = (target.stats_visibility ?? "everyone") as SectionVisibility;
   const wishlistVisibility = (target.wishlist_visibility ?? "friends") as SectionVisibility;
   const showStats = canViewSection(statsVisibility, relation);
-  const showWishlist = canViewSection(wishlistVisibility, relation);
+  const showWishlist =
+    relation === "self" ||
+    (target.wishlist_is_shared && canViewSection(wishlistVisibility, relation));
 
   const showcaseIds = target.showcase_printing_ids ?? [];
 

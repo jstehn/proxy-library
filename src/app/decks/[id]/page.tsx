@@ -19,6 +19,8 @@ import { DeckBuilder } from "./builder/deck-builder";
 import { DeckComments } from "./comments";
 import { EditAsText } from "./edit-as-text";
 import { PublicLinkControls } from "./public-link-controls";
+import { problemsOf } from "./builder/derive";
+import { sanitizeSharedLines } from "./shared-lines";
 import { SharedDeckView } from "./shared-view";
 import { Button } from "@/ui/button";
 import { Input, Select, Textarea } from "@/ui/field";
@@ -85,8 +87,8 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
         </header>
         {typeof searchParams.error === "string" && <Alert tone="error">{searchParams.error}</Alert>}
         <SharedDeckView
-          lines={view.lines}
-          rules={view.rules}
+          lines={sanitizeSharedLines(view.lines)}
+          problems={problemsOf(deck.format, view.lines, view.rules)}
           cards={Object.fromEntries(printings ?? [])}
           format={deck.format}
           targetBracket={deck.targetBracket}

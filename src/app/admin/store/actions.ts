@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SealedProductId } from "@/modules/catalog";
 import { PRICING_MODES } from "@/modules/store";
 import { formRedirect } from "@/server/form-action-instance";
+import { safeNextPath } from "@/server/next-path";
 import { Cents } from "@/shared/kernel";
 import { adminPath, revalidateAdminStore } from "../paths";
 
@@ -19,8 +20,9 @@ function parsePrice(text: string): Cents | null | undefined {
 /** Where a button goes back to, after refreshing the store pages, with the error if there was one. */
 function done(back: string, error?: string): string {
   revalidateAdminStore();
-  if (error === undefined) return back;
-  return `${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(error)}`;
+  const target = safeNextPath(back) ?? STORE_PATH;
+  if (error === undefined) return target;
+  return `${target}${target.includes("?") ? "&" : "?"}error=${encodeURIComponent(error)}`;
 }
 
 const PriceFormFields = {

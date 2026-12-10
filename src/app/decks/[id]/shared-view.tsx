@@ -7,7 +7,6 @@ import type { PrintingCard } from "@/modules/catalog";
 import type {
   Bracket,
   BracketRule,
-  CardRules,
   DeckCombo,
   DeckLine,
   Format,
@@ -19,7 +18,7 @@ import { usePreviewStepping } from "./builder/list/use-preview-stepping";
 import { BracketPanel } from "./builder/bracket/bracket-panel";
 import { DeckList } from "./builder/list/deck-list";
 import { deckOrder } from "./builder/list/groups";
-import { problemsOf } from "./builder/derive";
+import type { ProblemInWords } from "./builder/derive";
 import { StatsPanel } from "./builder/stats/stats-panel";
 import { TestHandPanel } from "./builder/test-hand/test-hand-panel";
 import { TokensPanel } from "./builder/tokens/tokens-panel";
@@ -31,7 +30,7 @@ import { Button } from "@/ui/button";
 
 export function SharedDeckView(props: {
   lines: readonly DeckLine[];
-  rules: Readonly<Record<string, CardRules>>;
+  problems: readonly ProblemInWords[];
   cards: Readonly<Record<string, PrintingCard>>;
   format: Format;
   /** The bracket its owner is aiming for (design doc 31, section 5.3). */
@@ -71,7 +70,7 @@ export function SharedDeckView(props: {
   );
   const preview = usePreviewStepping(previewOrder, props.cards);
 
-  const problems = problemsOf(props.format, props.lines, props.rules);
+  const { problems } = props;
   const problemsByName = new Map<string, string[]>();
   for (const problem of problems) {
     if (problem.name !== null) {

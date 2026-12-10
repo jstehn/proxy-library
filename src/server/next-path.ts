@@ -1,9 +1,25 @@
 // Where to go after signing in (design doc 30): back to the page that sent you here, but only
 // a page on this site. "//evil.example" and "/\evil.example" are other sites to a browser.
 
+const DUMMY_ORIGIN = "https://proxy-library.invalid";
+
+function hasControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function safeNextPath(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw.startsWith("/")) return null;
-  if (raw.startsWith("//") || raw.startsWith("/\\")) return null;
+  if (raw.startsWith("//") || raw.includes("\\") || hasControlChar(raw)) return null;
+  try {
+    const resolved = new URL(raw, DUMMY_ORIGIN);
+    if (resolved.origin !== DUMMY_ORIGIN) return null;
+  } catch {
+    return null;
+  }
   return raw;
 }
 

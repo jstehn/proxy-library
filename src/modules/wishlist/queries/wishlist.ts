@@ -1,8 +1,7 @@
-import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Actor } from "@/modules/accounts";
 import { textArray, type DbExecutor } from "@/shared/db";
 import type { UserId } from "@/shared/kernel";
-import { authUsers } from "../../accounts/infrastructure/schema";
 import { printings } from "../../catalog/cards/infrastructure/schema";
 import { countAtTarget, type WishlistAnswers } from "../domain/lines";
 import { wishFromStored, type FinishPreference, type OwnedStack, type Wish } from "../domain/wish";
@@ -187,18 +186,37 @@ export async function sharedFor(
   ownerId: UserId,
 ): Promise<SharedWishlist | null> {
   const viewerId = actor.userId;
-  const [owner] = await db
-    .select({ name: authUsers.name, isShared: wishlistSettings.isShared })
-    .from(authUsers)
-    .leftJoin(wishlistSettings, eq(wishlistSettings.userId, authUsers.id))
-    // The visibility rule is in the SQL: your own list, or the owner's list when they share it.
-    .where(
-      and(
-        eq(authUsers.id, ownerId),
-        or(eq(authUsers.id, viewerId), eq(wishlistSettings.isShared, true)),
-      ),
-    );
+  // The visibility rule is in the SQL: your own list, or the owner's list when both sharing is
+  // enabled and their profile's wishlist_visibility permits this viewer (default: friends).
+  const ownerRows = await db.execute<{
+    name: string;
+    is_shared: boolean;
+    wishlist_visibility: string;
+    is_friend: boolean;
+  }>(sql`
+    select u.name,
+           coalesce(ws.is_shared, false) as is_shared,
+           coalesce(pp.wishlist_visibility, 'friends') as wishlist_visibility,
+           exists (
+             select 1 from friendships f
+              where f.status = 'accepted'
+                and ((f.requester_id = ${viewerId} and f.addressee_id = u.id)
+                  or (f.addressee_id = ${viewerId} and f.requester_id = u.id))
+           ) as is_friend
+      from auth_users u
+      left join wishlist_settings ws on ws.user_id = u.id
+      left join player_profiles pp on pp.user_id = u.id
+     where u.id = ${ownerId}
+     limit 1
+  `);
+  const owner = ownerRows.rows[0];
   if (owner === undefined) return null;
+  if (ownerId !== viewerId) {
+    const profileAllows =
+      owner.wishlist_visibility === "everyone" ||
+      (owner.wishlist_visibility === "friends" && owner.is_friend);
+    if (!owner.is_shared || !profileAllows) return null;
+  }
 
   const rows = await db
     .select()
