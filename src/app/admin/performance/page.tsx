@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { MetricKind } from "@/server/observability";
 import { readPage } from "@/server/page-instance";
 import { Badge, type BadgeTone } from "@/ui/badge";
 import { EmptyState } from "@/ui/empty-state";
+import { LocalTime } from "@/ui/local-time";
 import { Page } from "@/ui/page";
+import { DiagnosticsTabs } from "../diagnostics/_components/diagnostics-tabs";
 
 export const metadata: Metadata = { title: "Performance" };
 
@@ -20,15 +23,96 @@ function timeOfDay(isoTimestamp: string): string {
 }
 
 export default async function AdminPerformancePage() {
-  const { actor: admin, capabilities } = await readPage({ admin: true });
-  const report = await capabilities.site.performanceReport(admin);
+  const { actor: admin, capabilities, reads } = await readPage({ admin: true });
+  const [report, stored] = await Promise.all([
+    capabilities.site.performanceReport(admin),
+    reads.diagnostics.recentStoredOperations(admin, 100),
+  ]);
 
   return (
     <Page width="6xl" spacing="wide">
-      <h1 className="text-2xl font-semibold">Performance</h1>
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">Diagnostics</h1>
+        <p className="text-muted text-sm">
+          Recent operations from Postgres (survives restarts), live in-process breakdown, and
+          Postgres&apos;s top statements.
+        </p>
+      </header>
+
+      <DiagnosticsTabs active="performance" />
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium">Recent Pages, Tool Calls &amp; Actions</h2>
+        <h2 className="font-medium">Recent Stored Operations (last 100)</h2>
+        {stored.length === 0 ? (
+          <EmptyState>No stored operations recorded yet.</EmptyState>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[48rem] text-sm">
+              <thead>
+                <tr className="border-border-subtle border-b text-left">
+                  <th className="py-1.5 pr-3 font-medium">Time</th>
+                  <th className="py-1.5 pr-3 font-medium">Kind</th>
+                  <th className="py-1.5 pr-3 font-medium">Operation</th>
+                  <th className="py-1.5 pr-3 font-medium">Outcome</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">Wall</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">SQL</th>
+                  <th className="py-1.5 font-medium">Player</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stored.map((entry) => (
+                  <tr key={entry.id} className="border-border-subtle border-b align-top">
+                    <td className="text-muted py-1.5 pr-3 text-xs tabular-nums">
+                      <LocalTime iso={entry.occurredAt.toISOString()} withTime />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Badge tone="sky" size="sm">
+                        {entry.kind}
+                      </Badge>
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <code className="text-xs break-all">{entry.label}</code>
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Badge
+                        tone={
+                          entry.outcome === "ok"
+                            ? "green"
+                            : entry.outcome === "failed"
+                              ? "amber"
+                              : "violet"
+                        }
+                        size="sm"
+                      >
+                        {entry.errorKind ?? entry.outcome}
+                      </Badge>
+                    </td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums">
+                      {entry.wallMs.toFixed(1)} ms
+                    </td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums">{entry.sqlCount}</td>
+                    <td className="text-muted py-1.5 text-xs">
+                      {entry.userId !== null ? (
+                        <Link
+                          href={`/admin/diagnostics/trail?userId=${encodeURIComponent(entry.userId)}&before=${encodeURIComponent(entry.occurredAt.toISOString())}`}
+                          className="underline"
+                        >
+                          {entry.userId.slice(0, 8)}…
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-medium">Live Process Breakdown</h2>
         <p className="text-muted text-sm">
           In-memory ring buffer of the last 100 page renders, MCP calls, HTTP tool calls and server
           actions in this server process (it empties on restart; the full history is in the

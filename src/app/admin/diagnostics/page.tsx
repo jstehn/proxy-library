@@ -7,6 +7,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { Select } from "@/ui/field";
 import { Page } from "@/ui/page";
 import { ago, SourceBadge, Sparkline, StatusBadge } from "./_components/error-parts";
+import { DiagnosticsTabs } from "./_components/diagnostics-tabs";
 
 export const metadata: Metadata = { title: "Diagnostics" };
 
@@ -45,6 +46,8 @@ export default async function DiagnosticsPage(props: PageProps<"/admin/diagnosti
           reopens it if it happens again in a later build. Running build <code>{build}</code>.
         </p>
       </header>
+
+      <DiagnosticsTabs active="errors" />
 
       <form method="get" className="flex flex-wrap items-end gap-3 text-sm">
         <label className="flex flex-col gap-1">

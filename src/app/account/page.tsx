@@ -141,6 +141,10 @@ export default async function AccountPage(props: PageProps<"/account">) {
         </p>
         <StartOverForm />
       </section>
+      <p className="text-muted text-xs">
+        To help diagnose bugs, the admin can see which pages and actions your account used (names
+        and timings only, never passwords or what you typed).
+      </p>
     </main>
   );
 }

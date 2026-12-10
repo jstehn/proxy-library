@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { classifyReturnedOutcome, type OperationOutcome } from "@/modules/diagnostics";
 import type { QueryTimingEvent } from "@/shared/db";
 import { createLogger, setLogContextSource } from "@/shared/logger";
 
@@ -302,12 +303,52 @@ function createStore(kind: MetricKind, label: string): MetricStore {
   };
 }
 
+type ObservedOperationEvent = Readonly<{
+  requestId: string;
+  userId: string | null;
+  kind: MetricKind;
+  label: string;
+  outcome: OperationOutcome;
+  wallMs: number;
+  sqlCount: number;
+}>;
+
+type OperationSink = (event: ObservedOperationEvent) => void;
+
+declare global {
+  var __tcgOperationSink: OperationSink | undefined;
+}
+
+/** Called once by `buildCore`: finished pages, actions and tool calls are recorded to Postgres. */
+export function registerOperationSink(sink: OperationSink | null): void {
+  globalThis.__tcgOperationSink = sink ?? undefined;
+}
+
+function isNextControlFlow(thrown: unknown): boolean {
+  if (typeof thrown !== "object" || thrown === null || !("digest" in thrown)) return false;
+  return typeof thrown.digest === "string" && thrown.digest.startsWith("NEXT_");
+}
+
 /** Record a finished operation in the recent list and print it when it is worth a log line. */
-function finishStore(store: MetricStore, snapshot: MetricEntry | undefined, log: boolean) {
+function finishStore(
+  store: MetricStore,
+  snapshot: MetricEntry | undefined,
+  log: boolean,
+  outcome: OperationOutcome = { kind: "ok" },
+) {
   const entry = snapshot ?? finalizeSnapshot(store);
   pushRecentEntry(entry);
+  globalThis.__tcgOperationSink?.({
+    requestId: store.requestId,
+    userId: store.userId,
+    kind: entry.kind,
+    label: entry.label,
+    outcome,
+    wallMs: entry.wallMs,
+    sqlCount: entry.sqlCount,
+  });
   // Only operations worth a look: slow, or heavy on the database. Every tool call used to log
-  // too; the outcomes table (design doc 78, step 3) will count those instead.
+  // too; the outcomes table (design doc 78, step 3) counts those instead.
   const shouldLog =
     log &&
     state.loggingEnabled &&
@@ -342,12 +383,17 @@ export async function runWithMetrics<T>(
 ): Promise<{ result: T; snapshot: MetricEntry }> {
   const store = createStore(input.kind, input.label);
   let snapshot: MetricEntry | undefined;
+  let outcome: OperationOutcome = { kind: "ok" };
   try {
     const result = await metricsStorage.run(store, work);
+    outcome = classifyReturnedOutcome(result);
     snapshot = finalizeSnapshot(store);
     return { result, snapshot };
+  } catch (thrown) {
+    outcome = isNextControlFlow(thrown) ? { kind: "ok" } : { kind: "defect" };
+    throw thrown;
   } finally {
-    finishStore(store, snapshot, input.log ?? true);
+    finishStore(store, snapshot, input.log ?? true, outcome);
   }
 }
 

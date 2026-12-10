@@ -188,6 +188,14 @@ export default async function ErrorGroupPage(props: PageProps<"/admin/diagnostic
               </div>
               <div className="text-muted flex flex-wrap gap-x-3 text-xs">
                 <span>player {occurrence.userId ?? "none"}</span>
+                {occurrence.userId !== null && (
+                  <Link
+                    href={`/admin/diagnostics/trail?userId=${encodeURIComponent(occurrence.userId)}&before=${encodeURIComponent(occurrence.occurredAt.toISOString())}`}
+                    className="underline"
+                  >
+                    Show trail
+                  </Link>
+                )}
                 {occurrence.digest !== null && <span>reference {occurrence.digest}</span>}
                 {occurrence.requestId !== null && <span>request {occurrence.requestId}</span>}
                 <span>

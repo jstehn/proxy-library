@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  real,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -58,5 +59,32 @@ export const errorOccurrences = pgTable(
   (table) => [
     index("error_occurrences_group_idx").on(table.fingerprint, table.occurredAt.desc()),
     index("error_occurrences_occurred_idx").on(table.occurredAt),
+  ],
+);
+
+export const operationEvents = pgTable(
+  "operation_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    requestId: text("request_id"),
+    userId: text("user_id"),
+    kind: text("kind").notNull(), // "page" | "action" | "tool" | "mcp" | "route" | "job"
+    label: text("label").notNull(),
+    outcome: text("outcome").notNull(), // "ok" | "failed" | "defect"
+    errorKind: text("error_kind"),
+    wallMs: real("wall_ms").notNull(),
+    sqlCount: integer("sql_count").notNull(),
+    build: text("build").notNull(),
+  },
+  (table) => [
+    check(
+      "operation_events_kind_check",
+      sql`${table.kind} in ('page', 'action', 'tool', 'mcp', 'route', 'job')`,
+    ),
+    check("operation_events_outcome_check", sql`${table.outcome} in ('ok', 'failed', 'defect')`),
+    index("operation_events_occurred_idx").on(table.occurredAt.desc()),
+    index("operation_events_label_occurred_idx").on(table.label, table.occurredAt.desc()),
+    index("operation_events_user_occurred_idx").on(table.userId, table.occurredAt.desc()),
   ],
 );

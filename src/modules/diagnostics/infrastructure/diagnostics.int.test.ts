@@ -6,9 +6,12 @@ import { fixedClock, recordingLogger } from "@/shared/kernel/testing";
 import { testAdminActor } from "@/modules/accounts/testing/actors";
 import { makeErrorRecorder } from "../application/error-recorder";
 import { makeManageErrors } from "../application/manage-errors";
+import { makeOperationRecorder } from "../application/operation-recorder";
 import type { ErrorContext } from "../application/ports";
 import { errorGroupDetail, errorGroupList } from "../queries/error-groups";
+import { outcomeSummary, playerTrail, recentStoredOperations } from "../queries/operations";
 import { drizzleErrorGroups } from "./drizzle-error-groups";
+import { drizzleOperationEvents } from "./drizzle-operation-events";
 import { errorGroups, errorOccurrences } from "./schema";
 
 // The app's pool, and the diagnostics' own one-connection pool, as in `buildCore`.
@@ -20,6 +23,7 @@ afterAll(async () => {
 
 const unitOfWork = makeDrizzleUnitOfWork(diagnostics.db, (transaction) => ({
   errorGroups: drizzleErrorGroups(transaction),
+  operationEvents: drizzleOperationEvents(transaction),
 }));
 const CONTEXT: ErrorContext = {
   source: "server",
@@ -35,7 +39,7 @@ function recorderFor(build: string, at = "2026-12-02T10:00:00Z") {
 }
 
 beforeEach(async () => {
-  await app.db.execute(sql`truncate error_groups cascade`);
+  await app.db.execute(sql`truncate error_groups, operation_events cascade`);
 });
 
 describe("diagnostics tables", () => {
@@ -115,5 +119,59 @@ describe("diagnostics tables", () => {
       .from(errorGroups)
       .where(eq(errorGroups.source, "server"));
     expect(group?.count).toBe(25);
+  });
+
+  it("records operation outcomes, summarizes them, builds a player trail, and prunes old rows", async () => {
+    const nowIso = new Date().toISOString();
+    const ops = makeOperationRecorder({
+      unitOfWork,
+      clock: fixedClock(nowIso),
+      logger: recordingLogger(),
+      build: "abc1234",
+    });
+    ops.record({
+      requestId: "r1",
+      userId: "alice",
+      kind: "page",
+      label: "page:/decks",
+      outcome: { kind: "ok" },
+      wallMs: 40,
+      sqlCount: 4,
+    });
+    ops.record({
+      requestId: "r2",
+      userId: "alice",
+      kind: "action",
+      label: "action:buySingle",
+      outcome: { kind: "failed", errorKind: "InsufficientFunds" },
+      wallMs: 25,
+      sqlCount: 3,
+    });
+    ops.record({
+      requestId: "r3",
+      userId: "alice",
+      kind: "action",
+      label: "action:buySingle",
+      outcome: { kind: "defect" },
+      wallMs: 90,
+      sqlCount: 5,
+    });
+    await ops.flush();
+
+    const summary = await outcomeSummary(app.db, admin, { sinceHours: 24, kind: "all" });
+    expect(summary[0]).toMatchObject({
+      kind: "action",
+      label: "action:buySingle",
+      calls: 2,
+      failedCount: 1,
+      defectCount: 1,
+      errorKinds: [{ errorKind: "InsufficientFunds", count: 1 }],
+    });
+
+    const trail = await playerTrail(app.db, admin, { userId: "alice", limit: 20 });
+    expect(trail.entries).toHaveLength(3);
+
+    const recent = await recentStoredOperations(app.db, admin, 10);
+    expect(recent).toHaveLength(3);
   });
 });

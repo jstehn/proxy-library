@@ -1,6 +1,7 @@
 import type { CapturedError, ErrorSource } from "../domain/captured-error";
 import type { ErrorStatus } from "../domain/error-status";
 import type { Fingerprint } from "../domain/fingerprint";
+import type { OperationKind, OperationOutcome } from "../domain/operation-outcome";
 
 /** Where and for whom an error happened. Ids only: never input, bodies or SQL parameters. */
 export type ErrorContext = Readonly<{
@@ -42,4 +43,25 @@ export interface ErrorGroupRepository {
   pruneOccurrences(before: Date, keepLatest: number): Promise<number>;
 }
 
-export type DiagnosticsServices = { errorGroups: ErrorGroupRepository };
+/** One recorded operation, ready to insert into `operation_events`. */
+export type OperationEventRecord = Readonly<{
+  occurredAt: Date;
+  requestId: string | null;
+  userId: string | null;
+  kind: OperationKind;
+  label: string;
+  outcome: OperationOutcome;
+  wallMs: number;
+  sqlCount: number;
+  build: string;
+}>;
+
+export interface OperationEventRepository {
+  insertBatch(events: readonly OperationEventRecord[]): Promise<void>;
+  pruneBefore(before: Date): Promise<number>;
+}
+
+export type DiagnosticsServices = {
+  errorGroups: ErrorGroupRepository;
+  operationEvents?: OperationEventRepository;
+};

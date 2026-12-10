@@ -38,12 +38,15 @@ export function makeManageErrors(dependencies: ManageErrorsDependencies) {
     });
   }
 
-  /** Delete old occurrences; the worker runs this once a day. Returns how many went. */
+  /** Delete old occurrences and operation events; the worker runs this once a day. */
   async function pruneErrors(): Promise<number> {
     const before = new Date(clock.now().getTime() - KEEP_DAYS * DAY_MS);
-    const result = await unitOfWork.run(async ({ errorGroups }) =>
-      ok(await errorGroups.pruneOccurrences(before, KEEP_LATEST_PER_GROUP)),
-    );
+    const result = await unitOfWork.run(async ({ errorGroups, operationEvents }) => {
+      const occurrences = await errorGroups.pruneOccurrences(before, KEEP_LATEST_PER_GROUP);
+      const operations =
+        operationEvents === undefined ? 0 : await operationEvents.pruneBefore(before);
+      return ok(occurrences + operations);
+    });
     return result.ok ? result.value : 0;
   }
 

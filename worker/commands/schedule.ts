@@ -107,9 +107,19 @@ async function runJob(
   options: JobOptions,
 ): Promise<"ok" | "deferred" | "failed"> {
   return runWithLogContext({ job }, async () => {
+    const startedAtMs = performance.now();
     try {
       await work();
       resetPatience(options.patience);
+      container.operationRecorder?.record({
+        requestId: null,
+        userId: null,
+        kind: "job",
+        label: `job:${job}`,
+        outcome: { kind: "ok" },
+        wallMs: performance.now() - startedAtMs,
+        sqlCount: 0,
+      });
       return "ok";
     } catch (error) {
       if (isTransientDatabaseError(error)) {
@@ -138,6 +148,15 @@ async function runJob(
         requestId: null,
         userId: null,
         path: null,
+      });
+      container.operationRecorder?.record({
+        requestId: null,
+        userId: null,
+        kind: "job",
+        label: `job:${job}`,
+        outcome: { kind: "defect" },
+        wallMs: performance.now() - startedAtMs,
+        sqlCount: 0,
       });
       if (options.onFailure === "exit") throw error;
       return "failed";

@@ -61,8 +61,8 @@ import {
   pdfLibRenderer,
   readManaSvgGlyphs,
 } from "@/modules/decks/infrastructure";
-import { makeErrorRecorder, makeManageErrors } from "@/modules/diagnostics";
-import { drizzleErrorGroups } from "@/modules/diagnostics/infrastructure";
+import { makeErrorRecorder, makeManageErrors, makeOperationRecorder } from "@/modules/diagnostics";
+import { drizzleErrorGroups, drizzleOperationEvents } from "@/modules/diagnostics/infrastructure";
 import { makeDrafts } from "@/modules/drafts";
 import {
   drizzleDraftCatalog,
@@ -123,7 +123,12 @@ import { platformFetch, withRateLimit, withRetry, withUserAgent, type Fetch } fr
 import { configureLogging, createLogger } from "@/shared/logger";
 import { randomSeed, realSleep, systemClock } from "@/shared/runtime";
 import { registerErrorRecorder } from "../error-capture";
-import { recordHttpEvent, recordQueryEvent, setMetricsLogging } from "../observability";
+import {
+  recordHttpEvent,
+  recordQueryEvent,
+  registerOperationSink,
+  setMetricsLogging,
+} from "../observability";
 import { makeCheckHealth } from "./health";
 
 type CoreOptions = Readonly<{
@@ -143,14 +148,25 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
   const diagnosticsDatabase = createDatabase(config.databaseUrl, { max: 1 });
   const diagnosticsUnitOfWork = makeDrizzleUnitOfWork(diagnosticsDatabase.db, (transaction) => ({
     errorGroups: drizzleErrorGroups(transaction),
+    operationEvents: drizzleOperationEvents(transaction),
   }));
+  const diagnosticsLogger = createLogger("diagnostics");
   const errorRecorder = makeErrorRecorder({
     unitOfWork: diagnosticsUnitOfWork,
     clock,
-    logger: createLogger("diagnostics"),
+    logger: diagnosticsLogger,
     build: config.build,
   });
   registerErrorRecorder(errorRecorder);
+  const operationRecorder = makeOperationRecorder({
+    unitOfWork: diagnosticsUnitOfWork,
+    clock,
+    logger: diagnosticsLogger,
+    build: config.build,
+  });
+  if (config.nodeEnv !== "test") {
+    registerOperationSink((event) => operationRecorder.record(event));
+  }
   const manageErrors = makeManageErrors({
     unitOfWork: diagnosticsUnitOfWork,
     clock,
@@ -412,10 +428,12 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     checkHealth,
     /** Stores thrown errors as error groups (design doc 78); the capture points call it. */
     errorRecorder,
+    /** Stores operation outcomes off the request path (design doc 78, step 3). */
+    operationRecorder,
     manageErrors,
-    /** Stores the errors still queued, then closes both connection pools. */
+    /** Stores the errors and operations still queued, then closes both connection pools. */
     close: async () => {
-      await errorRecorder.flush();
+      await Promise.all([errorRecorder.flush(), operationRecorder.flush()]);
       await Promise.all([close(), diagnosticsDatabase.close()]);
     },
   };
