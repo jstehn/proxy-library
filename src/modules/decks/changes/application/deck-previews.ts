@@ -89,12 +89,14 @@ export type DeckPreviewDependencies = Readonly<{
     userId: UserId,
     deckId: number,
     changes: readonly DeckChange[],
+    preloadedView?: DeckView,
   ): Promise<DeckChangePreview | null>;
   /** The cast-by-turn curves before and after the changes, or null when they can't be made. */
   castCurves(
     userId: UserId,
     deckId: number,
     changes: readonly DeckChange[],
+    preloaded?: Readonly<{ view?: DeckView; profile?: DeckPlan | null }>,
   ): Promise<PreviewCastCurves | null>;
   profile(userId: UserId, deckId: number): Promise<DeckPlan | null>;
   applyChanges(
@@ -104,7 +106,12 @@ export type DeckPreviewDependencies = Readonly<{
 }>;
 
 type Evaluated = PreviewedChanges &
-  Readonly<{ changesToSave: readonly ChangeToSave[]; dryRun: readonly DeckChange[] }>;
+  Readonly<{
+    changesToSave: readonly ChangeToSave[];
+    dryRun: readonly DeckChange[];
+    view: DeckView | null;
+    profile: DeckPlan | null;
+  }>;
 
 function warningsFor(
   view: DeckView | null,
@@ -208,7 +215,12 @@ export function makeDeckPreviews(dependencies: DeckPreviewDependencies) {
       });
     }
 
-    const preview = await dependencies.changePreview(actor.userId, deckId, dryRun);
+    const preview = await dependencies.changePreview(
+      actor.userId,
+      deckId,
+      dryRun,
+      view ?? undefined,
+    );
     if (preview === null) return err({ kind: "DeckNotFound" });
     const profile = await dependencies.profile(actor.userId, deckId);
     return ok({
@@ -216,6 +228,8 @@ export function makeDeckPreviews(dependencies: DeckPreviewDependencies) {
       warnings: warningsFor(view, profile, preview),
       changesToSave,
       dryRun,
+      view,
+      profile,
     });
   }
 
@@ -231,7 +245,10 @@ export function makeDeckPreviews(dependencies: DeckPreviewDependencies) {
       input.curves === false
         ? null
         : await dependencies
-            .castCurves(actor.userId, input.deckId, evaluated.value.dryRun)
+            .castCurves(actor.userId, input.deckId, evaluated.value.dryRun, {
+              ...(evaluated.value.view !== null ? { view: evaluated.value.view } : {}),
+              profile: evaluated.value.profile,
+            })
             .catch((error: unknown) => {
               logger.warn("cast curves failed for a preview", { deckId: input.deckId, error });
               return null;

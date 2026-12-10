@@ -42,6 +42,7 @@ export type CastDeckView = Omit<DeckView, "lines"> &
 
 export type DrawSampleReaders = Readonly<{
   deckView(userId: UserId, deckId: number): Promise<CastDeckView | null>;
+  addFeatures?(lines: readonly DeckView["lines"][number][]): Promise<CastDeckView["lines"]>;
   profile(userId: UserId, deckId: number): Promise<DeckPlan | null>;
   clock: Clock;
 }>;
@@ -59,6 +60,10 @@ export type CastRequest = Readonly<{
   lastTurn: number;
   runs: number;
   seed?: string;
+  /** Already-loaded view (e.g. from `deckOverview`), so `get_deck` doesn't query `deckView` twice. */
+  view?: DeckView;
+  /** Already-loaded profile, when known, to skip a duplicate `getDeckProfile` query. */
+  profile?: DeckPlan | null;
 }>;
 
 /** What `castCurvesOf` needs beyond the deck itself (a `CastRequest` without the lookup). */
@@ -167,9 +172,17 @@ export function makeDrawSample(readers: DrawSampleReaders) {
 
   /** "What is the chance I can cast these cards by turn 1, 2, …?" (bootstrapped from seeded runs). */
   async function castCurves(request: CastRequest): Promise<Result<CastReport, CastFailure>> {
+    const loadView = async (): Promise<CastDeckView | null> => {
+      if (request.view !== undefined && readers.addFeatures !== undefined) {
+        return { ...request.view, lines: await readers.addFeatures(request.view.lines) };
+      }
+      return readers.deckView(request.userId, request.deckId);
+    };
     const [view, profile] = await Promise.all([
-      readers.deckView(request.userId, request.deckId),
-      readers.profile(request.userId, request.deckId),
+      loadView(),
+      request.profile !== undefined
+        ? Promise.resolve(request.profile)
+        : readers.profile(request.userId, request.deckId),
     ]);
     if (view === null) return err({ kind: "DeckNotFound" });
     return castCurvesOf(view, profile, request);

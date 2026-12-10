@@ -130,8 +130,10 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
         return new Map([...found].map(([name, card]) => [name, card.oracleId]));
       },
       deckView: readDeck,
-      changePreview: (userId, deckId, changes) => deckChangePreview(db, userId, deckId, changes),
-      castCurves: (userId, deckId, changes) => previewCastCurves(userId, deckId, changes),
+      changePreview: (userId, deckId, changes, preloadedView) =>
+        deckChangePreview(db, userId, deckId, changes, preloadedView),
+      castCurves: (userId, deckId, changes, preloaded) =>
+        previewCastCurves(userId, deckId, changes, preloaded),
       profile: readPlan,
       applyChanges: (actor, input) =>
         decks.applyChanges(actor, { ...input, deckId: DeckId.of(input.deckId) }),
@@ -153,6 +155,7 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
         const view = await readDeck(userId, deckId);
         return view && { ...view, lines: await withFeatures(db, view.lines) };
       },
+      addFeatures: (lines) => withFeatures(db, lines),
       profile: readPlan,
       clock,
     }),

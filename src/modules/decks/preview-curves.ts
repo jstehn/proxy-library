@@ -36,11 +36,17 @@ export function makePreviewCastCurves(dependencies: PreviewCurveDependencies) {
     userId: UserId,
     deckId: number,
     changes: readonly DeckChange[],
+    preloaded?: Readonly<{
+      view?: NonNullable<Awaited<ReturnType<typeof deckView>>>;
+      profile?: DeckPlan | null;
+    }>,
   ): Promise<PreviewCastCurves | null> {
-    const saved = await readDeck(userId, deckId);
+    const saved = preloaded?.view ?? (await readDeck(userId, deckId));
     if (saved === null) return null;
     const [profile, afterView, beforeLines] = await Promise.all([
-      readPlan(userId, deckId),
+      preloaded?.profile !== undefined
+        ? Promise.resolve(preloaded.profile)
+        : readPlan(userId, deckId),
       viewAfter(userId, saved, changes),
       addFeatures(saved.lines),
     ]);

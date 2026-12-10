@@ -117,5 +117,8 @@ export const productValues = pgTable(
     priceDay: date("price_day", { mode: "string" }).notNull(),
     valuedAt: timestamptz("valued_at").notNull(),
   },
-  (table) => [check("product_values_value", sql`${table.valueCents} >= 0`)],
+  (table) => [
+    check("product_values_value", sql`${table.valueCents} >= 0`),
+    index("product_values_price_day_idx").on(table.priceDay),
+  ],
 );

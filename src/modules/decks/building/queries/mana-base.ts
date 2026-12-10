@@ -22,9 +22,9 @@ import {
 } from "../domain/mana-base";
 import { decks } from "@/modules/decks/core/infrastructure/schema";
 import { deckProfile } from "@/modules/decks/scoring/client";
-import { cheapestForSale, legalInFormat, notOwned, ownedPerCard } from "./candidate-pool";
+import { cheapestForSale, legalInFormat, ownedPerCard } from "./candidate-pool";
 import { suggestionContext } from "./suggestion-pool";
-import { cardFeaturesOf, withFeatures, type FeaturesOf } from "@/modules/decks/core";
+import { cardFeaturesOf, ownedCopies, withFeatures, type FeaturesOf } from "@/modules/decks/core";
 import { type SuggestionContext } from "../domain/suggestion-types";
 
 // A mana base you could start from (design doc 35, section 9): SQL gathers the lands the deck may
@@ -137,15 +137,23 @@ export async function landPoolsForDeck(
        order by p.name, p.id
     `),
     db.execute<LandRow>(sql`
-      with fits as (
+      with owned_oracles as materialized (
+        select distinct op.oracle_id
+          from ${ownedCopies(userId, sql`${context.usesRealCards}`)} c
+          join printings op on op.id = c.printing_id
+      ),
+      fits as (
         select p.oracle_id,
                coalesce(p.produced_mana && ${textArray(underservedColors)}, false) as underserved_fit,
                (select count(*) from unnest(p.produced_mana) as made
                  where made = any(${textArray(deckColors)})) >= ${colorsWanted} as colors_fit,
-               coalesce(${featureArray("role_tags")} && ${textArray(deckRoles)}, false) as role_fit,
-               coalesce(${featureArray("theme_tags")} && ${textArray(themes)}, false) as theme_fit
-          from printings p join card_sets s on s.code = p.set_code and s.is_enabled
-         where ${playable} and ${notOwned(userId, context.usesRealCards)}
+               coalesce(cf.role_tags, '{}'::text[]) && ${textArray(deckRoles)} as role_fit,
+               coalesce(cf.theme_tags, '{}'::text[]) && ${textArray(themes)} as theme_fit
+          from printings p
+          join card_sets s on s.code = p.set_code and s.is_enabled
+          left join card_features cf on cf.oracle_id = p.oracle_id
+         where ${playable}
+           and p.oracle_id not in (select oracle_id from owned_oracles)
       ),
     -- The best-fitting lands first (underserved colors, then duals, role, theme), not an arbitrary few.
     matching as (

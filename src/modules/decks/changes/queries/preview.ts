@@ -300,8 +300,9 @@ export async function deckChangePreview(
   userId: UserId,
   deckId: number,
   changes: readonly DeckChange[],
+  preloadedView?: DeckView,
 ): Promise<DeckChangePreview | null> {
-  const view = await deckView(db, userId, deckId);
+  const view = preloadedView ?? (await deckView(db, userId, deckId));
   if (view === null) return null;
   return previewFromView(db, userId, view, viewFingerprint(view), changes);
 }

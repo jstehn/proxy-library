@@ -77,11 +77,16 @@ export const getDeckBinding = defineBinding({
     // The commander's chance to be cast by each turn belongs on the first page of every deck view
     // (about 0.2 s; a deck with no commander, or too few cards, simply has none).
     const wantsCast = !primerOnly && input.cards === undefined && (input.cursor ?? 0) === 0;
-    const [overview, signals, manaPlan, commanderCast] = await Promise.all([
-      capabilities.deckOverview(actor, {
-        deckId,
-        parts: overviewPartsFor(asked),
-      }),
+    // Load the deck once, then hand its view (and profile, when loaded) to the follow-up analyses
+    // so get_deck doesn't repeat the full deckView query.
+    const overview = await capabilities.deckOverview(actor, {
+      deckId,
+      parts: overviewPartsFor(asked),
+    });
+    if (!overview.ok) return overview;
+    const loadedProfile =
+      overview.value.profile !== undefined ? (overview.value.profile?.profile ?? null) : undefined;
+    const [signals, manaPlan, commanderCast, facts] = await Promise.all([
       wants("signals")
         ? capabilities.deckSignals({ userId: actor.userId, deckId, minimumCards: 1 })
         : undefined,
@@ -94,13 +99,14 @@ export const getDeckBinding = defineBinding({
             onTheDraw: false,
             lastTurn: 10,
             runs: 2000,
+            view: overview.value.view,
+            ...(loadedProfile !== undefined ? { profile: loadedProfile } : {}),
           })
         : undefined,
+      wants("facts")
+        ? capabilities.deckFacts({ view: overview.value.view, includeMaybe: false })
+        : undefined,
     ]);
-    if (!overview.ok) return overview;
-    const facts = wants("facts")
-      ? await capabilities.deckFacts({ view: overview.value.view, includeMaybe: false })
-      : undefined;
     return ok({
       overview: overview.value,
       ...(facts?.ok ? { facts: facts.value } : {}),
