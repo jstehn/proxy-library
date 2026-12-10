@@ -12,9 +12,10 @@ import {
   type Misbehaviour,
 } from "../../../../tests/support/fake-oidc-issuer";
 import { makeAccounts } from "../application/make-accounts";
+import { type Password, type Username } from "../domain/credentials";
 import { toActor, type Actor } from "../domain/player";
 import { sequentialSecretGenerator } from "../testing/fakes";
-import { createAuth } from "./better-auth";
+import { createAuth, createAuthHandle } from "./better-auth";
 import { betterAuthIdentityProvider } from "./better-auth-identity-provider";
 import {
   drizzleAccessTokenRepository,
@@ -314,5 +315,58 @@ describe("people who are not linked, and tokens that are not right", () => {
     const signedIn = await signInWithAuthentik(JACK_IN_AUTHENTIK);
     expect(await actorFor(signedIn.cookies)).toBeNull();
     expect(await actorFor(linked.cookies)).toBeNull();
+  });
+});
+
+describe("recovery when Authentik is down at boot", () => {
+  it("keeps password sign-in working and recovers Authentik once discovery comes up", async () => {
+    let authentikOnline = false;
+    let nowMs = Date.parse("2026-12-10T13:10:00Z");
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!authentikOnline) throw new TypeError("fetch failed");
+      return issuer.fetch(input as string | URL | Request, init);
+    }) as typeof fetch;
+
+    try {
+      const lazyHandle = createAuthHandle({
+        db,
+        secret: config.authSecret,
+        appUrl: config.appUrl,
+        oidc: { issuerUrl: issuer.issuerUrl, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET },
+        clock: { now: () => new Date(nowMs) },
+        retryCooldownMs: 10_000,
+      });
+      const lazyIdentity = betterAuthIdentityProvider(lazyHandle);
+
+      // While Authentik is down, password sign-in still works and external sign-in returns null.
+      const passwordResult = await lazyIdentity.signIn(
+        { username: "jack" as Username, password: "secret-password" as Password },
+        new Headers(),
+      );
+      expect(passwordResult.ok).toBe(true);
+      expect(
+        await lazyIdentity.startExternalSignIn(
+          { callbackPath: "/sign-in/finish", errorPath: "/sign-in" },
+          new Headers(),
+        ),
+      ).toBeNull();
+
+      // Once Authentik comes up and the retry cooldown passes, discovery succeeds and sign-in works.
+      authentikOnline = true;
+      nowMs += 15_000;
+      await accounts.setPlayerEmail(admin, {
+        userId: jackId as Actor["userId"],
+        email: JACK_IN_AUTHENTIK.email,
+      });
+
+      const authorizationUrl = await lazyIdentity.startExternalSignIn(
+        { callbackPath: "/sign-in/finish", errorPath: "/sign-in" },
+        new Headers(),
+      );
+      expect(authorizationUrl).toContain(issuer.issuerUrl);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
   });
 });

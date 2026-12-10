@@ -1,5 +1,5 @@
 // Real implementations of the accounts ports. Only composition roots import this file.
-export { createAuth } from "./better-auth";
+export { createAuthHandle } from "./better-auth";
 export type { Auth } from "./better-auth";
 export { betterAuthIdentityProvider } from "./better-auth-identity-provider";
 export { cryptoSecretGenerator } from "./crypto-secret-generator";

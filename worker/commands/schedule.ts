@@ -7,6 +7,61 @@ import type { Command } from "./command";
 const logger = createLogger("worker.schedule");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_DB_PATIENCE_MS = 3 * 60 * 1000;
+const DEFAULT_DB_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
+
+const TRANSIENT_NODE_CODES = new Set([
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+
+const TRANSIENT_PG_CODES = new Set([
+  "57P01", // admin_shutdown
+  "57P02", // crash_shutdown
+  "57P03", // cannot_connect_now (starting up / shutting down)
+  "08000", // connection_exception
+  "08003", // connection_does_not_exist
+  "08006", // connection_failure
+]);
+
+/**
+ * True when an error (or its `.cause` chain, e.g. Drizzle wrapping `pg`) looks like Postgres
+ * restarting or briefly unreachable during a host reboot rather than an application defect.
+ */
+export function isTransientDatabaseError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current !== null && current !== undefined; depth += 1) {
+    if (typeof current === "object") {
+      const code = "code" in current ? current.code : undefined;
+      if (
+        typeof code === "string" &&
+        (TRANSIENT_NODE_CODES.has(code) || TRANSIENT_PG_CODES.has(code))
+      ) {
+        return true;
+      }
+      const message = "message" in current ? current.message : undefined;
+      if (typeof message === "string" && message.includes("Connection terminated unexpectedly")) {
+        return true;
+      }
+      current = "cause" in current ? current.cause : undefined;
+    } else {
+      break;
+    }
+  }
+  return false;
+}
+
+type ScheduleTiming = Readonly<{
+  sleep?: (milliseconds: number) => Promise<void>;
+  dbPatienceMs?: number;
+  dbBackoffMs?: readonly number[];
+}>;
 
 type JobOptions = Readonly<{
   /**
@@ -14,22 +69,68 @@ type JobOptions = Readonly<{
    * ends and the worker exits, so Docker restarts it (design doc 78, invariant 9).
    */
   onFailure: "continue" | "exit";
+  isStopping: () => boolean;
+  patience: PatienceTracker;
+  sleep: (milliseconds: number) => Promise<void>;
 }>;
+
+type PatienceTracker = {
+  unavailableSince: number | null;
+  attempts: number;
+  readonly patienceMs: number;
+  readonly backoffMs: readonly number[];
+};
+
+function makePatienceTracker(timing: ScheduleTiming): PatienceTracker {
+  return {
+    unavailableSince: null,
+    attempts: 0,
+    patienceMs: timing.dbPatienceMs ?? DEFAULT_DB_PATIENCE_MS,
+    backoffMs: timing.dbBackoffMs ?? DEFAULT_DB_BACKOFF_MS,
+  };
+}
+
+function resetPatience(patience: PatienceTracker): void {
+  patience.unavailableSince = null;
+  patience.attempts = 0;
+}
 
 /**
  * One run of a job: its log lines carry `job`, and a failure writes one `job failed` line (what
- * the "worker job down" alert in Grafana counts) and is stored as an error group.
+ * the "worker job down" alert in Grafana counts) and is stored as an error group. Transient DB
+ * connectivity errors (e.g. during a host reboot) wait patiently with backoff before escalating.
  */
 async function runJob(
   container: WorkerContainer,
   job: string,
   work: () => Promise<void>,
   options: JobOptions,
-): Promise<void> {
-  await runWithLogContext({ job }, async () => {
+): Promise<"ok" | "deferred" | "failed"> {
+  return runWithLogContext({ job }, async () => {
     try {
       await work();
+      resetPatience(options.patience);
+      return "ok";
     } catch (error) {
+      if (isTransientDatabaseError(error)) {
+        if (options.isStopping()) return "deferred";
+        const now = container.clock.now().getTime();
+        options.patience.unavailableSince ??= now;
+        const elapsedMs = now - options.patience.unavailableSince;
+        if (elapsedMs < options.patience.patienceMs) {
+          const backoff = options.patience.backoffMs;
+          const waitMs = backoff[Math.min(options.patience.attempts, backoff.length - 1)] ?? 5_000;
+          options.patience.attempts += 1;
+          logger.warn("database unavailable; waiting before retry", {
+            job,
+            waitMs,
+            elapsedMs,
+            error,
+          });
+          await sleepUnlessStopping(waitMs, options.isStopping, options.sleep);
+          return "deferred";
+        }
+      }
       logger.error("job failed", { job, error });
       container.errorRecorder.capture(error, {
         source: "worker",
@@ -39,14 +140,19 @@ async function runJob(
         path: null,
       });
       if (options.onFailure === "exit") throw error;
+      return "failed";
     }
   });
 }
 
 /** Waits up to `milliseconds`, checking every second whether to stop early. */
-async function sleepUnlessStopping(milliseconds: number, isStopping: () => boolean) {
+async function sleepUnlessStopping(
+  milliseconds: number,
+  isStopping: () => boolean,
+  sleep: (milliseconds: number) => Promise<void>,
+) {
   for (let waited = 0; waited < milliseconds && !isStopping(); waited += 1000) {
-    await realSleep(1000);
+    await sleep(Math.min(1000, milliseconds - waited));
   }
 }
 
@@ -54,13 +160,19 @@ async function sleepUnlessStopping(milliseconds: number, isStopping: () => boole
  * Queues the nightly sync when due, runs the next queued one, values products on new prices, and
  * once a day deletes old error occurrences.
  */
-async function syncLoop(container: WorkerContainer, isStopping: () => boolean) {
+async function syncLoop(
+  container: WorkerContainer,
+  isStopping: () => boolean,
+  timing: ScheduleTiming,
+) {
   const { catalog, store, manageErrors, clock } = container;
+  const sleep = timing.sleep ?? realSleep;
+  const patience = makePatienceTracker(timing);
   let lastPrunedAt = 0;
   while (!isStopping()) {
     // A failed sync ends the loop: the worker exits and Docker restarts it, rather than running on
-    // without its database pool.
-    await runJob(
+    // without its database pool. Transient DB restarts wait patiently before escalating.
+    const syncOutcome = await runJob(
       container,
       "sync",
       async () => {
@@ -84,14 +196,15 @@ async function syncLoop(container: WorkerContainer, isStopping: () => boolean) {
               });
             }
           },
-          { onFailure: "continue" },
+          { onFailure: "continue", isStopping, patience, sleep },
         );
       },
-      { onFailure: "exit" },
+      { onFailure: "exit", isStopping, patience, sleep },
     );
+    if (syncOutcome === "deferred") continue;
     // New prices (or a first start): value sealed products for the resale floor (design
     // doc 27). Kind-priced products aren't for sale until this has run once.
-    await runJob(
+    const valueOutcome = await runJob(
       container,
       "value-products",
       async () => {
@@ -104,30 +217,38 @@ async function syncLoop(container: WorkerContainer, isStopping: () => boolean) {
           });
         }
       },
-      { onFailure: "continue" },
+      { onFailure: "continue", isStopping, patience, sleep },
     );
+    if (valueOutcome === "deferred") continue;
     // Error occurrences older than 30 days (design doc 78, invariant 7), at start and daily.
     if (clock.now().getTime() - lastPrunedAt >= DAY_MS) {
-      lastPrunedAt = clock.now().getTime();
-      await runJob(
+      const pruneOutcome = await runJob(
         container,
         "prune-errors",
         async () => {
           const pruned = await manageErrors.pruneErrors();
           if (pruned > 0) logger.info("pruned old error occurrences", { occurrences: pruned });
         },
-        { onFailure: "continue" },
+        { onFailure: "continue", isStopping, patience, sleep },
       );
+      if (pruneOutcome === "deferred") continue;
+      lastPrunedAt = clock.now().getTime();
     }
-    await sleepUnlessStopping(30_000, isStopping);
+    await sleepUnlessStopping(30_000, isStopping, sleep);
   }
 }
 
-async function draftTimerLoop(container: WorkerContainer, isStopping: () => boolean) {
+async function draftTimerLoop(
+  container: WorkerContainer,
+  isStopping: () => boolean,
+  timing: ScheduleTiming,
+) {
+  const sleep = timing.sleep ?? realSleep;
+  const patience = makePatienceTracker(timing);
   while (!isStopping()) {
     // Which draft failed is not known here yet: one draft's error still stops the round for the
     // rest (backlog: "draft timers and resets"). Tried again in 5 seconds.
-    await runJob(
+    const outcome = await runJob(
       container,
       "draft-timers",
       async () => {
@@ -140,9 +261,10 @@ async function draftTimerLoop(container: WorkerContainer, isStopping: () => bool
           });
         }
       },
-      { onFailure: "continue" },
+      { onFailure: "continue", isStopping, patience, sleep },
     );
-    await sleepUnlessStopping(5_000, isStopping);
+    if (outcome === "deferred") continue;
+    await sleepUnlessStopping(5_000, isStopping, sleep);
   }
 }
 
@@ -151,11 +273,11 @@ async function draftTimerLoop(container: WorkerContainer, isStopping: () => bool
  * draft pick timers (design doc 17). The two loops run side by side: a sync can take minutes,
  * and a pick timer can't wait that long.
  */
-export const schedule: Command = async (container) => {
-  const recovered = await container.catalog.recoverInterruptedRuns();
-  if (recovered > 0) logger.warn("marked interrupted sync runs as failed", { runs: recovered });
-  logger.info("worker started", { syncEverySeconds: 30, draftTimersEverySeconds: 5 });
-
+export async function runSchedule(
+  container: WorkerContainer,
+  timing: ScheduleTiming = {},
+): Promise<void> {
+  const sleep = timing.sleep ?? realSleep;
   let stopping = false;
   // Ctrl+C in a terminal sends SIGINT; `docker compose stop` sends SIGTERM.
   const stop = () => {
@@ -164,20 +286,45 @@ export const schedule: Command = async (container) => {
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-
-  // Like Python's asyncio.gather: both loops run until both have stopped. If one fails, the
-  // other is told to stop and the failure goes on up, so the worker exits (worker/index.ts).
   const isStopping = () => stopping;
-  const stopOnFailure = (loop: Promise<void>) =>
-    loop.catch((error: unknown) => {
-      stopping = true;
-      throw error;
-    });
-  await Promise.all([
-    stopOnFailure(syncLoop(container, isStopping)),
-    stopOnFailure(draftTimerLoop(container, isStopping)),
-  ]);
-};
+
+  try {
+    const startupPatience = makePatienceTracker(timing);
+    while (!isStopping()) {
+      const outcome = await runJob(
+        container,
+        "startup",
+        async () => {
+          const recovered = await container.catalog.recoverInterruptedRuns();
+          if (recovered > 0) {
+            logger.warn("marked interrupted sync runs as failed", { runs: recovered });
+          }
+        },
+        { onFailure: "exit", isStopping, patience: startupPatience, sleep },
+      );
+      if (outcome !== "deferred") break;
+    }
+    if (isStopping()) return;
+    logger.info("worker started", { syncEverySeconds: 30, draftTimersEverySeconds: 5 });
+
+    // Like Python's asyncio.gather: both loops run until both have stopped. If one fails, the
+    // other is told to stop and the failure goes on up, so the worker exits (worker/index.ts).
+    const stopOnFailure = (loop: Promise<void>) =>
+      loop.catch((error: unknown) => {
+        stopping = true;
+        throw error;
+      });
+    await Promise.all([
+      stopOnFailure(syncLoop(container, isStopping, timing)),
+      stopOnFailure(draftTimerLoop(container, isStopping, timing)),
+    ]);
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+}
+
+export const schedule: Command = (container) => runSchedule(container);
 
 /** `pnpm worker draft-timers`: run the draft pick timers once and print what they did. */
 export const draftTimers: Command = async (container) => {

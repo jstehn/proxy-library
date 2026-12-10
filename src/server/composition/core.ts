@@ -8,7 +8,7 @@ import { makeAccounts } from "@/modules/accounts";
 import { drizzleEventRecorder } from "@/modules/activity/infrastructure";
 import {
   betterAuthIdentityProvider,
-  createAuth,
+  createAuthHandle,
   cryptoSecretGenerator,
   drizzleAccessTokenRepository,
   drizzleInviteRepository,
@@ -126,7 +126,12 @@ import { registerErrorRecorder } from "../error-capture";
 import { recordHttpEvent, recordQueryEvent, setMetricsLogging } from "../observability";
 import { makeCheckHealth } from "./health";
 
-export function buildCore(config: Config) {
+type CoreOptions = Readonly<{
+  /** Set to false in the worker, which never handles interactive OIDC sign-ins. */
+  enableOidc?: boolean;
+}>;
+
+export function buildCore(config: Config, options: CoreOptions = {}) {
   configureLogging(config.logging);
   setMetricsLogging(config.nodeEnv !== "test");
   const { db, close } = createDatabase(config.databaseUrl, { onQuery: recordQueryEvent });
@@ -152,11 +157,12 @@ export function buildCore(config: Config) {
     build: config.build,
   });
 
-  const auth = createAuth({
+  const auth = createAuthHandle({
     db,
     secret: config.authSecret,
     appUrl: config.appUrl,
-    oidc: config.oidc,
+    oidc: options.enableOidc === false ? undefined : config.oidc,
+    clock,
   });
 
   // Called at the start of every transaction: builds each module's services so that all

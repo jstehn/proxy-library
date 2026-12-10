@@ -2,6 +2,7 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, username } from "better-auth/plugins";
+import type { Clock } from "@/shared/kernel";
 import type { Database } from "@/shared/db";
 import { createLogger } from "@/shared/logger";
 import {
@@ -47,13 +48,19 @@ export type OidcSettings = Readonly<{
   clientSecret: string;
 }>;
 
-export function createAuth(options: {
+type CreateAuthOptions = Readonly<{
   db: Database;
   secret: string;
   appUrl: string;
   /** Sign-in with Authentik; absent means passwords only (design doc 69). */
   oidc?: OidcSettings;
-}) {
+}>;
+
+function oidcDiscoveryUrl(issuerUrl: string): string {
+  return `${issuerUrl.replace(/\/+$/, "")}/.well-known/openid-configuration`;
+}
+
+export function createAuth(options: CreateAuthOptions) {
   const { oidc } = options;
   return betterAuth({
     secret: options.secret,
@@ -109,7 +116,7 @@ export function createAuth(options: {
               config: [
                 {
                   providerId: EXTERNAL_PROVIDER_ID,
-                  discoveryUrl: `${oidc.issuerUrl.replace(/\/+$/, "")}/.well-known/openid-configuration`,
+                  discoveryUrl: oidcDiscoveryUrl(oidc.issuerUrl),
                   clientId: oidc.clientId,
                   clientSecret: oidc.clientSecret,
                   scopes: ["openid", "email", "profile"],
@@ -128,3 +135,92 @@ export function createAuth(options: {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * Wraps Better Auth so OIDC discovery is retried patiently instead of failing permanently at boot
+ * (e.g. after a host reboot where the app starts before Authentik). Password sign-in and sessions
+ * always use the base instance immediately; OIDC is attached on demand once discovery succeeds.
+ */
+export type AuthHandle = Readonly<{
+  current: () => Auth;
+  ensureExternalReady: () => Promise<Auth | null>;
+}>;
+
+const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_RETRY_COOLDOWN_MS = 10_000;
+
+type LazyAuthOptions = CreateAuthOptions &
+  Readonly<{
+    clock: Clock;
+    probeTimeoutMs?: number;
+    retryCooldownMs?: number;
+  }>;
+
+export function createAuthHandle(options: LazyAuthOptions): AuthHandle {
+  const {
+    db,
+    secret,
+    appUrl,
+    oidc,
+    clock,
+    probeTimeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
+    retryCooldownMs = DEFAULT_RETRY_COOLDOWN_MS,
+  } = options;
+
+  const baseAuth = createAuth({ db, secret, appUrl });
+  let oidcAuth: Auth | null = null;
+  let pendingInitialization: Promise<Auth | null> | null = null;
+  let lastFailureAt = Number.NEGATIVE_INFINITY;
+
+  function current(): Auth {
+    return oidcAuth ?? baseAuth;
+  }
+
+  async function probeAndInitialize(settings: OidcSettings): Promise<Auth | null> {
+    const discoveryUrl = oidcDiscoveryUrl(settings.issuerUrl);
+    try {
+      const response = await fetch(discoveryUrl, {
+        method: "GET",
+        signal: AbortSignal.timeout(probeTimeoutMs),
+      });
+      if (!response.ok) {
+        authLogger.warn("Authentik discovery not ready yet; will retry", {
+          status: response.status,
+        });
+        lastFailureAt = clock.now().getTime();
+        return null;
+      }
+    } catch (error) {
+      authLogger.warn("Authentik discovery not ready yet; will retry", { error });
+      lastFailureAt = clock.now().getTime();
+      return null;
+    }
+
+    const candidate = createAuth({ db, secret, appUrl, oidc: settings });
+    const context = await candidate.$context;
+    const registered = context.socialProviders.some(
+      (provider) => provider.id === EXTERNAL_PROVIDER_ID,
+    );
+    if (!registered) {
+      lastFailureAt = clock.now().getTime();
+      return null;
+    }
+    oidcAuth = candidate;
+    authLogger.info("Authentik discovery succeeded");
+    return candidate;
+  }
+
+  async function ensureExternalReady(): Promise<Auth | null> {
+    if (oidc === undefined) return null;
+    if (oidcAuth !== null) return oidcAuth;
+    if (pendingInitialization !== null) return pendingInitialization;
+    if (clock.now().getTime() - lastFailureAt < retryCooldownMs) return null;
+
+    pendingInitialization = probeAndInitialize(oidc).finally(() => {
+      pendingInitialization = null;
+    });
+    return pendingInitialization;
+  }
+
+  return { current, ensureExternalReady };
+}

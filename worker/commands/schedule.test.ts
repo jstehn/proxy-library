@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkerContainer } from "../container";
-import { schedule } from "./schedule";
+import { isTransientDatabaseError, runSchedule, schedule } from "./schedule";
 
 /** Just enough of the worker's container for the two loops in `schedule`. */
 function fakeContainer(overrides: {
+  recoverInterruptedRuns?: () => Promise<number>;
   queueNightlyIfDue: () => Promise<boolean>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
+  now?: () => Date;
 }): WorkerContainer {
   return {
-    clock: { now: () => new Date("2026-12-02T10:00:00Z") },
+    clock: { now: overrides.now ?? (() => new Date("2026-12-02T10:00:00Z")) },
     errorRecorder: { capture: overrides.capture ?? (() => undefined), flush: async () => {} },
     manageErrors: { pruneErrors: async () => 0 },
     catalog: {
-      recoverInterruptedRuns: async () => 0,
+      recoverInterruptedRuns: overrides.recoverInterruptedRuns ?? (async () => 0),
       queueNightlyIfDue: overrides.queueNightlyIfDue,
       runNextQueuedSync: async () => null,
       syncComprehensiveRules: async () => ({ skipped: true }),
@@ -21,6 +23,10 @@ function fakeContainer(overrides: {
     store: { valueProductsIfStale: async () => null },
     drafts: { runTimers: overrides.runTimers },
   } as unknown as WorkerContainer;
+}
+
+function networkError(code: string, message: string): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
 }
 
 describe("schedule", () => {
@@ -60,5 +66,93 @@ describe("schedule", () => {
     expect(rounds).toBe(1);
     // Each failure is stored as an error group, labelled with its job.
     expect(captured).toEqual(["job:draft-timers", "job:sync"]);
+  });
+
+  it("waits patiently through transient database errors during a restart and recovers", async () => {
+    let nowMs = Date.parse("2026-12-10T13:05:08Z");
+    const captured: string[] = [];
+    let startupAttempts = 0;
+    let syncAttempts = 0;
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      recoverInterruptedRuns: async () => {
+        startupAttempts += 1;
+        if (startupAttempts === 1) throw networkError("ECONNREFUSED", "connect ECONNREFUSED");
+        return 0;
+      },
+      queueNightlyIfDue: async () => {
+        syncAttempts += 1;
+        if (syncAttempts <= 2) throw networkError("ENOTFOUND", "getaddrinfo ENOTFOUND db");
+        // Database is back; end the test with a non-transient error.
+        throw new Error("test over");
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+      capture: (_thrown, context) => captured.push(context.label),
+    });
+
+    await expect(
+      runSchedule(container, {
+        dbPatienceMs: 60_000,
+        dbBackoffMs: [5_000, 10_000],
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("test over");
+
+    expect(startupAttempts).toBe(2);
+    expect(syncAttempts).toBe(3);
+    // Transient errors were retried silently; only the final non-transient error was captured.
+    expect(captured).toEqual(["job:sync"]);
+  });
+
+  it("escalates and exits once the database stays unavailable past the patience window", async () => {
+    let nowMs = Date.parse("2026-12-10T13:05:08Z");
+    const captured: string[] = [];
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      queueNightlyIfDue: async () => {
+        throw new Error("Failed query", { cause: networkError("57P01", "admin shutdown") });
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+      capture: (_thrown, context) => captured.push(context.label),
+    });
+
+    await expect(
+      runSchedule(container, {
+        dbPatienceMs: 15_000,
+        dbBackoffMs: [5_000, 10_000],
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("Failed query");
+
+    expect(captured).toEqual(["job:sync"]);
+  });
+});
+
+describe("isTransientDatabaseError", () => {
+  it("recognizes network and Postgres shutdown codes, including wrapped causes", () => {
+    expect(isTransientDatabaseError(networkError("ENOTFOUND", "getaddrinfo ENOTFOUND db"))).toBe(
+      true,
+    );
+    expect(isTransientDatabaseError(networkError("ECONNREFUSED", "connect ECONNREFUSED"))).toBe(
+      true,
+    );
+    expect(
+      isTransientDatabaseError(
+        new Error("Failed query", { cause: networkError("57P01", "admin shutdown") }),
+      ),
+    ).toBe(true);
+    expect(isTransientDatabaseError(new Error("Connection terminated unexpectedly"))).toBe(true);
+  });
+
+  it("does not treat pool misuse or application errors as transient", () => {
+    expect(
+      isTransientDatabaseError(new Error("Cannot use a pool after calling end on the pool")),
+    ).toBe(false);
+    expect(isTransientDatabaseError(new Error("one bad draft"))).toBe(false);
+    expect(isTransientDatabaseError(null)).toBe(false);
   });
 });

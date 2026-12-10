@@ -4,7 +4,7 @@ import { buildCore } from "@/server/composition/core";
 import { loadConfig } from "@/shared/config";
 
 export function createWorkerContainer() {
-  return buildCore(loadConfig());
+  return buildCore(loadConfig(), { enableOidc: false });
 }
 
 export type WorkerContainer = ReturnType<typeof createWorkerContainer>;

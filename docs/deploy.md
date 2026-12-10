@@ -185,9 +185,10 @@ How players are linked (nobody is created by signing in; an invite is still need
   and it has no self-enrollment. If self-enrollment is ever turned on, stop using the admin email
   and link from the Account page only.
 
-The app reads Authentik's discovery document when it starts. If Authentik is down at that moment,
-the button reports that it isn't available until the app is restarted. Passwords are unaffected.
-Admin rights stay with the player's own admin flag; Authentik groups aren't read.
+The app reads Authentik's discovery document lazily on the first Authentik sign-in (and retries
+after a brief cooldown if Authentik was still starting up after a host reboot). Passwords are
+unaffected while Authentik is down. Admin rights stay with the player's own admin flag; Authentik
+groups aren't read.
 
 ### Connectors that need a client ID and secret
 

@@ -2,15 +2,30 @@ import { isAPIError } from "better-auth/api";
 import { err, ok, UserId } from "@/shared/kernel";
 import type { IdentityProvider } from "../application/ports";
 import { EXTERNAL_PROVIDER_ID, placeholderEmail } from "../domain/external-sign-in";
-import type { Auth } from "./better-auth";
+import type { Auth, AuthHandle } from "./better-auth";
+
+function isAuthHandle(source: Auth | AuthHandle): source is AuthHandle {
+  return "ensureExternalReady" in source;
+}
+
+function toAuthHandle(source: Auth | AuthHandle): AuthHandle {
+  if (isAuthHandle(source)) return source;
+  return {
+    current: () => source,
+    async ensureExternalReady() {
+      return (await externalProviderExists(source)) ? source : null;
+    },
+  };
+}
 
 /** IdentityProvider implemented with Better Auth (ADR 0012). */
-export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
+export function betterAuthIdentityProvider(source: Auth | AuthHandle): IdentityProvider {
+  const handle = toAuthHandle(source);
   return {
     async createUser({ username, displayName, password }) {
       // Better Auth's own sign-up endpoint is switched off (see better-auth.ts), so we use
       // the same building blocks it uses internally: hash, create user, link credentials.
-      const context = await auth.$context;
+      const context = await handle.current().$context;
       const existing = await context.adapter.findOne({
         model: "user",
         where: [{ field: "username", value: username }],
@@ -38,13 +53,13 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
     },
 
     async deleteUser(userId) {
-      const context = await auth.$context;
+      const context = await handle.current().$context;
       await context.internalAdapter.deleteUser(userId);
     },
 
     async signIn({ username, password }, requestHeaders) {
       try {
-        const response = await auth.api.signInUsername({
+        const response = await handle.current().api.signInUsername({
           body: { username, password },
           headers: requestHeaders,
         });
@@ -59,17 +74,17 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
     },
 
     async signOut(requestHeaders) {
-      await auth.api.signOut({ headers: requestHeaders });
+      await handle.current().api.signOut({ headers: requestHeaders });
     },
 
     async currentUserId(requestHeaders) {
-      const session = await auth.api.getSession({ headers: requestHeaders });
+      const session = await handle.current().api.getSession({ headers: requestHeaders });
       return session === null ? null : UserId.of(session.user.id);
     },
 
     async changePassword({ currentPassword, newPassword }, requestHeaders) {
       try {
-        await auth.api.changePassword({
+        await handle.current().api.changePassword({
           body: { currentPassword, newPassword, revokeOtherSessions: true },
           headers: requestHeaders,
         });
@@ -83,19 +98,20 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
     },
 
     async setPassword(userId, password) {
-      const context = await auth.$context;
+      const context = await handle.current().$context;
       const passwordHash = await context.password.hash(password);
       await context.internalAdapter.updatePassword(userId, passwordHash);
     },
 
     async endAllSessions(userId) {
-      const context = await auth.$context;
+      const context = await handle.current().$context;
       await context.internalAdapter.deleteUserSessions(userId);
     },
 
     async startExternalSignIn({ callbackPath, errorPath }, requestHeaders) {
-      if (!(await externalProviderExists(auth))) return null;
-      const { url } = await auth.api.signInSocial({
+      const readyAuth = await handle.ensureExternalReady();
+      if (readyAuth === null) return null;
+      const { url } = await readyAuth.api.signInSocial({
         body: {
           provider: EXTERNAL_PROVIDER_ID,
           callbackURL: callbackPath,
@@ -108,8 +124,9 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
     },
 
     async startExternalLink({ callbackPath, errorPath }, requestHeaders) {
-      if (!(await externalProviderExists(auth))) return null;
-      const { url } = await auth.api.linkSocialAccount({
+      const readyAuth = await handle.ensureExternalReady();
+      if (readyAuth === null) return null;
+      const { url } = await readyAuth.api.linkSocialAccount({
         body: {
           provider: EXTERNAL_PROVIDER_ID,
           callbackURL: callbackPath,
@@ -123,6 +140,7 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
 
     async unlinkExternal(requestHeaders) {
       // The session proves whose link it is; the password account is left alone.
+      const auth = handle.current();
       const session = await auth.api.getSession({ headers: requestHeaders });
       if (session === null) return;
       const context = await auth.$context;
@@ -134,12 +152,13 @@ export function betterAuthIdentityProvider(auth: Auth): IdentityProvider {
       }
     },
 
-    handleExternalCallback(request) {
-      return auth.handler(request);
+    async handleExternalCallback(request) {
+      const readyAuth = (await handle.ensureExternalReady()) ?? handle.current();
+      return readyAuth.handler(request);
     },
 
     async setEmail(userId, { email, verified }) {
-      const context = await auth.$context;
+      const context = await handle.current().$context;
       const owner = await context.internalAdapter.findUserByEmail(email);
       if (owner !== null && owner.user.id !== userId) return err({ kind: "EmailTaken" });
       await context.internalAdapter.updateUser(userId, { email, emailVerified: verified });
