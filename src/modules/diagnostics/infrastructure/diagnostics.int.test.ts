@@ -187,6 +187,7 @@ describe("diagnostics tables", () => {
 
     const trail = await playerTrail(app.db, admin, { userId: "alice", limit: 20 });
     expect(trail.entries).toHaveLength(4);
+    expect(trail.entries[0]?.occurredAt).toBeInstanceOf(Date);
 
     const manage = makeManageErrors({
       unitOfWork,
@@ -197,5 +198,6 @@ describe("diagnostics tables", () => {
 
     const recent = await recentStoredOperations(app.db, admin, 10);
     expect(recent).toHaveLength(3);
+    expect(recent[0]?.occurredAt).toBeInstanceOf(Date);
   });
 });

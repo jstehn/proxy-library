@@ -1,8 +1,9 @@
 // Read models for operation outcomes, player trail, and stored performance history (doc 78, §9).
-import { sql } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import type { AdminActor } from "@/modules/accounts";
 import type { DbExecutor } from "@/shared/db";
 import type { OperationKind } from "../domain/operation-outcome";
+import { operationEvents } from "../infrastructure/schema";
 
 type OutcomeSummaryFilter = Readonly<{
   sinceHours: number;
@@ -190,32 +191,21 @@ export async function playerTrail(
   filter: PlayerTrailFilter,
 ): Promise<PlayerTrail> {
   const limit = Math.max(1, Math.min(100, Math.trunc(filter.limit ?? 20)));
-  const beforeClause =
-    filter.before === undefined ? sql`true` : sql`occurred_at <= ${filter.before}`;
+  const conditions = [eq(operationEvents.userId, filter.userId)];
+  if (filter.before !== undefined) {
+    conditions.push(lte(operationEvents.occurredAt, filter.before));
+  }
 
   const [playerRows, eventRows] = await Promise.all([
     db.execute<{ name: string | null; username: string | null }>(sql`
       select name, username from auth_users where id = ${filter.userId} limit 1
     `),
-    db.execute<{
-      id: number;
-      occurred_at: Date;
-      request_id: string | null;
-      kind: OperationKind;
-      label: string;
-      outcome: "ok" | "failed" | "defect";
-      error_kind: string | null;
-      wall_ms: number;
-      sql_count: number;
-      build: string;
-    }>(sql`
-      select id, occurred_at, request_id, kind, label, outcome, error_kind, wall_ms, sql_count, build
-        from operation_events
-       where user_id = ${filter.userId}
-         and ${beforeClause}
-       order by occurred_at desc, id desc
-       limit ${limit}
-    `),
+    db
+      .select()
+      .from(operationEvents)
+      .where(and(...conditions))
+      .orderBy(desc(operationEvents.occurredAt), desc(operationEvents.id))
+      .limit(limit),
   ]);
 
   const player = playerRows.rows[0];
@@ -223,16 +213,16 @@ export async function playerTrail(
     userId: filter.userId,
     playerName: player?.name ?? null,
     username: player?.username ?? null,
-    entries: eventRows.rows.map((row) => ({
-      id: Number(row.id),
-      occurredAt: row.occurred_at,
-      requestId: row.request_id,
-      kind: row.kind,
+    entries: eventRows.map((row) => ({
+      id: row.id,
+      occurredAt: row.occurredAt,
+      requestId: row.requestId,
+      kind: row.kind as OperationKind,
       label: row.label,
-      outcome: row.outcome,
-      errorKind: row.error_kind,
-      wallMs: Number(row.wall_ms),
-      sqlCount: row.sql_count,
+      outcome: row.outcome as TrailEntry["outcome"],
+      errorKind: row.errorKind,
+      wallMs: row.wallMs,
+      sqlCount: row.sqlCount,
       build: row.build,
     })),
   };
@@ -245,33 +235,21 @@ export async function recentStoredOperations(
   limit = 100,
 ): Promise<StoredOperationRow[]> {
   const capped = Math.max(1, Math.min(200, Math.trunc(limit)));
-  const rows = await db.execute<{
-    id: number;
-    occurred_at: Date;
-    user_id: string | null;
-    kind: OperationKind;
-    label: string;
-    outcome: "ok" | "failed" | "defect";
-    error_kind: string | null;
-    wall_ms: number;
-    sql_count: number;
-    build: string;
-  }>(sql`
-    select id, occurred_at, user_id, kind, label, outcome, error_kind, wall_ms, sql_count, build
-      from operation_events
-     order by occurred_at desc, id desc
-     limit ${capped}
-  `);
-  return rows.rows.map((row) => ({
-    id: Number(row.id),
-    occurredAt: row.occurred_at,
-    userId: row.user_id,
-    kind: row.kind,
+  const rows = await db
+    .select()
+    .from(operationEvents)
+    .orderBy(desc(operationEvents.occurredAt), desc(operationEvents.id))
+    .limit(capped);
+  return rows.map((row) => ({
+    id: row.id,
+    occurredAt: row.occurredAt,
+    userId: row.userId,
+    kind: row.kind as OperationKind,
     label: row.label,
-    outcome: row.outcome,
-    errorKind: row.error_kind,
-    wallMs: Number(row.wall_ms),
-    sqlCount: row.sql_count,
+    outcome: row.outcome as StoredOperationRow["outcome"],
+    errorKind: row.errorKind,
+    wallMs: row.wallMs,
+    sqlCount: row.sqlCount,
     build: row.build,
   }));
 }
