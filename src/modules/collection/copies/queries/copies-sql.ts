@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
-import { latestPrice, textArray } from "@/shared/db";
+import { latestPriceJoin, textArray } from "@/shared/db";
 import type { UserId } from "@/shared/kernel";
 import type { Finish } from "@/shared/mtg";
 import { parseSearch } from "@/shared/card-search";
@@ -156,11 +156,12 @@ export async function readCollectionPage(
     select c.user_id, c.printing_id, c.finish, c.quantity, p.oracle_id,
            p.name, p.set_code, p.collector_number, p.mana_value,
            s.release_date, ${sectionOrder} as section_order, ${sectionLabel} as section,
-           ${latestPrice("c.printing_id", "c.finish")} as price
+           lp.usd_cents as price
            ${needsArrivalUpfront ? sql`, ${source.newestArrival} as last_acquired_at` : sql``}
       from ${source.table} c
       join printings p on p.id = c.printing_id
       join card_sets s on s.code = p.set_code
+      ${latestPriceJoin("c.printing_id", "c.finish")}
      where ${where}`;
   const order = {
     newest: sql`last_acquired_at desc nulls last, name`,
@@ -314,10 +315,11 @@ export async function readCollectionPage(
     db.execute<{ different: number; copies: number; value_cents: number }>(sql`
       select ${stacked ? sql`count(distinct ${totalsStackKeyExpr})::int` : sql`count(*)::int`} as different,
              coalesce(sum(c.quantity), 0)::int as copies,
-             coalesce(sum(${latestPrice("c.printing_id", "c.finish")} * c.quantity), 0)::bigint as value_cents
+             coalesce(sum(lp.usd_cents * c.quantity), 0)::bigint as value_cents
         from ${source.table} c
         join printings p on p.id = c.printing_id
-        join card_sets s on s.code = p.set_code
+        ${parsed.node !== null ? sql`join card_sets s on s.code = p.set_code` : sql``}
+        ${latestPriceJoin("c.printing_id", "c.finish")}
        where ${where}
     `),
   ]);
@@ -453,10 +455,12 @@ export async function readCollectionExport(
     last_acquired: Date | null;
   }>(sql`
     select p.name, p.set_code, p.collector_number, c.finish, p.rarity, c.quantity,
-           ${latestPrice("c.printing_id", "c.finish")} as price,
+           lp.usd_cents as price,
            ${source.firstArrival} as first_acquired,
            ${source.lastArrival} as last_acquired
-      from ${source.table} c join printings p on p.id = c.printing_id
+      from ${source.table} c
+      join printings p on p.id = c.printing_id
+      ${latestPriceJoin("c.printing_id", "c.finish")}
      where c.user_id = ${userId}
      order by p.set_code, nullif(regexp_replace(p.collector_number, '\\D', '', 'g'), '')::int nulls last,
               p.collector_number, c.finish

@@ -28,6 +28,12 @@ export function latestPrice(printing: SqlText, finish: SqlText): SQL {
                where lp.printing_id = ${text(printing)} and lp.finish = ${text(finish)})`;
 }
 
+/** Left join `latest_prices` for one (printing, finish) pair so Postgres can hash-join. */
+export function latestPriceJoin(printing: SqlText, finish: SqlText, alias = "lp"): SQL {
+  const tableAlias = sql.raw(alias);
+  return sql`left join latest_prices ${tableAlias} on ${tableAlias}.printing_id = ${text(printing)} and ${tableAlias}.finish = ${text(finish)}`;
+}
+
 /** The newest price in the printing's cheapest finish (null when unpriced), as a scalar. */
 export function cheapestPrice(printing: SqlText): SQL {
   return sql`(select min(lp.usd_cents) from latest_prices lp

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeckId } from "@/modules/decks/core/client";
 import { UserId } from "@/shared/kernel";
-import { makeDrawSample, type CastDeckView, type CastLine } from "./draw-sample";
+import { castCurvesOf, makeDrawSample, type CastDeckView, type CastLine } from "./draw-sample";
 
 function line(overrides: Partial<CastLine> & { name: string }): CastLine {
   return {
@@ -103,5 +103,29 @@ describe("makeDrawSample", () => {
     ]);
     expect(deckView).toHaveBeenCalledTimes(1);
     expect(profile).toHaveBeenCalledTimes(1);
+  });
+
+  it("memoizes castCurvesOf for unchanged decks and invalidates when deck lines change", () => {
+    const deck = partnerDeck();
+    const request = {
+      cards: ["commander"],
+      onTheDraw: false,
+      lastTurn: 6,
+      runs: 100,
+      seed: "cache-test",
+    };
+
+    const first = castCurvesOf(deck, null, request);
+    const second = castCurvesOf(partnerDeck(), null, request);
+    expect(second).toBe(first);
+
+    const changedDeck: CastDeckView = {
+      ...deck,
+      lines: deck.lines.map((entry, index) =>
+        index === deck.lines.length - 1 ? { ...entry, quantity: entry.quantity - 1 } : entry,
+      ),
+    };
+    const third = castCurvesOf(changedDeck, null, request);
+    expect(third).not.toBe(first);
   });
 });

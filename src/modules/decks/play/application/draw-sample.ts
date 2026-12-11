@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   formatRules,
   commanderOnlyProfile,
@@ -191,6 +192,63 @@ export function makeDrawSample(readers: DrawSampleReaders) {
   return { drawSample, castCurves };
 }
 
+const CAST_CURVE_CACHE_MAX = 128;
+const castCurveCache = new Map<string, Result<CastReport, CastFailure>>();
+
+function castCurveCacheKey(
+  view: CastDeckView,
+  profile: DeckPlan | null,
+  request: CastCurvesOfRequest,
+): string {
+  const hash = createHash("sha256");
+  hash.update(
+    JSON.stringify({
+      deckId: view.deck.id,
+      format: view.deck.format,
+      lines: view.lines.map((line) => [
+        line.board,
+        line.oracleId,
+        line.quantity,
+        line.name,
+        line.manaCost,
+        line.manaValue,
+        line.typeLine,
+        line.keywords,
+        line.roles,
+        line.producedMana,
+        line.tapMana,
+        line.entersTapped,
+        line.landFetch,
+      ]),
+      profile,
+      cards: request.cards,
+      onTheDraw: request.onTheDraw,
+      lastTurn: request.lastTurn,
+      runs: request.runs,
+      seed: request.seed ?? "",
+    }),
+  );
+  return hash.digest("hex");
+}
+
+function getCachedCastCurve(key: string): Result<CastReport, CastFailure> | undefined {
+  const cached = castCurveCache.get(key);
+  if (cached === undefined) return undefined;
+  castCurveCache.delete(key);
+  castCurveCache.set(key, cached);
+  return cached;
+}
+
+function setCachedCastCurve(key: string, result: Result<CastReport, CastFailure>): void {
+  if (castCurveCache.has(key)) {
+    castCurveCache.delete(key);
+  } else if (castCurveCache.size >= CAST_CURVE_CACHE_MAX) {
+    const oldest = castCurveCache.keys().next().value;
+    if (oldest !== undefined) castCurveCache.delete(oldest);
+  }
+  castCurveCache.set(key, result);
+}
+
 /**
  * The same curves for a deck already in hand, saved or not (a preview's "after" deck). Pure: it
  * reads nothing, so a given deck, seed and run count always give the same report.
@@ -200,14 +258,26 @@ export function castCurvesOf(
   profile: DeckPlan | null,
   request: CastCurvesOfRequest,
 ): Result<CastReport, CastFailure> {
+  const cacheKey = castCurveCacheKey(view, profile, request);
+  const cached = getCachedCastCurve(cacheKey);
+  if (cached !== undefined) return cached;
+
   const cards = library(view.lines);
-  if (cards.length < OPENING_HAND) return err({ kind: "DeckTooSmall", minimum: OPENING_HAND });
+  if (cards.length < OPENING_HAND) {
+    const failure = err({ kind: "DeckTooSmall" as const, minimum: OPENING_HAND });
+    setCachedCastCurve(cacheKey, failure);
+    return failure;
+  }
 
   const targets: CastTarget[] = [];
   const seenTargets = new Set<string>();
   for (const name of request.cards) {
     const resolved = castTargets(view, profile, name);
-    if (resolved.length === 0) return err({ kind: "CastCardNotInDeck", name });
+    if (resolved.length === 0) {
+      const failure = err({ kind: "CastCardNotInDeck" as const, name });
+      setCachedCastCurve(cacheKey, failure);
+      return failure;
+    }
     for (const target of resolved) {
       if (seenTargets.has(target.name)) continue;
       seenTargets.add(target.name);
@@ -226,12 +296,14 @@ export function castCurvesOf(
     lastTurn: request.lastTurn,
     rule,
   });
-  return ok({
+  const report = ok({
     runs: simulation.runs,
     marginPct: Math.round(simulation.marginOfError * 1000) / 10,
     onTheDraw: request.onTheDraw,
     cards: simulation.curves.map(describeCurve),
   });
+  setCachedCastCurve(cacheKey, report);
+  return report;
 }
 
 function describeCurve(curve: CastCurve): CastReport["cards"][number] {

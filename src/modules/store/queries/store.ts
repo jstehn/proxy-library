@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type DbExecutor, newestDayPrices } from "@/shared/db";
+import { type DbExecutor, newestDayPrices, newestPriceDay } from "@/shared/db";
 import { Cents } from "@/shared/kernel";
 import {
   COMMANDER_PRINTING,
@@ -44,25 +44,58 @@ export type StoreSet = Readonly<{
   keyArtId: string | null;
 }>;
 
+type FeaturedArtCache = {
+  day: string;
+  bySet: Map<string, FeaturedArt | null>;
+};
+
+let featuredArtCache: FeaturedArtCache | null = null;
+
 /** The most valuable rare or mythic with an image, per set, on the newest price day. */
 export async function featuredArt(db: DbExecutor, setCodes: readonly string[]) {
   if (setCodes.length === 0) return new Map<string, FeaturedArt>();
-  const rows = await db.execute<{
-    set_code: string;
-    printing_id: string;
-    artist: string | null;
-  }>(sql`
-    select distinct on (p.set_code) p.set_code, p.id as printing_id, p.artist
-      from printings p
-      join ${newestDayPrices()} s on s.printing_id = p.id
-     where p.set_code = any(${sql.param([...setCodes])}::text[])
-       and p.image_uris is not null
-       and p.rarity in ('rare', 'mythic')
-     order by p.set_code, s.usd_cents desc, p.id
-  `);
-  return new Map(
-    rows.rows.map((row) => [row.set_code, { printingId: row.printing_id, artist: row.artist }]),
+  const dayResult = await db.execute<{ day: string | null }>(
+    sql`select ${newestPriceDay()}::text as day`,
   );
+  const priceDay = dayResult.rows[0]?.day ?? null;
+  if (priceDay === null) return new Map<string, FeaturedArt>();
+
+  if (featuredArtCache === null || featuredArtCache.day !== priceDay) {
+    featuredArtCache = { day: priceDay, bySet: new Map() };
+  }
+  const cache = featuredArtCache.bySet;
+  const missing = [...new Set(setCodes)].filter((code) => !cache.has(code));
+
+  if (missing.length > 0) {
+    const rows = await db.execute<{
+      set_code: string;
+      printing_id: string;
+      artist: string | null;
+    }>(sql`
+      select distinct on (p.set_code) p.set_code, p.id as printing_id, p.artist
+        from printings p
+        join ${newestDayPrices()} s on s.printing_id = p.id
+       where p.set_code = any(${sql.param(missing)}::text[])
+         and p.image_uris is not null
+         and p.rarity in ('rare', 'mythic')
+       order by p.set_code, s.usd_cents desc, p.id
+    `);
+    for (const code of missing) {
+      cache.set(code, null);
+    }
+    for (const row of rows.rows) {
+      cache.set(row.set_code, { printingId: row.printing_id, artist: row.artist });
+    }
+  }
+
+  const result = new Map<string, FeaturedArt>();
+  for (const code of setCodes) {
+    const art = cache.get(code);
+    if (art !== undefined && art !== null) {
+      result.set(code, art);
+    }
+  }
+  return result;
 }
 
 /** Enabled sets with at least one product for sale, newest first. */

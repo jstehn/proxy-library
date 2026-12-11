@@ -105,27 +105,27 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
       select distinct oracle_id from needs
     ),
     oracle_facts as (
+      -- Both basic-land status and color_identity are oracle-level facts, identical across
+      -- printings of the same oracle_id; a single LIMIT 1 lookup hits printings_oracle_facts_idx.
       select no.oracle_id,
-             exists (
-               select 1 from printings p
-                where p.oracle_id = no.oracle_id and ${IS_BASIC_LAND}
-             ) as is_basic,
+             coalesce(rep.is_basic, false) as is_basic,
              coalesce(rep.color_identity, '{}'::text[]) as color_identity
         from needed_oracles no
         left join lateral (
-          select p.color_identity
-            from printings p join card_sets s on s.code = p.set_code
+          select (${IS_BASIC_LAND}) as is_basic,
+                 p.color_identity
+            from printings p
            where p.oracle_id = no.oracle_id
-           order by s.release_date desc
            limit 1
         ) rep on true
     ),
     owned as (
+      -- Join from the player's owned copies via printings(id) instead of expanding needed_oracles
+      -- across every printing in the catalog.
       select p.oracle_id,
              sum(c.quantity) filter (where not c.is_real) as game,
              sum(c.quantity) filter (where c.is_real) as real
         from ${ownedCopies(userId, sql`true`)} c join printings p on p.id = c.printing_id
-       where p.oracle_id in (select oracle_id from needed_oracles)
        group by p.oracle_id
     ),
     deck_totals as (
