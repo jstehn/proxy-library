@@ -99,27 +99,32 @@ function resetPatience(patience: PatienceTracker): void {
  * One run of a job: its log lines carry `job`, and a failure writes one `job failed` line (what
  * the "worker job down" alert in Grafana counts) and is stored as an error group. Transient DB
  * connectivity errors (e.g. during a host reboot) wait patiently with backoff before escalating.
+ *
+ * `work` returns `true` when it actually did work (and `false` on an idle polling tick) so no-op
+ * ticks do not flood `operation_events` or generate needless SSD writes; defects are always saved.
  */
 async function runJob(
   container: WorkerContainer,
   job: string,
-  work: () => Promise<void>,
+  work: () => Promise<boolean>,
   options: JobOptions,
 ): Promise<"ok" | "deferred" | "failed"> {
   return runWithLogContext({ job }, async () => {
     const startedAtMs = performance.now();
     try {
-      await work();
+      const didWork = await work();
       resetPatience(options.patience);
-      container.operationRecorder?.record({
-        requestId: null,
-        userId: null,
-        kind: "job",
-        label: `job:${job}`,
-        outcome: { kind: "ok" },
-        wallMs: performance.now() - startedAtMs,
-        sqlCount: 0,
-      });
+      if (didWork) {
+        container.operationRecorder?.record({
+          requestId: null,
+          userId: null,
+          kind: "job",
+          label: `job:${job}`,
+          outcome: { kind: "ok" },
+          wallMs: performance.now() - startedAtMs,
+          sqlCount: 0,
+        });
+      }
       return "ok";
     } catch (error) {
       if (isTransientDatabaseError(error)) {
@@ -195,9 +200,10 @@ async function syncLoop(
       container,
       "sync",
       async () => {
-        if (await catalog.queueNightlyIfDue()) logger.info("queued the nightly prices sync");
+        const queued = await catalog.queueNightlyIfDue();
+        if (queued) logger.info("queued the nightly prices sync");
         const result = await catalog.runNextQueuedSync();
-        if (result === null) return;
+        if (result === null) return queued;
         logger.info("sync run finished", {
           runId: result.run.id,
           kind: result.run.kind,
@@ -214,9 +220,11 @@ async function syncLoop(
                 rules: rules.ruleCount,
               });
             }
+            return !rules.skipped;
           },
           { onFailure: "continue", isStopping, patience, sleep },
         );
+        return true;
       },
       { onFailure: "exit", isStopping, patience, sleep },
     );
@@ -235,6 +243,7 @@ async function syncLoop(
             partial: valued.partial,
           });
         }
+        return valued !== null;
       },
       { onFailure: "continue", isStopping, patience, sleep },
     );
@@ -247,6 +256,7 @@ async function syncLoop(
         async () => {
           const pruned = await manageErrors.pruneErrors();
           if (pruned > 0) logger.info("pruned old error occurrences", { occurrences: pruned });
+          return pruned > 0;
         },
         { onFailure: "continue", isStopping, patience, sleep },
       );
@@ -297,6 +307,7 @@ async function draftTimerLoop(
             extensions: report.extensions,
           });
         }
+        return report.autoPicks > 0 || report.extensions > 0 || (report.failed?.length ?? 0) > 0;
       },
       { onFailure: "continue", isStopping, patience, sleep },
     );
@@ -336,6 +347,7 @@ export async function runSchedule(
           if (recovered > 0) {
             logger.warn("marked interrupted sync runs as failed", { runs: recovered });
           }
+          return true;
         },
         { onFailure: "exit", isStopping, patience: startupPatience, sleep },
       );

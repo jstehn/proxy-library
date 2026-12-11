@@ -8,11 +8,16 @@ function fakeContainer(overrides: {
   queueNightlyIfDue: () => Promise<boolean>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
+  recordOperation?: (event: { label: string; outcome: { kind: string } }) => void;
   now?: () => Date;
 }): WorkerContainer {
   return {
     clock: { now: overrides.now ?? (() => new Date("2026-12-02T10:00:00Z")) },
     errorRecorder: { capture: overrides.capture ?? (() => undefined), flush: async () => {} },
+    operationRecorder: {
+      record: overrides.recordOperation ?? (() => undefined),
+      flush: async () => {},
+    },
     manageErrors: { pruneErrors: async () => 0 },
     catalog: {
       recoverInterruptedRuns: overrides.recoverInterruptedRuns ?? (async () => 0),
@@ -129,6 +134,44 @@ describe("schedule", () => {
     ).rejects.toThrow("Failed query");
 
     expect(captured).toEqual(["job:sync"]);
+  });
+
+  it("skips recording operation events for idle polling ticks, but records real work and defects", async () => {
+    const recorded: Array<{ label: string; outcome: string }> = [];
+    let syncTicks = 0;
+    let draftTicks = 0;
+    const container = fakeContainer({
+      queueNightlyIfDue: async () => {
+        syncTicks += 1;
+        if (syncTicks === 1) return false;
+        throw new Error("stop test");
+      },
+      runTimers: async () => {
+        draftTicks += 1;
+        if (draftTicks === 1) return { drafts: 0, autoPicks: 0, extensions: 0 };
+        return { drafts: 1, autoPicks: 1, extensions: 0 };
+      },
+      recordOperation: (event) => {
+        recorded.push({ label: event.label, outcome: event.outcome.kind });
+      },
+    });
+
+    await expect(
+      runSchedule(container, {
+        sleep: async () => {},
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(recorded).toContainEqual({ label: "job:startup", outcome: "ok" });
+    expect(recorded).toContainEqual({ label: "job:sync", outcome: "defect" });
+    expect(recorded).not.toContainEqual({ label: "job:sync", outcome: "ok" });
+    expect(recorded).not.toContainEqual({ label: "job:value-products", outcome: "ok" });
+    expect(recorded).not.toContainEqual({ label: "job:prune-errors", outcome: "ok" });
+    // Only the second draft-timers tick (which auto-picked) was recorded, not the idle first tick.
+    const draftEvents = recorded.filter((event) => event.label === "job:draft-timers");
+    expect(draftEvents.length).toBeGreaterThanOrEqual(1);
+    expect(draftEvents.every((event) => event.outcome === "ok")).toBe(true);
+    expect(draftEvents.length).toBe(draftTicks - 1);
   });
 });
 
