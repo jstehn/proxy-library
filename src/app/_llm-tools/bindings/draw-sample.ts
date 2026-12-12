@@ -4,6 +4,36 @@ import { ok, seededRng } from "@/shared/kernel";
 import { defineBinding } from "../binding";
 import { castTable } from "../present/cast-table";
 
+type GroupCondition = NonNullable<Parameters<typeof computeGroupOdds>[1]["conditions"]>[number];
+
+function parseConditionInput(
+  raw: string,
+  availableGroups: readonly string[],
+  defaultTurn: number,
+): GroupCondition | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  let expr = trimmed;
+  let byTurn = defaultTurn;
+  const turnMatch = /\s+by\s+(?:turn\s*|t)(\d+)\s*$/i.exec(expr);
+  if (turnMatch !== null) {
+    byTurn = Math.max(1, Math.min(10, Number(turnMatch[1])));
+    expr = expr.slice(0, turnMatch.index).trim();
+  }
+  const byLower = new Map(availableGroups.map((name) => [name.toLowerCase(), name]));
+  const parts = expr
+    .split(/\s+(?:and|&|\+)\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  const resolved = parts.map((part) => byLower.get(part.toLowerCase()) ?? part);
+  return {
+    label: expr,
+    groups: resolved,
+    byTurn,
+  };
+}
+
 type SampleHand = Readonly<{
   hand: ReadonlyArray<Readonly<{ name: string; manaCost: string }>>;
   nextDraws: ReadonlyArray<Readonly<{ name: string; manaCost: string }>>;
@@ -62,20 +92,12 @@ export const drawSampleBinding = defineBinding({
         'Named card groups for draw odds by turn, e.g. {"cheat engines": ["Goblin Welder"]}.',
       ),
     conditions: z
-      .array(
-        z.object({
-          label: z.string().min(1).max(60).describe("Condition label."),
-          groups: z
-            .array(z.string().min(1))
-            .min(2)
-            .max(4)
-            .describe("Group names that must all hit."),
-          byTurn: z.number().int().min(1).max(10).describe("Turn number (1-10)."),
-        }),
-      )
+      .array(z.string().min(1).max(120))
       .max(8)
       .optional()
-      .describe("Combined AND conditions across named `groups` by a given turn."),
+      .describe(
+        'Combined AND conditions across named `groups` by a turn, e.g. ["cheat engines and discard outlets by turn 4"].',
+      ),
     onTheDraw: z.boolean().default(false).describe("On the draw (default: on the play)."),
     lastTurn: z.number().int().min(1).max(10).default(10).describe("Last turn (1-10)."),
     seed: z.string().max(64).optional().describe("Optional deterministic RNG seed."),
@@ -91,11 +113,15 @@ export const drawSampleBinding = defineBinding({
       const mainCards = overview.value.view.lines
         .filter((line) => line.board === "main")
         .map((line) => ({ name: line.name, quantity: line.quantity }));
+      const groupNames = Object.keys(input.groups);
+      const parsedConditions = (input.conditions ?? [])
+        .map((cond) => parseConditionInput(cond, groupNames, input.lastTurn))
+        .filter((cond): cond is GroupCondition => cond !== null);
       groupOdds = computeGroupOdds(
         mainCards,
         {
           groups: input.groups,
-          conditions: input.conditions,
+          conditions: parsedConditions,
           lastTurn: input.lastTurn,
           onTheDraw: input.onTheDraw,
           trials: input.trials,

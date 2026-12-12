@@ -20,7 +20,8 @@ const PRESET_FUNCTION_QUERIES = {
   discard_loot_engine: "o:/(discard[^.]*draw|draw[^.]*discard)/",
   artifact_ltb_value:
     "t:artifact o:/(dies|put into a graveyard from the battlefield|leaves the battlefield)/",
-  mv_scaling_payoff: "o:/mana value/ o:artifact",
+  mv_scaling_payoff:
+    "o:/(damage equal to[^.]*mana value|equal to (?:that|the sacrificed|its)[^.]*mana value|greatest mana value|where x is[^.]*mana value)/ (o:artifact or t:artifact)",
   treasure_fodder_maker:
     "o:/create[^.]*(treasure|clue|food|blood|myr|thopter|servo|artifact)[^.]*token/",
   evasion: "o:/(can't be blocked|trample|flying|protection from)/",
@@ -138,7 +139,9 @@ export const searchCardsBinding = defineBinding({
         "haste",
       ])
       .optional()
-      .describe("Preset card function (for mode='function')."),
+      .describe(
+        "Preset card function for mode='function': 'discard_loot_engine' | 'artifact_ltb_value' | 'mv_scaling_payoff' | 'treasure_fodder_maker' | 'evasion' | 'haste'.",
+      ),
     search: z
       .string()
       .min(1)
@@ -222,7 +225,8 @@ export const searchCardsBinding = defineBinding({
       if (input.presetFunction === undefined) {
         return err<Failure>({
           kind: "InvalidInput",
-          message: "mode='function' requires `presetFunction`.",
+          message:
+            "mode='function' requires `presetFunction`: 'discard_loot_engine' | 'artifact_ltb_value' | 'mv_scaling_payoff' | 'treasure_fodder_maker' | 'evasion' | 'haste'.",
         });
       }
       const queryText = PRESET_FUNCTION_QUERIES[input.presetFunction];

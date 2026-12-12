@@ -45,6 +45,17 @@ export function dedupeCardText(
   return text;
 }
 
+const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  mv: ["manaValue"],
+  manaValue: ["mv"],
+  price: ["priceCents", "cheapestPriceCents"],
+  priceCents: ["cheapestPriceCents", "price"],
+  cost: ["manaCost"],
+  manaCost: ["cost"],
+  type: ["typeLine"],
+  typeLine: ["type"],
+};
+
 /** Project a record down to only the requested `fields` (preserving order, omitting undefined). */
 export function projectFields(
   record: Readonly<Record<string, unknown>>,
@@ -55,6 +66,16 @@ export function projectFields(
   for (const field of fields) {
     if (field in record && record[field] !== undefined && record[field] !== null) {
       projected[field] = record[field];
+      continue;
+    }
+    const aliases = FIELD_ALIASES[field];
+    if (aliases !== undefined) {
+      for (const alias of aliases) {
+        if (alias in record && record[alias] !== undefined && record[alias] !== null) {
+          projected[field] = record[alias];
+          break;
+        }
+      }
     }
   }
   return projected;

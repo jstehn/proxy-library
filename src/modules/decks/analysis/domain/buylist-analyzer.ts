@@ -12,14 +12,6 @@ export type BuylistItem = Readonly<{
   subtotalCents: number | null;
 }>;
 
-export type WishlistImportItem = Readonly<{
-  card: string;
-  quantity: number;
-  printing: "any";
-  finish: "cheapest";
-  note: string;
-}>;
-
 export type BuylistAnalysis = Readonly<{
   ownershipSource: "game_and_real" | "game_only";
   totalMissingCards: number;
@@ -29,10 +21,10 @@ export type BuylistAnalysis = Readonly<{
   unpricedCards: number;
   items: readonly BuylistItem[];
   next?: number;
-  /** Ready-to-pass payload for `manage_wishlist` (action: 'add'). */
+  /** Ready-to-pass one-click payload for `manage_wishlist` (imports the deck's full buy list). */
   wishlistPayload: Readonly<{
     action: "add";
-    wishes: readonly WishlistImportItem[];
+    deckId: number;
   }>;
 }>;
 
@@ -122,14 +114,6 @@ export const buylistAnalyzer: DeckAnalyzer<"buylist", BuylistAnalysis> = {
     const page = items.slice(offset, offset + limit);
     const next = offset + page.length < items.length ? offset + page.length : undefined;
 
-    const wishes: WishlistImportItem[] = items.slice(0, 50).map((item) => ({
-      card: item.name,
-      quantity: item.missing,
-      printing: "any",
-      finish: "cheapest",
-      note: view.deck.name,
-    }));
-
     return {
       ownershipSource: usesRealCards ? "game_and_real" : "game_only",
       totalMissingCards,
@@ -141,7 +125,7 @@ export const buylistAnalyzer: DeckAnalyzer<"buylist", BuylistAnalysis> = {
       ...(next !== undefined ? { next } : {}),
       wishlistPayload: {
         action: "add",
-        wishes,
+        deckId: view.deck.id,
       },
     };
   },

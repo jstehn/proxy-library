@@ -50,6 +50,22 @@ export function presentGetDeck(answer: GetDeckAnswer, request: PresentInput): un
   };
   const knownCards = makeKnownCardSet(input.knownCards);
   const extras = extraSectionsPayload(answer, input);
+  if (answer.revisionDiff !== undefined) {
+    const diff = answer.revisionDiff;
+    return {
+      deck: { id: overview.view.deck.id, name: overview.view.deck.name },
+      sinceFingerprint: diff.sinceFingerprint,
+      fingerprint: diff.fingerprint,
+      ...(diff.added.length > 0 ? { added: diff.added } : {}),
+      ...(diff.removed.length > 0 ? { removed: diff.removed } : {}),
+      ...(diff.changed.length > 0 ? { changed: diff.changed } : {}),
+      ...(diff.metadataUpdated > 0 ? { metadataUpdated: diff.metadataUpdated } : {}),
+      ...extras,
+    };
+  }
+  const fallbackNote = answer.sinceFingerprintNotFound
+    ? { sinceFingerprintStatus: "not_in_history" as const }
+    : {};
   if (input.fields !== undefined && input.fields.length > 0 && input.cards === undefined) {
     const requestedBoards = input.boards && input.boards.length > 0 ? input.boards : null;
     const shownLines = requestedBoards
@@ -102,14 +118,14 @@ export function presentGetDeck(answer: GetDeckAnswer, request: PresentInput): un
   const full = fullDeckPayload(overview, input);
   if (input.view === "full") {
     const result = compactMoneyFields(full) as Record<string, unknown>;
-    return { ...result, ...extras };
+    return { ...result, ...fallbackNote, ...extras };
   }
   // Compact view budgets extras into page 0 and leaves continuation pages as pure card lines.
   const payload = compactDeckPayload(
     overview,
     input,
     full,
-    (input.cursor ?? 0) === 0 ? extras : {},
+    (input.cursor ?? 0) === 0 ? { ...fallbackNote, ...extras } : {},
   );
   return compactMoneyFields(payload);
 }

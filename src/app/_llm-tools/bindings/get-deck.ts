@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ok } from "@/shared/kernel";
 import { defineBinding } from "../binding";
+import { deckRevisionStore, diffDeckRevisions, snapshotDeckLines } from "../deck-revisions";
 import { overviewPartsFor, presentGetDeck, type GetDeckAnswer } from "../present/get-deck";
 import { deckToolError } from "./deck-error";
 
@@ -87,6 +88,14 @@ export const getDeckBinding = defineBinding({
       .describe(
         "Deck fingerprint from an earlier get_deck; returns { unchanged: true } if unchanged.",
       ),
+    sinceFingerprint: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe(
+        "Earlier deck fingerprint; returns only added/removed/changed cards since that version (or { unchanged: true } if unchanged).",
+      ),
     fields: z
       .array(z.string().min(1).max(40))
       .max(20)
@@ -109,20 +118,67 @@ export const getDeckBinding = defineBinding({
     const primerOnly = input.primerSection !== undefined;
     const wants = (name: (typeof asked.include)[number]) =>
       !primerOnly && asked.include.includes(name);
-    // Load the deck once, then hand its view (and profile, when loaded) to the follow-up analyses
-    // so get_deck doesn't repeat the full deckView query.
-    const overview = await capabilities.deckOverview(actor, {
-      deckId,
-      parts: overviewPartsFor(asked),
-    });
+    // Load the deck once (plus N-card Spellbook combos in parallel if table_notes was requested).
+    const [overview, spellbookCombos] = await Promise.all([
+      capabilities.deckOverview(actor, {
+        deckId,
+        parts: overviewPartsFor(asked),
+      }),
+      wants("table_notes") && capabilities.deckCombos !== undefined
+        ? capabilities.deckCombos.combosForDeck({
+            userId: actor.userId,
+            deckId,
+            includeMaybe: false,
+            limit: 20,
+            offset: 0,
+          })
+        : undefined,
+    ]);
     if (!overview.ok) return overview;
-    if (input.ifNoneMatch !== undefined && overview.value.fingerprint === input.ifNoneMatch) {
+
+    const previousRevision =
+      input.sinceFingerprint !== undefined
+        ? deckRevisionStore.get(actor.userId, deckId, input.sinceFingerprint)
+        : undefined;
+    deckRevisionStore.record(
+      actor.userId,
+      deckId,
+      overview.value.fingerprint,
+      overview.value.view.lines,
+    );
+
+    if (
+      (input.ifNoneMatch !== undefined && overview.value.fingerprint === input.ifNoneMatch) ||
+      (input.sinceFingerprint !== undefined &&
+        overview.value.fingerprint === input.sinceFingerprint)
+    ) {
       return ok<GetDeckAnswer>({ unchanged: true });
     }
+
+    const revisionDiff =
+      previousRevision !== undefined
+        ? diffDeckRevisions(
+            previousRevision,
+            snapshotDeckLines(overview.value.fingerprint, overview.value.view.lines),
+          )
+        : undefined;
+    const sinceFingerprintNotFound =
+      input.sinceFingerprint !== undefined && previousRevision === undefined;
+
+    const fullCombos =
+      spellbookCombos?.ok === true
+        ? spellbookCombos.value.complete.map((combo) => ({
+            id: combo.id,
+            cards: combo.uses,
+            produces: combo.produces,
+          }))
+        : undefined;
+
     // The commander's chance to be cast by each turn belongs on the first page of every deck view
     // (about 0.2 s; a deck with no commander, or too few cards, simply has none).
     const wantsCast =
       !primerOnly &&
+      revisionDiff === undefined &&
       input.cards === undefined &&
       (input.fields === undefined || input.fields.length === 0) &&
       (input.cursor ?? 0) === 0;
@@ -156,6 +212,7 @@ export const getDeckBinding = defineBinding({
               overview: overview.value,
               profile: loadedProfile ?? null,
               analyzers: asked.include,
+              ...(fullCombos !== undefined ? { combos: fullCombos } : {}),
               options: { cursor: input.cursor, includeNames: input.includeNames },
             })
           : undefined,
@@ -180,6 +237,8 @@ export const getDeckBinding = defineBinding({
         : undefined;
     return ok<GetDeckAnswer>({
       overview: overview.value,
+      ...(revisionDiff !== undefined ? { revisionDiff } : {}),
+      ...(sinceFingerprintNotFound ? { sinceFingerprintNotFound: true } : {}),
       ...(facts?.ok ? { facts: facts.value } : {}),
       ...(signals?.ok ? { signals: signals.value } : {}),
       ...(manaPlan?.ok ? { manaPlan: manaPlan.value } : {}),

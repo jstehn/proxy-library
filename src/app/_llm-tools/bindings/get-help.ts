@@ -8,8 +8,9 @@ const HELP_TOPICS: Readonly<Record<string, string>> = {
     "1. Call get_deck (pass ifNoneMatch: fingerprint to skip unchanged decks; pass includeText: true only once, then use knownCards).",
     "2. Opt-in analysis via get_deck include: ['facts','signals','mana_plan','salt','buylist','mv_profile','card_advantage','combat','table_notes','rules_notes'].",
     "3. Research via edhrec_lookup (commander, deckId, or similarTo), find_combos, rules_lookup (single or batch queries), reddit_research, youtube_research.",
-    "4. Search via search_cards (mode: 'syntax' | 'semantic' | 'signals' | 'function') and get_cards (batch up to 100, with optional fields).",
-    "5. Mutate via edit_deck (save: false previews diffs + deltas -> save: true with previewId) and manage_wishlist.",
+    "4. Search via search_cards (mode: 'syntax' | 'semantic' | 'signals' | 'function' with presetFunction: discard_loot_engine | artifact_ltb_value | mv_scaling_payoff | treasure_fodder_maker | evasion | haste) and get_cards (batch up to 100, with optional fields).",
+    "5. Simulate via draw_sample (named groups + combined AND conditions like 'engine and discard outlet by turn 4').",
+    "6. Mutate via edit_deck (save: false previews diffs + deltas -> save: true with previewId) and manage_wishlist.",
   ].join("\n"),
   token_budget: [
     "- Pass fields: [...] on get_deck, get_cards, and search_cards to project only needed columns (e.g. ['name','mv','salt']).",

@@ -1,7 +1,13 @@
 // Pluggable DeckAnalyzer protocol & open-closed registry (design doc 80 §4.1).
 import type { CardFeatures, CardSalt, SaltTop100Snapshot } from "@/modules/catalog";
-import type { DeckCombo, DeckPlan } from "@/modules/decks/core/client";
+import type { DeckPlan } from "@/modules/decks/core/client";
 import type { DeckOverview } from "@/modules/decks/overview";
+
+export type AnalyzedCombo = Readonly<{
+  id: string;
+  cards: readonly string[];
+  produces?: readonly string[];
+}>;
 
 export type AnalyzerKind = "heuristic" | "factual";
 
@@ -26,7 +32,7 @@ export type DeckAnalysisContext = Readonly<{
   featuresByOracleId?: ReadonlyMap<string, CardFeatures>;
   saltByOracleId?: ReadonlyMap<string, CardSalt>;
   saltTop100?: SaltTop100Snapshot | null;
-  combos?: readonly DeckCombo[];
+  combos?: readonly AnalyzedCombo[];
   options?: AnalyzerOptions;
 }>;
 

@@ -66,7 +66,7 @@ export function computeGroupOdds(
 
   for (const [groupName, cardNames] of Object.entries(request.groups)) {
     const memberSet = new Set(cardNames.map((name) => name.trim().toLowerCase()).filter(Boolean));
-    groupSets.set(groupName, memberSet);
+    groupSets.set(groupName.trim().toLowerCase(), memberSet);
     const copiesInDeck = expanded.filter((card) => memberSet.has(card)).length;
 
     const byTurnPct: number[] = [];
@@ -113,7 +113,7 @@ export function computeGroupOdds(
         );
         let allMet = true;
         for (const groupName of condition.groups) {
-          const memberSet = groupSets.get(groupName);
+          const memberSet = groupSets.get(groupName.trim().toLowerCase());
           if (!memberSet || memberSet.size === 0) {
             allMet = false;
             break;

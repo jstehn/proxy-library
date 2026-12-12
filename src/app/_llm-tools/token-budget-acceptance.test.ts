@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { DeckChangePreview } from "@/modules/decks";
 import { makeJovenChandlerFixture } from "@/modules/decks/analysis/testing/joven-chandler-fixture";
+import { createDeckRevisionStore, diffDeckRevisions, snapshotDeckLines } from "./deck-revisions";
 import { presentChangePreview } from "./present/deck-preview";
 import { presentGetDeck } from "./present/get-deck";
-import { estimateTokens } from "./token-budget";
+import { estimateTokens, projectFields } from "./token-budget";
 
 describe("MCP token-budget acceptance checks (design doc 80 §10)", () => {
   it("notes-only edit_deck on 75 cards returns under 300 tokens", () => {
@@ -83,5 +84,27 @@ describe("MCP token-budget acceptance checks (design doc 80 §10)", () => {
     expect(payload.cards.length).toBe(fixture.view.lines.length);
     const bloodMoon = payload.cards.find((card) => card.name === "Blood Moon");
     expect(bloodMoon).toEqual({ name: "Blood Moon", mv: 3, salt: 2.38 });
+  });
+
+  it("projectFields resolves mv from manaValue across get_cards/search_cards records", () => {
+    expect(
+      projectFields({ name: "Sol Ring", manaValue: 1, salt: 0.7 }, ["name", "mv", "salt"]),
+    ).toEqual({ name: "Sol Ring", mv: 1, salt: 0.7 });
+  });
+
+  it("sinceFingerprint revision diff stays tiny compared to full deck payload", () => {
+    const fixture = makeJovenChandlerFixture();
+    const store = createDeckRevisionStore();
+    store.record("user-1", fixture.view.deck.id, "fp-before", fixture.view.lines);
+    const updatedLines = fixture.view.lines.filter((line) => line.name !== "Blood Moon");
+    const previous = store.get("user-1", fixture.view.deck.id, "fp-before");
+    if (previous === undefined) throw new Error("expected cached revision");
+    const diff = diffDeckRevisions(previous, snapshotDeckLines("fp-after", updatedLines));
+    const payload = presentGetDeck(
+      { overview: fixture.overview, revisionDiff: diff },
+      { view: "compact", includeText: false, include: [] },
+    );
+    expect(diff.removed).toEqual(["Blood Moon (-1, main)"]);
+    expect(estimateTokens(payload).approxTokens).toBeLessThan(150);
   });
 });

@@ -28,20 +28,46 @@ const REVEAL_CREATURE_PATTERN =
 const REVEAL_NONLAND_PATTERN =
   /\breveal cards from the top of your library until you reveal a nonland\b|\bcascade\b|\bdiscover \d+\b/i;
 
+function hasSelfSacrifice(lowerText: string, faceNames: readonly string[]): boolean {
+  if (
+    lowerText.includes("sacrifice this artifact") ||
+    lowerText.includes("sacrifice this creature") ||
+    lowerText.includes("sacrifice ~")
+  ) {
+    return true;
+  }
+  for (const name of faceNames) {
+    const lowerName = name.trim().toLowerCase();
+    if (lowerName !== "" && lowerText.includes(`sacrifice ${lowerName}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Classify artifact fodder/token/LTB/scaling/reveal-until properties from oracle text. */
 export function classifyArtifactProfile(card: CardText): ArtifactProfile {
   const combined = card.faces.map((face) => plainText(face.text)).join("\n");
+  const lowerCombined = combined.toLowerCase();
   const typeLine = card.faces.map((face) => face.typeLine).join(" // ");
   const isArtifact = hasTypeWord(typeLine, ["Artifact"]);
   const cardIsLand = isLand(typeLine);
 
   const isTokenMaker = ARTIFACT_TOKEN_PATTERN.test(combined);
   const hasLtbValue = LTB_VALUE_PATTERN.test(combined);
+  const selfSac = hasSelfSacrifice(
+    lowerCombined,
+    card.faces.map((face) => face.name),
+  );
+  const cheapEtbCantrip =
+    card.manaValue <= 2 &&
+    lowerCombined.includes("enters") &&
+    lowerCombined.includes("draw a card");
   const isSacFodder =
     isArtifact &&
     !cardIsLand &&
-    card.manaValue <= 2 &&
-    (hasLtbValue || /\bsacrifice ~\b/i.test(combined));
+    ((card.manaValue <= 2 && (hasLtbValue || selfSac || cheapEtbCantrip)) ||
+      (card.manaValue <= 3 && selfSac));
 
   const scalesWithManaValue = MV_SCALING_PATTERN.test(combined);
   const scalesWithCount = !scalesWithManaValue && COUNT_SCALING_PATTERN.test(combined);

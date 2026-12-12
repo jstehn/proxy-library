@@ -6,6 +6,7 @@ import {
   type DeckSignals,
   type ManaBasePlanWithCastability,
 } from "@/modules/decks";
+import type { DeckRevisionDiff } from "../../deck-revisions";
 import {
   bracketWarningText,
   estimateLabel,
@@ -35,6 +36,10 @@ export type GetDeckAnswer =
   | Readonly<{
       unchanged?: false;
       overview: DeckOverview;
+      /** Compact diff when `sinceFingerprint` matched a known prior revision. */
+      revisionDiff?: DeckRevisionDiff;
+      /** Set when `sinceFingerprint` was passed but not found in server revision history. */
+      sinceFingerprintNotFound?: boolean;
       facts?: DeckFacts;
       signals?: DeckSignals;
       manaPlan?: ManaBasePlanWithCastability;

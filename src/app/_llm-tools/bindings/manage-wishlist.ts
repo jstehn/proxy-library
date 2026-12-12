@@ -92,8 +92,9 @@ export const manageWishlistBinding = defineBinding({
         const buylist = buylistAnalyzer.analyze({
           overview: overview.value,
           profile: null,
+          options: { limit: 50 },
         });
-        if (buylist.wishlistPayload.wishes.length === 0) {
+        if (buylist.items.length === 0) {
           return ok<Answer>({
             action: "add",
             report: { added: [], errors: [] },
@@ -101,7 +102,13 @@ export const manageWishlistBinding = defineBinding({
         }
         const report = await capabilities.addWishes({
           actor,
-          wishes: [...buylist.wishlistPayload.wishes],
+          wishes: buylist.items.map((item) => ({
+            card: item.name,
+            quantity: item.missing,
+            printing: "any" as const,
+            finish: "cheapest" as const,
+            note: overview.value.view.deck.name,
+          })),
         });
         return report.ok ? ok<Answer>({ action: "add", report: report.value }) : report;
       }

@@ -45,13 +45,35 @@ export const tableNotesAnalyzer: DeckAnalyzer<"table_notes", TableNotesAnalysis>
       parts.push(`Bracket ${bracket.estimate.floor}${targetPart}. ${gcPart}`);
     }
 
-    // 2. Combos (Spellbook + declared 3-card combos)
+    // 2. Combos (Spellbook N-card + 2-card + declared combos, deduplicated)
     const comboStrings: string[] = [];
-    for (const combo of context.combos ?? overview.combos ?? []) {
-      comboStrings.push(combo.cards.join(" + "));
+    const seenComboKeys = new Set<string>();
+    const addCombo = (cards: readonly string[]) => {
+      const key = [...cards]
+        .map((name) => name.trim().toLowerCase())
+        .sort()
+        .join(" + ");
+      if (key === "" || seenComboKeys.has(key)) return;
+      seenComboKeys.add(key);
+      comboStrings.push(cards.join(" + "));
+    };
+    for (const combo of context.combos ?? []) {
+      addCombo(combo.cards);
+    }
+    for (const combo of overview.combos ?? []) {
+      addCombo(combo.cards);
     }
     for (const declared of profile?.declaredCombos ?? []) {
-      if (!comboStrings.includes(declared)) comboStrings.push(declared);
+      const key = declared
+        .split("+")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean)
+        .sort()
+        .join(" + ");
+      if (key !== "" && !seenComboKeys.has(key)) {
+        seenComboKeys.add(key);
+        comboStrings.push(declared);
+      }
     }
     if (comboStrings.length > 0) {
       parts.push(`Combos: ${comboStrings.slice(0, 4).join("; ")}.`);

@@ -193,4 +193,23 @@ describe("combat, table_notes, and rules_notes analyzers", () => {
     expect(data.notes.some((note) => note.includes("Scrapwork Mutt"))).toBe(true);
     expect(data.notes.some((note) => note.includes("Lightning Greaves"))).toBe(true);
   });
+
+  it("includes 3-card combos in table_notes when passed via context.combos", () => {
+    const fixture = makeJovenChandlerFixture();
+    const registry = createAnalyzerRegistry([tableNotesAnalyzer]);
+    const output = registry.runSelected(["table_notes"], {
+      overview: fixture.overview,
+      profile: { ...fixture.profile, declaredCombos: [] },
+      combos: [
+        {
+          id: "combo-top-forge-foundry",
+          cards: ["Sensei's Divining Top", "Mystic Forge", "Foundry Inspector"],
+          produces: ["Infinite card draw"],
+        },
+      ],
+    });
+    const data = output.table_notes.data as ReturnType<typeof tableNotesAnalyzer.analyze>;
+    expect(data.disclosure).toContain("Sensei's Divining Top + Mystic Forge + Foundry Inspector");
+    expect(data.wordCount).toBeLessThanOrEqual(MAX_TABLE_NOTES_WORDS);
+  });
 });

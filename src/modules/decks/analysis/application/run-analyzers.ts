@@ -11,6 +11,7 @@ import type { DeckPlan } from "@/modules/decks/core/client";
 import type { DeckOverview } from "@/modules/decks/overview";
 import {
   createAnalyzerRegistry,
+  type AnalyzedCombo,
   type AnalyzerOptions,
   type AnalyzerOutput,
   type AnalyzerRegistry,
@@ -32,6 +33,7 @@ export type RunDeckAnalyzersRequest = Readonly<{
   overview: DeckOverview;
   profile: DeckPlan | null;
   analyzers: readonly string[];
+  combos?: readonly AnalyzedCombo[];
   options?: AnalyzerOptions;
 }>;
 
@@ -120,7 +122,7 @@ export function makeRunDeckAnalyzers(dependencies: RunDeckAnalyzersDependencies)
       featuresByOracleId,
       saltByOracleId,
       saltTop100,
-      combos: request.overview.combos,
+      combos: request.combos ?? request.overview.combos,
       options: request.options,
     });
 

@@ -21,6 +21,7 @@ import {
 } from "@/modules/decks";
 import { err, ok } from "@/shared/kernel";
 import { defineBinding } from "../binding";
+import { deckRevisionStore } from "../deck-revisions";
 import {
   presentCastCurves,
   presentChangePreview,
@@ -51,6 +52,24 @@ type Failure =
   | PreviewChangesError
   | SaveChangesError
   | ApplyPreviewError;
+
+async function recordAndCheckFreshness(
+  capabilities: Parameters<Parameters<typeof defineBinding>[0]["call"]>[0],
+  actor: Parameters<Parameters<typeof defineBinding>[0]["call"]>[1],
+  deckId: number,
+  includePatches: boolean,
+): Promise<DeckFreshnessReport | null> {
+  if (typeof capabilities.deckOverview !== "function") return null;
+  const after = await capabilities.deckOverview(actor, { deckId, parts: { profile: true } });
+  if (!after.ok) return null;
+  deckRevisionStore.record(actor.userId, deckId, after.value.fingerprint, after.value.view.lines);
+  return checkDeckFreshness(
+    after.value.view,
+    after.value.profile?.profile ?? null,
+    after.value.profile?.primer ?? null,
+    { includePatches },
+  );
+}
 
 export const editDeckBinding = defineBinding({
   name: "edit_deck",
@@ -156,22 +175,12 @@ export const editDeckBinding = defineBinding({
         fingerprint: input.fingerprint,
       });
       if (!applied.ok) return applied;
-      const afterOverview =
-        typeof capabilities.deckOverview === "function"
-          ? await capabilities.deckOverview(actor, {
-              deckId,
-              parts: { profile: true },
-            })
-          : null;
-      const freshness =
-        afterOverview !== null && afterOverview.ok
-          ? checkDeckFreshness(
-              afterOverview.value.view,
-              afterOverview.value.profile?.profile ?? null,
-              afterOverview.value.profile?.primer ?? null,
-              { includePatches: input.includePatches },
-            )
-          : null;
+      const freshness = await recordAndCheckFreshness(
+        capabilities,
+        actor,
+        deckId,
+        input.includePatches,
+      );
       return ok<Answer>({ kind: "applied", saved: applied.value, freshness });
     }
     if (changes.length === 0) {
@@ -359,22 +368,12 @@ export const editDeckBinding = defineBinding({
       fingerprint: input.fingerprint,
     });
     if (!saved.ok) return saved;
-    const afterOverview =
-      typeof capabilities.deckOverview === "function"
-        ? await capabilities.deckOverview(actor, {
-            deckId,
-            parts: { profile: true },
-          })
-        : null;
-    const freshness =
-      afterOverview !== null && afterOverview.ok
-        ? checkDeckFreshness(
-            afterOverview.value.view,
-            afterOverview.value.profile?.profile ?? null,
-            afterOverview.value.profile?.primer ?? null,
-            { includePatches: input.includePatches },
-          )
-        : null;
+    const freshness = await recordAndCheckFreshness(
+      capabilities,
+      actor,
+      deckId,
+      input.includePatches,
+    );
     return ok<Answer>({ kind: "saved", saved: saved.value, freshness });
   },
   present(answer, { input }) {

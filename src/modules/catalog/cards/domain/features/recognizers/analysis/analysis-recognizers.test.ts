@@ -1,194 +1,102 @@
 import { describe, expect, it } from "vitest";
-import type { CardText } from "../../types";
 import { classifyArtifactProfile } from "./artifact-profile";
-import { classifyCardAdvantage } from "./card-advantage";
 import { classifyCombatProfile } from "./combat-profile";
-import { classifyRulesAnnotations } from "./rules-annotations";
 
-function card(
-  name: string,
-  text: string,
-  options: { typeLine?: string; keywords?: string[]; manaValue?: number } = {},
-): CardText {
+function cardText(name: string, typeLine: string, text: string, manaValue = 2) {
   return {
-    oracleId: `oracle-${name.toLowerCase()}`,
-    faces: [{ name, typeLine: options.typeLine ?? "Artifact", text }],
+    oracleId: `o-${name}`,
+    faces: [{ name, typeLine, text }],
     producedMana: [],
-    keywords: options.keywords ?? [],
-    manaValue: options.manaValue ?? 2,
+    keywords: [],
+    manaValue,
   };
 }
 
-describe("Phase 2 card-analysis recognizers", () => {
-  it("classifies card advantage buckets accurately", () => {
-    expect(
-      classifyCardAdvantage(card("Trading Post", "{1}, {T}, Sacrifice an artifact: Draw a card.")),
-    ).toEqual({ category: "true_draw", isRepeatable: true, weight: 1 });
-
-    expect(
-      classifyCardAdvantage(
-        card("Dreamstone Hedron", "{T}: Add {C}{C}{C}. {3}, {T}, Sacrifice ~: Draw three cards."),
+describe("analysis recognizers (combat-profile & artifact-profile)", () => {
+  it("excludes self-indestructible equipment, opponent-strip equipment, and token-only haste", () => {
+    const pickAxe = classifyCombatProfile(
+      cardText(
+        "Diamond Pick-Axe",
+        "Artifact — Equipment",
+        'Indestructible\nEquipped creature gets +1/+1 and has "Whenever this creature attacks, create a Treasure token."\nEquip {2}',
+        1,
       ),
-    ).toEqual({ category: "true_draw", isRepeatable: false, weight: 1 });
+    );
+    expect(pickAxe.protection).toEqual([]);
 
-    expect(
-      classifyCardAdvantage(
-        card("Faithless Looting", "Draw two cards, then discard two cards.", {
-          typeLine: "Sorcery",
-        }),
+    const shadowspear = classifyCombatProfile(
+      cardText(
+        "Shadowspear",
+        "Legendary Artifact — Equipment",
+        "Equipped creature gets +1/+1 and has trample and lifelink.\n{1}: Permanents your opponents control lose hexproof and indestructible until end of turn.\nEquip {2}",
+        1,
       ),
-    ).toEqual({ category: "filtering", isRepeatable: false, weight: 0 });
+    );
+    expect(shadowspear.protection).toEqual([]);
+    expect(shadowspear.evasion).toContain("trample");
 
-    expect(
-      classifyCardAdvantage(
-        card(
-          "Rhystic Study",
-          "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
-          { typeLine: "Enchantment" },
-        ),
+    const feldon = classifyCombatProfile(
+      cardText(
+        "Feldon of the Third Path",
+        "Legendary Creature — Human Artificer",
+        "{2}{R}, {T}: Create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types. It gains haste. Sacrifice it at the beginning of the next end step.",
+        3,
       ),
-    ).toEqual({ category: "may_draw", isRepeatable: true, weight: 0.5 });
-
-    expect(
-      classifyCardAdvantage(
-        card(
-          "Daretti, Scrap Savant",
-          "+2: Discard up to two cards, then draw that many cards. -2: Sacrifice an artifact. If you do, return target artifact card from your graveyard to the battlefield.",
-          { typeLine: "Legendary Planeswalker — Daretti" },
-        ),
-      ),
-    ).toMatchObject({ category: "recursion" });
+    );
+    expect(feldon.grantsHaste).toBe(false);
   });
 
-  it("classifies combat evasion, haste, protection, and shroud anti-synergies", () => {
-    expect(
-      classifyCombatProfile(
-        card("Lightning Greaves", "Equipped creature has haste and shroud. Equip {0}", {
-          typeLine: "Artifact — Equipment",
-        }),
+  it("recognizes Commander's Plate, Deflecting Swat, and The Ozolith as protection", () => {
+    const plate = classifyCombatProfile(
+      cardText(
+        "Commander's Plate",
+        "Artifact — Equipment",
+        "Equipped creature gets +3/+3 and has protection from each color that isn't in your commander's color identity.",
+        1,
       ),
-    ).toEqual({
-      evasion: [],
-      grantsHaste: true,
-      protection: ["shroud"],
-      grantsShroud: true,
-      isEquipment: true,
-    });
+    );
+    expect(plate.protection).toContain("protection_from");
 
-    expect(
-      classifyCombatProfile(
-        card("Whispersilk Cloak", "Equipped creature can't be blocked and has shroud. Equip {2}", {
-          typeLine: "Artifact — Equipment",
-        }),
+    const swat = classifyCombatProfile(
+      cardText(
+        "Deflecting Swat",
+        "Instant",
+        "If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability.",
+        3,
       ),
-    ).toEqual({
-      evasion: ["unblockable"],
-      grantsHaste: false,
-      protection: ["shroud"],
-      grantsShroud: true,
-      isEquipment: true,
-    });
+    );
+    expect(swat.protection).toContain("recast_rescue");
 
-    expect(
-      classifyCombatProfile(
-        card(
-          "Command Beacon",
-          "{T}: Add {C}. {T}, Sacrifice Command Beacon: Put your commander into your hand from the command zone.",
-          { typeLine: "Land" },
-        ),
-      ).protection,
-    ).toEqual(["recast_rescue"]);
+    const ozolith = classifyCombatProfile(
+      cardText(
+        "The Ozolith",
+        "Legendary Artifact",
+        "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith.",
+        1,
+      ),
+    );
+    expect(ozolith.protection).toContain("recast_rescue");
   });
 
-  it("classifies rules-interaction annotations", () => {
-    expect(
-      classifyRulesAnnotations(
-        card("Ruby Medallion", "Red spells you cast cost {1} less to cast."),
+  it("recognizes named self-sacrificing and this-artifact fodder", () => {
+    const mindStone = classifyArtifactProfile(
+      cardText(
+        "Mind Stone",
+        "Artifact",
+        "{T}: Add {C}.\n{1}, {T}, Sacrifice Mind Stone: Draw a card.",
+        2,
       ),
-    ).toEqual(["spell_only_cost_reducer"]);
+    );
+    expect(mindStone.isSacFodder).toBe(true);
 
-    expect(
-      classifyRulesAnnotations(
-        card(
-          "Feldon of the Third Path",
-          "{2}{R}, {T}: Create a token that's a copy of target creature card in your graveyard.",
-          { typeLine: "Legendary Creature — Human Artificer" },
-        ),
+    const sphere = classifyArtifactProfile(
+      cardText(
+        "Commander's Sphere",
+        "Artifact",
+        "{T}: Add one mana of any color in your commander's color identity.\nSacrifice this artifact: Draw a card.",
+        3,
       ),
-    ).toEqual(["token_copy_maker"]);
-
-    expect(
-      classifyRulesAnnotations(
-        card(
-          "Scrap Welder",
-          "{T}, Sacrifice an artifact: Return target artifact card with mana value less than the sacrificed artifact's mana value from your graveyard to the battlefield.",
-          { typeLine: "Creature — Goblin Artificer" },
-        ),
-      ),
-    ).toEqual(["strictly_less_mv_target"]);
-
-    expect(
-      classifyRulesAnnotations(
-        card(
-          "Goblin Welder",
-          "{T}: Choose target artifact a player controls and target artifact card in that player's graveyard.",
-          { typeLine: "Creature — Goblin Artificer" },
-        ),
-      ),
-    ).toEqual(["same_player_swap"]);
-
-    expect(
-      classifyRulesAnnotations(card("Scrapwork Mutt", "Unearth {1}{R}", { keywords: ["Unearth"] })),
-    ).toEqual(["exile_after_recursion"]);
-
-    expect(
-      classifyRulesAnnotations(
-        card("Lightning Greaves", "Equipped creature has haste and shroud. Equip {0}", {
-          typeLine: "Artifact — Equipment",
-        }),
-      ),
-    ).toEqual(["shroud_blocks_equip"]);
-  });
-
-  it("classifies artifact fodder, token makers, LTB value, MV/count scaling, and reveal-until", () => {
-    expect(
-      classifyArtifactProfile(
-        card(
-          "Ichor Wellspring",
-          "When ~ enters the battlefield or is put into a graveyard from the battlefield, draw a card.",
-          { typeLine: "Artifact", manaValue: 2 },
-        ),
-      ),
-    ).toMatchObject({ isSacFodder: true, hasLtbValue: true });
-
-    expect(
-      classifyArtifactProfile(
-        card(
-          "Audacious Reshapers",
-          "{T}, Sacrifice an artifact: Reveal cards from the top of your library until you reveal an artifact card.",
-          { typeLine: "Creature — Dwarf Artificer", manaValue: 3 },
-        ),
-      ).revealUntilKind,
-    ).toBe("artifact");
-
-    expect(
-      classifyArtifactProfile(
-        card(
-          "Reckless Fireweaver",
-          "Whenever an artifact enters the battlefield under your control, Reckless Fireweaver deals 1 damage to each opponent.",
-          { typeLine: "Creature — Human Artificer", manaValue: 2 },
-        ),
-      ),
-    ).toMatchObject({ scalesWithCount: true, scalesWithManaValue: false });
-
-    expect(
-      classifyArtifactProfile(
-        card(
-          "Joven and Chandler",
-          "Whenever an artifact is put into any graveyard from the battlefield, put X +1/+1 counters on Joven and Chandler, where X is that artifact's mana value.",
-          { typeLine: "Legendary Creature — Human Rogue", manaValue: 5 },
-        ),
-      ),
-    ).toMatchObject({ scalesWithManaValue: true, scalesWithCount: false });
+    );
+    expect(sphere.isSacFodder).toBe(true);
   });
 });

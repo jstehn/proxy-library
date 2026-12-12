@@ -19,8 +19,7 @@ describe("buylistAnalyzer", () => {
     expect(data.items[0]?.name).toBe("Portal to Phyrexia");
     expect(data.items[0]?.cheapestPriceCents).toBe(2800);
     expect(data.totalCostCents).toBeGreaterThan(0);
-    expect(data.wishlistPayload.action).toBe("add");
-    expect(data.wishlistPayload.wishes[0]?.card).toBe("Portal to Phyrexia");
+    expect(data.wishlistPayload).toEqual({ action: "add", deckId: fixture.view.deck.id });
   });
 
   it("computes compact buylist delta and flags added cards over maxCardPriceCents", () => {

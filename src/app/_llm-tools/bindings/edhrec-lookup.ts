@@ -38,6 +38,38 @@ type Failure =
   | EdhrecUnavailable
   | EdhrecNotFound;
 
+const COMMANDER_MECHANIC_TERMS = [
+  "artifact",
+  "graveyard",
+  "sacrifice",
+  "discard",
+  "mana value",
+  "equipment",
+  "enchantment",
+  "treasure",
+  "token",
+  "instant",
+  "sorcery",
+  "land",
+  "exile",
+  "counter",
+  "lifegain",
+  "mill",
+  "draw",
+] as const;
+
+function extractMechanicTerms(text: string): readonly string[] {
+  const lower = text.toLowerCase();
+  return COMMANDER_MECHANIC_TERMS.filter((term) => lower.includes(term));
+}
+
+function isLegalCommanderCard(typeLine: string, text: string | null | undefined): boolean {
+  return (
+    hasTypeWord(typeLine, ["Legendary"]) &&
+    (isCreature(typeLine) || /\bcan be your commander\b/i.test(text ?? ""))
+  );
+}
+
 export const edhrecLookupBinding = defineBinding({
   name: "edhrec_lookup",
   title: "EDHREC commander & deck comparison",
@@ -73,7 +105,28 @@ export const edhrecLookupBinding = defineBinding({
   }),
   async call(capabilities, actor, input) {
     if (input.similarTo !== undefined) {
-      const targetName = input.similarTo.trim();
+      let targetName = input.similarTo.trim();
+      const deckNames = new Set<string>();
+      let deckCommanderName: string | undefined;
+      if (input.deckId !== undefined) {
+        const overview = await capabilities.deckOverview(actor, { deckId: input.deckId });
+        if (overview.ok) {
+          for (const line of overview.value.view.lines) {
+            deckNames.add(line.name.trim().toLowerCase());
+            if (
+              line.board === "commander" &&
+              deckCommanderName === undefined &&
+              line.name.toLowerCase().includes(targetName.toLowerCase())
+            ) {
+              deckCommanderName = line.name;
+            }
+          }
+        }
+      }
+      if (deckCommanderName !== undefined) {
+        targetName = deckCommanderName;
+      }
+
       const lookup = await capabilities.lookUpCards(actor, {
         queries: [targetName],
         includeSets: false,
@@ -92,30 +145,99 @@ export const edhrecLookupBinding = defineBinding({
       const targetColors = new Set(
         targetCard && targetCard.found ? targetCard.card.colorIdentity : [],
       );
+      const colorFilter =
+        targetCard && targetCard.found
+          ? targetColors.size === 0
+            ? "id=c"
+            : `id<=${[...targetColors].join("")}`
+          : "";
+      const commanderBaseFilter = [
+        't:legendary (t:creature or o:"can be your commander")',
+        colorFilter,
+      ]
+        .filter(Boolean)
+        .join(" ");
 
-      const semantic = await capabilities.deckSearch.semantic({
-        userId: actor.userId,
-        concept: `${targetName}: ${targetText}`,
-        where: "both",
-        limit: 20,
-      });
-      const candidateCards = semantic.ok
-        ? [...semantic.value.owned, ...semantic.value.store]
-            .map((entry) => entry.card)
-            .filter((card) => {
-              if (card.name.trim().toLowerCase() === targetName.toLowerCase()) return false;
-              return (
-                hasTypeWord(card.typeLine, ["Legendary"]) &&
-                (isCreature(card.typeLine) || /\bcan be your commander\b/i.test(card.text ?? ""))
-              );
-            })
-        : [];
-
-      const uniqueCommanders: string[] = [];
-      for (const candidate of candidateCards) {
-        if (!uniqueCommanders.includes(candidate.name)) uniqueCommanders.push(candidate.name);
-        if (uniqueCommanders.length >= 6) break;
+      const mechanics = extractMechanicTerms(targetText);
+      const catalogQueries: Array<{ synergy: string; search: string }> = [];
+      if (mechanics.length >= 2) {
+        const pair = mechanics
+          .slice(0, 2)
+          .map((term) => (term.includes(" ") ? `o:"${term}"` : `o:${term}`))
+          .join(" ");
+        catalogQueries.push({
+          synergy: "shared_mechanics",
+          search: `${commanderBaseFilter} ${pair}`,
+        });
       }
+      if (mechanics.length >= 1) {
+        const primary = mechanics[0].includes(" ") ? `o:"${mechanics[0]}"` : `o:${mechanics[0]}`;
+        catalogQueries.push({
+          synergy: "primary_mechanic",
+          search: `${commanderBaseFilter} ${primary}`,
+        });
+      }
+
+      const [semantic, catalogFound] = await Promise.all([
+        capabilities.deckSearch.semantic({
+          userId: actor.userId,
+          concept: `${targetName}: ${targetText}`,
+          filter: commanderBaseFilter,
+          where: "both",
+          limit: 20,
+        }),
+        catalogQueries.length > 0 &&
+        typeof capabilities.deckSearch.searchCatalogQueries === "function"
+          ? capabilities.deckSearch.searchCatalogQueries({
+              userId: actor.userId,
+              queries: catalogQueries,
+              where: "both",
+              perQuery: 20,
+              maxPriceCents: null,
+            })
+          : null,
+      ]);
+
+      const scored = new Map<string, { name: string; score: number }>();
+      const addCandidate = (
+        name: string,
+        typeLine: string,
+        text: string | null | undefined,
+        baseScore: number,
+      ) => {
+        if (name.trim().toLowerCase() === targetName.toLowerCase()) return;
+        if (!isLegalCommanderCard(typeLine, text)) return;
+        const key = name.trim().toLowerCase();
+        const textLower = (text ?? "").toLowerCase();
+        const overlap = mechanics.filter((term) => textLower.includes(term)).length;
+        const delta = baseScore + overlap * 3;
+        const prev = scored.get(key);
+        if (prev === undefined) {
+          scored.set(key, { name, score: delta });
+        } else {
+          scored.set(key, { name: prev.name, score: prev.score + baseScore });
+        }
+      };
+
+      if (semantic.ok) {
+        const semanticCards = [...semantic.value.owned, ...semantic.value.store].map(
+          (entry) => entry.card,
+        );
+        for (let idx = 0; idx < semanticCards.length; idx += 1) {
+          const card = semanticCards[idx];
+          addCandidate(card.name, card.typeLine, card.text, Math.max(1, 10 - idx));
+        }
+      }
+      if (catalogFound !== null && catalogFound.ok) {
+        for (const card of catalogFound.value.cards) {
+          addCandidate(card.name, card.typeLine, card.text, 4);
+        }
+      }
+
+      const uniqueCommanders = [...scored.values()]
+        .sort((left, right) => right.score - left.score || left.name.localeCompare(right.name))
+        .map((entry) => entry.name)
+        .slice(0, 10);
 
       // Filter candidate commanders to matching/subset color identity when known.
       let filteredCommanders = uniqueCommanders;
@@ -139,17 +261,6 @@ export const edhrecLookupBinding = defineBinding({
           filteredCommanders = uniqueCommanders.filter((name) => allowed.has(name.toLowerCase()));
         }
       }
-      filteredCommanders = filteredCommanders.slice(0, 3);
-
-      const deckNames = new Set<string>();
-      if (input.deckId !== undefined) {
-        const overview = await capabilities.deckOverview(actor, { deckId: input.deckId });
-        if (overview.ok) {
-          for (const line of overview.value.view.lines) {
-            deckNames.add(line.name.trim().toLowerCase());
-          }
-        }
-      }
 
       const byCard = new Map<
         string,
@@ -157,6 +268,7 @@ export const edhrecLookupBinding = defineBinding({
       >();
       const usedCommanders: string[] = [];
       for (const similarName of filteredCommanders) {
+        if (usedCommanders.length >= 3) break;
         const page = await capabilities.edhrec.forCommander({
           commander: similarName,
           theme: input.theme,
