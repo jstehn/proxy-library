@@ -5,6 +5,13 @@ import { openApiDocument } from "./openapi";
 import { inputJsonSchema, TOOLS } from "./registry";
 import { money } from "./tool";
 
+const MAX_TOOL_DESCRIPTION_WORDS = 120;
+
+function wordCount(text: string): number {
+  const trimmed = text.trim();
+  return trimmed === "" ? 0 : trimmed.split(/\s+/).length;
+}
+
 // The registry's promises (design doc 28): simple schemas (rule 9), the fixed list of write
 // tools (rule 5), the same tools on both endpoints (rule 6), working examples (rule 15).
 
@@ -57,9 +64,13 @@ describe("the tool registry", () => {
     }
   });
 
-  it("describes each tool clearly", () => {
+  it("describes each tool clearly and stays within the 120-word token budget", () => {
     for (const tool of TOOLS) {
       expect(tool.description.length, tool.name).toBeGreaterThan(40);
+      expect(
+        wordCount(tool.description),
+        `${tool.name} description word count`,
+      ).toBeLessThanOrEqual(MAX_TOOL_DESCRIPTION_WORDS);
     }
   });
 

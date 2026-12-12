@@ -19,7 +19,7 @@ and 63 do not exist**, and the numbering starts at 02.
 
 ## Status
 
-67 docs: **15 current**, **11 superseded in part**,
+68 docs: **16 current**, **11 superseded in part**,
 **41 superseded** (archived).
 
 | Doc                                                                  | Title                                                                                                   | Where its rules are | Status             | Replaced by / see                                                                                  |
@@ -95,3 +95,4 @@ and 63 do not exist**, and the numbering starts at 02.
 | [77](77-limited-ratings-sealed-and-cube.md)                          | Limited ratings (17Lands), Sealed and Cube drafts                                                       | drafts              | current            | rules also in [drafts.md](../modules/drafts.md)                                                    |
 | [78](78-diagnostics.md)                                              | Diagnostics: logger, grouped errors, action outcomes, browser errors, player trail                      | diagnostics         | approved           |                                                                                                    |
 | [79](79-deck-guide.md)                                               | Printable & exportable Deck Guide (Markdown, standalone HTML, bookmarked PDF with mana pips)            | decks-core          | approved           |                                                                                                    |
+| [80](80-mcp-deck-analysis-extensions.md)                             | MCP deck analysis extensions (salt, previews, pluggable analyzers, research)                            | llm-tools           | approved           |                                                                                                    |

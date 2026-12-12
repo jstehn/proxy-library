@@ -1,12 +1,27 @@
 import { z } from "zod";
+import { computeGroupOdds, type CastReport, type GroupOddsReport } from "@/modules/decks";
+import { ok, seededRng } from "@/shared/kernel";
 import { defineBinding } from "../binding";
 import { castTable } from "../present/cast-table";
 
+type SampleHand = Readonly<{
+  hand: ReadonlyArray<Readonly<{ name: string; manaCost: string }>>;
+  nextDraws: ReadonlyArray<Readonly<{ name: string; manaCost: string }>>;
+}>;
+
+type DrawSampleAnswer = Readonly<{
+  deckId: number;
+  samples: readonly SampleHand[];
+  odds: unknown;
+  cast?: CastReport;
+  groupOdds?: GroupOddsReport;
+}>;
+
 export const drawSampleBinding = defineBinding({
   name: "draw_sample",
-  title: "Sample opening hands and the chance to cast a card by each turn",
+  title: "Sample opening hands, cast curves, and card-group probabilities",
   description:
-    'Deals `hands` shuffled 7-card opening hands plus the next `drawNext` cards, and simulates `trials` seeded games for the keepable-hand rate and turn-3 land drop. With `cast` (card names, or "commander"; get_deck already shows the commander curve) it also gives the measured chance of casting each card by turn 1, 2, ... `lastTurn`, with the median turn, the margin of error and the usual reasons a game missed. Rituals and cost reducers count. A measurement, not a score.',
+    "Deals shuffled opening hands, simulates keepable-hand/land-drop odds, optional cast-by-turn curves (`cast`), and optional named card `groups` + combined AND `conditions` (when `groups` is set, sample hands default to 0 to save tokens).",
   scope: "read",
   readOnly: true,
   input: z.object({
@@ -14,10 +29,10 @@ export const drawSampleBinding = defineBinding({
     hands: z
       .number()
       .int()
-      .min(1)
+      .min(0)
       .max(5)
-      .default(1)
-      .describe("Opening hands to deal (1-5, default 1)."),
+      .optional()
+      .describe("Opening hands to deal (0-5; defaults to 0 when `groups` is set, else 1)."),
     drawNext: z
       .number()
       .int()
@@ -31,9 +46,7 @@ export const drawSampleBinding = defineBinding({
       .min(100)
       .max(5000)
       .default(2000)
-      .describe(
-        "Simulated games for the odds and the cast curve (default 2000, about +/-2 points).",
-      ),
+      .describe("Simulated games for odds, cast curves, and group conditions (default 2000)."),
     cast: z
       .array(z.string().min(1))
       .min(1)
@@ -42,27 +55,107 @@ export const drawSampleBinding = defineBinding({
       .describe(
         'Card names to give the cast-by-turn curve for; "commander" is the deck commander.',
       ),
-    onTheDraw: z
-      .boolean()
-      .default(false)
-      .describe("Cast curve: on the draw (default: on the play)."),
-    lastTurn: z.number().int().min(1).max(10).default(10).describe("Cast curve: last turn (1-10)."),
+    groups: z
+      .record(z.string().min(1).max(40), z.array(z.string().min(1)).min(1).max(40))
+      .optional()
+      .describe(
+        'Named card groups for draw odds by turn, e.g. {"cheat engines": ["Goblin Welder"]}.',
+      ),
+    conditions: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(60).describe("Condition label."),
+          groups: z
+            .array(z.string().min(1))
+            .min(2)
+            .max(4)
+            .describe("Group names that must all hit."),
+          byTurn: z.number().int().min(1).max(10).describe("Turn number (1-10)."),
+        }),
+      )
+      .max(8)
+      .optional()
+      .describe("Combined AND conditions across named `groups` by a given turn."),
+    onTheDraw: z.boolean().default(false).describe("On the draw (default: on the play)."),
+    lastTurn: z.number().int().min(1).max(10).default(10).describe("Last turn (1-10)."),
     seed: z.string().max(64).optional().describe("Optional deterministic RNG seed."),
   }),
-  call: (capabilities, actor, input) =>
-    capabilities.drawSample.drawSample({ userId: actor.userId, ...input }),
+  async call(capabilities, actor, input) {
+    const hasGroups = input.groups !== undefined && Object.keys(input.groups).length > 0;
+    const effectiveHands = input.hands ?? (hasGroups ? 0 : 1);
+
+    let groupOdds: GroupOddsReport | undefined;
+    if (hasGroups && input.groups !== undefined) {
+      const overview = await capabilities.deckOverview(actor, { deckId: input.deckId });
+      if (!overview.ok) return overview;
+      const mainCards = overview.value.view.lines
+        .filter((line) => line.board === "main")
+        .map((line) => ({ name: line.name, quantity: line.quantity }));
+      groupOdds = computeGroupOdds(
+        mainCards,
+        {
+          groups: input.groups,
+          conditions: input.conditions,
+          lastTurn: input.lastTurn,
+          onTheDraw: input.onTheDraw,
+          trials: input.trials,
+        },
+        seededRng(input.seed ?? `groups:${input.deckId}`),
+      );
+      if (effectiveHands === 0 && input.cast === undefined) {
+        return ok<DrawSampleAnswer>({
+          deckId: input.deckId,
+          samples: [],
+          odds: null,
+          groupOdds,
+        });
+      }
+    }
+
+    const sampled = await capabilities.drawSample.drawSample({
+      userId: actor.userId,
+      deckId: input.deckId,
+      hands: Math.max(1, effectiveHands),
+      drawNext: input.drawNext,
+      trials: input.trials,
+      cast: input.cast,
+      onTheDraw: input.onTheDraw,
+      lastTurn: input.lastTurn,
+      seed: input.seed,
+    });
+    if (!sampled.ok) return sampled;
+    return ok<DrawSampleAnswer>({
+      deckId: sampled.value.deckId,
+      samples: effectiveHands === 0 ? [] : sampled.value.samples,
+      odds: sampled.value.odds,
+      ...(sampled.value.cast !== undefined ? { cast: sampled.value.cast } : {}),
+      ...(groupOdds !== undefined ? { groupOdds } : {}),
+    });
+  },
   // A card is "Name {cost}" (a land is just its name): the model knows the card from its name.
   present: (sample) => {
     const short = (card: { name: string; manaCost: string }) =>
       card.manaCost === "" ? card.name : `${card.name} ${card.manaCost}`;
     return {
       deckId: sample.deckId,
-      samples: sample.samples.map((one) => ({
-        hand: one.hand.map(short),
-        nextDraws: one.nextDraws.map(short),
-      })),
-      odds: sample.odds,
+      ...(sample.samples.length > 0
+        ? {
+            samples: sample.samples.map((one) => ({
+              hand: one.hand.map(short),
+              nextDraws: one.nextDraws.map(short),
+            })),
+          }
+        : {}),
+      ...(sample.odds !== null ? { odds: sample.odds } : {}),
       ...(sample.cast ? { cast: castTable(sample.cast) } : {}),
+      ...(sample.groupOdds
+        ? {
+            groups: sample.groupOdds.groups.map((entry) => entry.line),
+            ...(sample.groupOdds.conditions.length > 0
+              ? { conditions: sample.groupOdds.conditions.map((entry) => entry.line) }
+              : {}),
+          }
+        : {}),
     };
   },
   describeError(failure, { input }) {

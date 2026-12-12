@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@/shared/kernel";
 import { FinishOrCheapestSchema } from "@/shared/mtg";
+import { buylistAnalyzer } from "@/modules/decks";
 import {
   MAX_NOTE_LENGTH,
   MAX_WISH_QUANTITY,
@@ -67,6 +68,12 @@ export const manageWishlistBinding = defineBinding({
       .max(50)
       .optional()
       .describe("Wish ids to remove (for action='remove')."),
+    deckId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("Import unowned buy-list cards from this deck (for action='add')."),
   }),
   async call(capabilities, actor, input) {
     if (input.action === "list") {
@@ -74,10 +81,34 @@ export const manageWishlistBinding = defineBinding({
       return view.ok ? ok<Answer>({ action: "list", view: view.value }) : view;
     }
     if (input.action === "add") {
+      if (input.deckId !== undefined && (!input.wishes || input.wishes.length === 0)) {
+        const overview = await capabilities.deckOverview(actor, { deckId: input.deckId });
+        if (!overview.ok) {
+          return err<Failure>({
+            kind: "InvalidInput",
+            message: `Deck ${input.deckId} isn't one of your decks.`,
+          });
+        }
+        const buylist = buylistAnalyzer.analyze({
+          overview: overview.value,
+          profile: null,
+        });
+        if (buylist.wishlistPayload.wishes.length === 0) {
+          return ok<Answer>({
+            action: "add",
+            report: { added: [], errors: [] },
+          });
+        }
+        const report = await capabilities.addWishes({
+          actor,
+          wishes: [...buylist.wishlistPayload.wishes],
+        });
+        return report.ok ? ok<Answer>({ action: "add", report: report.value }) : report;
+      }
       if (!input.wishes || input.wishes.length === 0) {
         return err<Failure>({
           kind: "InvalidInput",
-          message: "Provide at least 1 item in `wishes` for action='add'.",
+          message: "Provide at least 1 item in `wishes` (or a `deckId`) for action='add'.",
         });
       }
       const report = await capabilities.addWishes({ actor, wishes: input.wishes });

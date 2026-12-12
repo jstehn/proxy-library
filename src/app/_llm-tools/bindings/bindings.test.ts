@@ -121,6 +121,7 @@ describe("the bindings list", () => {
       "get_account",
       "get_cards",
       "get_deck",
+      "get_help",
       "list_decks",
       "manage_wishlist",
       "reddit_research",

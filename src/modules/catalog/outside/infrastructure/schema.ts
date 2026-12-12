@@ -8,9 +8,11 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
 } from "drizzle-orm/pg-core";
 import { pgVector, timestamptz } from "@/shared/db";
+import type { ScryfallRuling } from "../domain/outside-data";
 
 /**
  * Cached EDHREC commander page status (design doc 45). Avoids re-fetching missing commanders
@@ -112,3 +114,52 @@ export const limitedRatings = pgTable(
     ),
   ],
 );
+
+/**
+ * Cached EDHREC per-card salt scores (design doc 80, 7-day TTL).
+ * Extracted server-side from json.edhrec.com/pages/cards/<slug>.json.
+ */
+export const edhrecCardSalt = pgTable(
+  "edhrec_card_salt",
+  {
+    oracleId: text("oracle_id").primaryKey(),
+    cardName: text("card_name").notNull(),
+    slug: text("slug").notNull(),
+    salt: doublePrecision("salt"),
+    fetchedAt: timestamptz("fetched_at").notNull(),
+  },
+  (table) => [
+    check(
+      "edhrec_card_salt_range",
+      sql`${table.salt} is null or (${table.salt} >= 0 and ${table.salt} <= 4)`,
+    ),
+  ],
+);
+
+/**
+ * Cached EDHREC Top 100 saltiest cards list (design doc 80, 24-hour TTL).
+ */
+export const edhrecSaltTop100 = pgTable(
+  "edhrec_salt_top100",
+  {
+    rank: smallint("rank").primaryKey(),
+    cardName: text("card_name").notNull(),
+    slug: text("slug").notNull(),
+    oracleId: text("oracle_id"),
+    salt: doublePrecision("salt").notNull(),
+    fetchedAt: timestamptz("fetched_at").notNull(),
+  },
+  (table) => [
+    check("edhrec_salt_top100_rank_range", sql`${table.rank} between 1 and 100`),
+    check("edhrec_salt_top100_score_range", sql`${table.salt} >= 0 and ${table.salt} <= 4`),
+  ],
+);
+
+/**
+ * Cached Scryfall card rulings per oracle card (design doc 80, 24-hour TTL).
+ */
+export const scryfallCardRulings = pgTable("scryfall_card_rulings", {
+  oracleId: text("oracle_id").primaryKey(),
+  rulingsJson: jsonb("rulings_json").$type<readonly ScryfallRuling[]>().notNull(),
+  fetchedAt: timestamptz("fetched_at").notNull(),
+});

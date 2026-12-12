@@ -87,6 +87,7 @@ export function compactDeckPayload(
       id: view.deck.id,
       name: view.deck.name,
       format: view.deck.format,
+      ownershipSource: view.deck.usesRealCards ? "game_and_real" : "game_only",
       ...(formatRules(view.deck.format).hasCommandZone
         ? {
             commander: view.lines

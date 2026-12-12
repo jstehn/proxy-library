@@ -9,6 +9,11 @@ type Answer =
       crVersion: string | null;
       hits: readonly unknown[];
     }>
+  | Readonly<{
+      kind: "rules_batch";
+      crVersion: string | null;
+      results: ReadonlyArray<Readonly<{ query: string; hits: readonly unknown[] }>>;
+    }>
   | Readonly<{ kind: "interactions"; interactions: CardInteractions }>
   | Readonly<{ kind: "rulings"; rulings: CardRulings }>;
 
@@ -34,9 +39,28 @@ export const rulesLookupBinding = defineBinding({
       .max(200)
       .optional()
       .describe("Comprehensive Rules number (e.g. '702.61a') or keyword."),
+    queries: z
+      .array(z.string().min(1).max(200))
+      .min(1)
+      .max(10)
+      .optional()
+      .describe("Batch up to 10 Comprehensive Rules numbers or keywords in one call."),
   }),
   async call(capabilities, _actor, input) {
     const { rulesLookup } = capabilities;
+    if (input.queries && input.queries.length > 0) {
+      const lookups = await Promise.all(
+        input.queries.map(async (query) => {
+          const found = await rulesLookup.searchRules({ query, limit: 5 });
+          return { query, crVersion: found.value.crVersion, hits: found.value.hits };
+        }),
+      );
+      return ok<Answer>({
+        kind: "rules_batch",
+        crVersion: lookups[0]?.crVersion ?? null,
+        results: lookups.map(({ query, hits }) => ({ query, hits })),
+      });
+    }
     if (input.query) {
       const found = await rulesLookup.searchRules({ query: input.query, limit: 8 });
       return ok<Answer>({
@@ -61,6 +85,12 @@ export const rulesLookupBinding = defineBinding({
     });
   },
   present(answer) {
+    if (answer.kind === "rules_batch") {
+      return {
+        crVersion: answer.crVersion,
+        results: answer.results,
+      };
+    }
     if (answer.kind === "rules") {
       return {
         crVersion: answer.crVersion,

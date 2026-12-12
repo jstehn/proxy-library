@@ -21,6 +21,7 @@ const AREA_ARROWS = {
     changes: ["core"],
     building: ["core", "scoring", "play"],
     overview: ["core", "scoring", "play", "proxies", "guide", "building", "sharing", "changes"],
+    analysis: ["core", "overview"],
   },
   catalog: { outside: [], rules: ["outside"], cards: ["outside"] },
   collection: { copies: [], game: ["copies"], real: ["copies"] },

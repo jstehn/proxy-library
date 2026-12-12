@@ -15,7 +15,7 @@ import {
   drizzleOAuthRepository,
   drizzlePlayerRepository,
 } from "@/modules/accounts/infrastructure";
-import { makeCatalog, PrintingId } from "@/modules/catalog";
+import { makeCatalog, makeRulingsLookup, makeSaltLookup, PrintingId } from "@/modules/catalog";
 import {
   diskArtworkStore,
   diskImageStore,
@@ -25,15 +25,19 @@ import {
   drizzleEdhrecRepository,
   drizzleCardFeatureStore,
   drizzleEmbeddingRepository,
+  drizzleRulingsCacheRepository,
+  drizzleSaltCacheRepository,
   drizzleSpellbookRepository,
   drizzleLimitedRatingsRepository,
   drizzleSyncRunRepository,
   httpComprehensiveRulesGateway,
   httpEdhrecGateway,
+  httpEdhrecSaltGateway,
   httpImageFetcher,
   diskContentsOverrides,
   httpMtgjsonGateway,
   httpScryfallGateway,
+  httpScryfallRulingsGateway,
   httpSpellbookGateway,
   httpSeventeenLandsGateway,
   httpWpnGateway,
@@ -353,6 +357,16 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
   const wishlist = makeWishlist({ unitOfWork, clock });
   const social = makeSocial({ unitOfWork, clock });
   const outsideData = makeOutsideData(clock, timedFetch);
+  const saltLookup = makeSaltLookup({
+    cache: drizzleSaltCacheRepository(db),
+    gateway: httpEdhrecSaltGateway(timedFetch, clock),
+    clock,
+  });
+  const rulingsLookup = makeRulingsLookup({
+    cache: drizzleRulingsCacheRepository(db),
+    gateway: httpScryfallRulingsGateway(timedFetch),
+    clock,
+  });
   const youtube = makeYoutube({ gateway: youtubeiGateway(clock) });
   const reddit = makeReddit({
     gateway: redditHttpGateway(clock, {
@@ -403,6 +417,8 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
       reads,
       textEmbedder,
       outsideData,
+      saltLookup,
+      rulingsLookup,
       seeds,
       appUrl: config.appUrl,
       build: config.build,

@@ -5,7 +5,11 @@ import { presentCompactCards, presentFullCards, presentOwnedCards } from "../pre
 
 type Answer =
   | Readonly<{ detail: "owned"; checked: Parameters<typeof presentOwnedCards>[0] }>
-  | Readonly<{ detail: "compact" | "full"; cards: Parameters<typeof presentFullCards>[0] }>;
+  | Readonly<{
+      detail: "compact" | "full";
+      cards: Parameters<typeof presentFullCards>[0];
+      saltByOracleId?: ReadonlyMap<string, number | null>;
+    }>;
 
 export const getCardsBinding = defineBinding({
   name: "get_cards",
@@ -30,6 +34,20 @@ export const getCardsBinding = defineBinding({
       .describe(
         "Include a flat deduplicated list of enabled set codes per card (for detail='compact').",
       ),
+    fields: z
+      .array(z.string().min(1).max(40))
+      .max(20)
+      .optional()
+      .describe("Project each card to only these fields (e.g. ['name', 'salt', 'ownedGame'])."),
+    knownCards: z
+      .array(z.string().min(1))
+      .max(200)
+      .optional()
+      .describe("Card names already seen in this session; suppresses repeated oracle text."),
+    force: z
+      .boolean()
+      .default(false)
+      .describe("When true, ignore knownCards and always return full oracle text."),
     cursor: z
       .number()
       .int()
@@ -54,16 +72,40 @@ export const getCardsBinding = defineBinding({
       includeOwnedOfPrinting: input.detail === "full",
     });
     if (!cards.ok) return cards;
-    return ok<Answer>({ detail: input.detail, cards: cards.value });
+    const foundCards = cards.value
+      .filter((entry): entry is Extract<typeof entry, { found: true }> => entry.found)
+      .map((entry) => ({ oracleId: entry.card.oracleId, cardName: entry.card.name }));
+    const saltResult =
+      foundCards.length > 0 && capabilities.saltLookup !== undefined
+        ? await capabilities.saltLookup.getCardSalts(foundCards, {
+            cacheOnly: input.fields !== undefined && !input.fields.includes("salt"),
+          })
+        : null;
+    const saltByOracleId =
+      saltResult !== null
+        ? new Map([...saltResult.salts.entries()].map(([id, entry]) => [id, entry.salt]))
+        : undefined;
+    return ok<Answer>({
+      detail: input.detail,
+      cards: cards.value,
+      ...(saltByOracleId !== undefined && saltByOracleId.size > 0 ? { saltByOracleId } : {}),
+    });
   },
   present: (answer, { input }) =>
     answer.detail === "owned"
-      ? presentOwnedCards(answer.checked, input.includePrice)
+      ? presentOwnedCards(answer.checked, input.includePrice, input.fields)
       : answer.detail === "full"
-        ? presentFullCards(answer.cards)
+        ? presentFullCards(answer.cards, {
+            fields: input.fields,
+            knownCards: input.force ? undefined : input.knownCards,
+            saltByOracleId: answer.saltByOracleId,
+          })
         : presentCompactCards(answer.cards, {
             includePrice: input.includePrice,
             includeSets: input.includeSets,
+            fields: input.fields,
+            knownCards: input.force ? undefined : input.knownCards,
+            saltByOracleId: answer.saltByOracleId,
           }),
   describeError: () => ({ kind: "Unexpected", message: "get_cards cannot fail." }),
 });

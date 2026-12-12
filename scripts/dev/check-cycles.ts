@@ -127,6 +127,7 @@ const AREAS: Readonly<Record<string, readonly string[]>> = {
     "sharing",
     "changes",
     "overview",
+    "analysis",
   ],
   catalog: ["cards", "rules", "outside"],
   collection: ["game", "real", "copies"],

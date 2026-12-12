@@ -7,13 +7,29 @@ import type {
 } from "@/modules/decks";
 import type { EdhrecCommanderData } from "@/modules/catalog";
 import { err, ok } from "@/shared/kernel";
+import { hasTypeWord, isCreature } from "@/shared/mtg";
 import { defineBinding } from "../binding";
 import { edhrecHeader } from "../present/edhrec";
 import type { ToolError } from "../tool";
 
+type SimilarCommanderSuggestion = Readonly<{
+  name: string;
+  inclusionPct: number;
+  fromCommander: string;
+  ownedGame: number;
+  ownedReal: number;
+  priceCents: number | null;
+}>;
+
 type Answer =
   | Readonly<{ kind: "commander"; data: EdhrecCommanderData }>
-  | Readonly<{ kind: "deck"; comparison: EdhrecDeckComparison }>;
+  | Readonly<{ kind: "deck"; comparison: EdhrecDeckComparison }>
+  | Readonly<{
+      kind: "similar";
+      targetCommander: string;
+      similarCommanders: readonly string[];
+      cards: readonly SimilarCommanderSuggestion[];
+    }>;
 
 type Failure =
   | Readonly<{ kind: "InvalidInput"; message: string }>
@@ -26,11 +42,18 @@ export const edhrecLookupBinding = defineBinding({
   name: "edhrec_lookup",
   title: "EDHREC commander & deck comparison",
   description:
-    "Fetch EDHREC popularity data for a `commander` (top cards, themes) or compare a `deckId` against EDHREC (missing high-synergy cards & low-inclusion cards).",
+    "Fetch EDHREC popularity data for a `commander`, compare a `deckId` against EDHREC, or find `similarTo` commanders with overlapping rules text & color identity and return their high-inclusion missing cards.",
   scope: "read",
   readOnly: true,
   input: z.object({
     commander: z.string().min(1).optional().describe("Commander name (when not passing deckId)."),
+    similarTo: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Find commanders with similar rules text and color identity and return their high-inclusion cards.",
+      ),
     deckId: z.number().int().positive().optional().describe("Deck id to compare against EDHREC."),
     bracket: z
       .number()
@@ -49,6 +72,145 @@ export const edhrecLookupBinding = defineBinding({
       .describe("Max cards to return (default 15)."),
   }),
   async call(capabilities, actor, input) {
+    if (input.similarTo !== undefined) {
+      const targetName = input.similarTo.trim();
+      const lookup = await capabilities.lookUpCards(actor, {
+        queries: [targetName],
+        includeSets: false,
+        includeHistory: false,
+        includeStorePrintings: false,
+        includeOwnedOfPrinting: false,
+      });
+      const targetCard = lookup.ok ? lookup.value.find((entry) => entry.found) : undefined;
+      const targetText =
+        targetCard && targetCard.found
+          ? targetCard.faces
+              .map((face) => (face as { text?: string }).text ?? "")
+              .filter(Boolean)
+              .join(" ")
+          : targetName;
+      const targetColors = new Set(
+        targetCard && targetCard.found ? targetCard.card.colorIdentity : [],
+      );
+
+      const semantic = await capabilities.deckSearch.semantic({
+        userId: actor.userId,
+        concept: `${targetName}: ${targetText}`,
+        where: "both",
+        limit: 20,
+      });
+      const candidateCards = semantic.ok
+        ? [...semantic.value.owned, ...semantic.value.store]
+            .map((entry) => entry.card)
+            .filter((card) => {
+              if (card.name.trim().toLowerCase() === targetName.toLowerCase()) return false;
+              return (
+                hasTypeWord(card.typeLine, ["Legendary"]) &&
+                (isCreature(card.typeLine) || /\bcan be your commander\b/i.test(card.text ?? ""))
+              );
+            })
+        : [];
+
+      const uniqueCommanders: string[] = [];
+      for (const candidate of candidateCards) {
+        if (!uniqueCommanders.includes(candidate.name)) uniqueCommanders.push(candidate.name);
+        if (uniqueCommanders.length >= 6) break;
+      }
+
+      // Filter candidate commanders to matching/subset color identity when known.
+      let filteredCommanders = uniqueCommanders;
+      if (targetColors.size > 0 && uniqueCommanders.length > 0) {
+        const details = await capabilities.lookUpCards(actor, {
+          queries: uniqueCommanders,
+          includeSets: false,
+          includeHistory: false,
+          includeStorePrintings: false,
+          includeOwnedOfPrinting: false,
+        });
+        if (details.ok) {
+          const allowed = new Set(
+            details.value
+              .filter(
+                (entry): entry is Extract<typeof entry, { found: true }> =>
+                  entry.found && entry.card.colorIdentity.every((color) => targetColors.has(color)),
+              )
+              .map((entry) => entry.card.name.toLowerCase()),
+          );
+          filteredCommanders = uniqueCommanders.filter((name) => allowed.has(name.toLowerCase()));
+        }
+      }
+      filteredCommanders = filteredCommanders.slice(0, 3);
+
+      const deckNames = new Set<string>();
+      if (input.deckId !== undefined) {
+        const overview = await capabilities.deckOverview(actor, { deckId: input.deckId });
+        if (overview.ok) {
+          for (const line of overview.value.view.lines) {
+            deckNames.add(line.name.trim().toLowerCase());
+          }
+        }
+      }
+
+      const byCard = new Map<
+        string,
+        { name: string; inclusionPct: number; fromCommander: string }
+      >();
+      const usedCommanders: string[] = [];
+      for (const similarName of filteredCommanders) {
+        const page = await capabilities.edhrec.forCommander({
+          commander: similarName,
+          theme: input.theme,
+        });
+        if (!page.ok) continue;
+        usedCommanders.push(similarName);
+        for (const item of page.value.cards) {
+          const key = item.name.trim().toLowerCase();
+          if (deckNames.has(key)) continue;
+          const prev = byCard.get(key);
+          if (prev === undefined || item.inclusionPct > prev.inclusionPct) {
+            byCard.set(key, {
+              name: item.name,
+              inclusionPct: Math.round(item.inclusionPct),
+              fromCommander: similarName,
+            });
+          }
+        }
+      }
+
+      const top = [...byCard.values()]
+        .sort((left, right) => right.inclusionPct - left.inclusionPct)
+        .slice(0, Math.min(input.limit, 15));
+
+      const ownedResult =
+        top.length > 0
+          ? await capabilities.checkOwnedCards(actor, { names: top.map((item) => item.name) })
+          : null;
+      const ownedByName = new Map(
+        (ownedResult?.ok ? ownedResult.value : [])
+          .filter((entry): entry is Extract<typeof entry, { inCatalog: true }> => entry.inCatalog)
+          .map((entry) => [entry.name.trim().toLowerCase(), entry]),
+      );
+
+      const cards: SimilarCommanderSuggestion[] = top.map((item) => {
+        const owned = ownedByName.get(item.name.trim().toLowerCase());
+        return {
+          name: item.name,
+          inclusionPct: item.inclusionPct,
+          fromCommander: item.fromCommander,
+          ownedGame: owned?.ownedGame ?? 0,
+          ownedReal: owned?.ownedReal ?? 0,
+          priceCents: owned?.cheapestPriceCents ?? null,
+        };
+      });
+
+      return ok<Answer>({
+        kind: "similar",
+        targetCommander: targetName,
+        similarCommanders: usedCommanders,
+        cards,
+      });
+    }
+
     if (input.deckId !== undefined) {
       const comparison = await capabilities.edhrec.compareDeck({
         userId: actor.userId,
@@ -72,6 +234,13 @@ export const edhrecLookupBinding = defineBinding({
     return page.ok ? ok<Answer>({ kind: "commander", data: page.value }) : page;
   },
   present(answer, { input }) {
+    if (answer.kind === "similar") {
+      return {
+        targetCommander: answer.targetCommander,
+        similarCommanders: answer.similarCommanders,
+        cards: answer.cards,
+      };
+    }
     if (answer.kind === "commander") {
       const { data } = answer;
       return {

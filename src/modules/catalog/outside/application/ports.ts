@@ -1,7 +1,14 @@
-import type { Clock, UnitOfWork } from "@/shared/kernel";
+import type { Clock, Result, UnitOfWork } from "@/shared/kernel";
 import type { CardFacts, CardIdentity } from "@/shared/mtg";
 import type { EdhrecCommanderPage } from "../domain/edhrec";
 import type { CardGameTotals } from "../domain/limited-ratings";
+import type { ScryfallRuling } from "../domain/outside-data";
+import type {
+  CachedCardRulings,
+  CardSalt,
+  ExternalDataError,
+  SaltTop100Snapshot,
+} from "../domain/salt";
 import type { SpellbookTwoCardCombo } from "../domain/spellbook";
 
 // Ports: what the outside-data area needs from outside (design docs 52, 53 and 60).
@@ -91,6 +98,34 @@ export interface EmbeddingRepository {
     limit?: number,
   ): Promise<CardTextToEmbed[]>;
   upsertBatch(rows: readonly CardEmbeddingRow[]): Promise<void>;
+}
+
+/** Fetch EDHREC per-card salt scores and the Top 100 salt list (design doc 80). */
+export interface EdhrecSaltGateway {
+  cardSalt(slug: string, cardName: string): Promise<Result<number | null, ExternalDataError>>;
+  top100Salt(): Promise<Result<SaltTop100Snapshot, ExternalDataError>>;
+}
+
+/** Postgres cache for EDHREC per-card salt (7d TTL) and Top 100 salt list (24h TTL). */
+export interface SaltCacheRepository {
+  findCardsByOracleIds(oracleIds: readonly string[]): Promise<ReadonlyMap<string, CardSalt>>;
+  upsertCardSalt(entry: CardSalt): Promise<void>;
+  getTop100(): Promise<SaltTop100Snapshot | null>;
+  replaceTop100(snapshot: SaltTop100Snapshot): Promise<void>;
+}
+
+/** Fetch Scryfall rulings for a printing (design doc 80). */
+export interface ScryfallRulingsGateway {
+  rulingsForCard(
+    scryfallId: string,
+    cardName: string,
+  ): Promise<Result<readonly ScryfallRuling[], ExternalDataError>>;
+}
+
+/** Postgres cache for Scryfall card rulings (24h TTL). */
+export interface RulingsCacheRepository {
+  findByOracleIds(oracleIds: readonly string[]): Promise<ReadonlyMap<string, CachedCardRulings>>;
+  upsertRulings(entry: CachedCardRulings): Promise<void>;
 }
 
 /** What the outside syncs read and write. Each repository is optional: a host may leave one out. */

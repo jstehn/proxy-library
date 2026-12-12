@@ -1,5 +1,10 @@
 import type { BracketFlag, ManaSymbol, SignalIO, SignalKind, Tag, Theme } from "@/shared/mtg";
 import type { CardFace } from "../types";
+import type { ArtifactProfile } from "./recognizers/analysis/artifact-profile";
+import type { CardAdvantageProfile } from "./recognizers/analysis/card-advantage";
+import type { CombatProfile } from "./recognizers/analysis/combat-profile";
+import type { FeelBadCategory } from "./recognizers/analysis/feel-bad";
+import type { RulesAnnotationKind } from "./recognizers/analysis/rules-annotations";
 
 /** What the recognizers read: one oracle card's printed faces and Scryfall's `produced_mana`. */
 export type CardText = Readonly<{
@@ -77,6 +82,16 @@ export type CardFeatureFields = Readonly<{
   signalIO: SignalIO;
   /** Each face's rules text without reminder text and with the card's own names as "~". */
   faces: readonly Readonly<{ plainText: string }>[];
+  /** Feel-bad categories for salt & table-disclosure analysis (design doc 80). */
+  feelBadCategories: readonly FeelBadCategory[];
+  /** Card-advantage bucket & repeatability (design doc 80 #5). */
+  cardAdvantage: CardAdvantageProfile;
+  /** Combat evasion, haste-granting, protection & shroud profile (design doc 80 #6). */
+  combatProfile: CombatProfile;
+  /** Common rules-interaction edge-case flags (design doc 80 #8). */
+  rulesAnnotations: readonly RulesAnnotationKind[];
+  /** Artifact fodder, token-making, LTB value, scaling & reveal-until profile (design doc 80 #4). */
+  artifactProfile: ArtifactProfile;
 }>;
 
 export type CardFeatures = Readonly<{ featuresVersion: number }> & CardFeatureFields;

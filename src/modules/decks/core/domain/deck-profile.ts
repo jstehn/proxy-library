@@ -70,6 +70,8 @@ export interface DeckPlan {
   plan: string | null;
   landTarget: number | null;
   roleTargets: Partial<Record<RoleTargetKey, number>> | null;
+  /** Optional per-card budget cap in integer cents (e.g. 2000 for $20/card, design doc 80 #3). */
+  maxCardPriceCents?: number | null;
   keyCards: KeyCardPin[];
   avoid: AvoidCard[];
   costReducers: CostReducer[];

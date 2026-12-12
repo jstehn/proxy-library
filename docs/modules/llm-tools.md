@@ -126,3 +126,25 @@ The tools are `get_account`, `list_decks`, `get_deck`, `create_deck`, `update_de
   57 (`upgrade_roadmap`, `diff_deck`), doc 47-rating (`suggest_swaps`), doc 59 (mulligan drill) and
   doc 60/61 (`goldfish_start`, `goldfish_step`). The 27 unregistered tools were removed on purpose
   (refactor decision 5); the goldfish by owner D3. Whether any of the others returns is open.
+
+## Token budget & pluggable deck analyzers (doc 80)
+
+22. **Stateless token-budget controls:** `get_deck`, `get_cards`, and `search_cards` support
+    `fields: [...]` projection and client-declared `knownCards: [...]` (with `force: true` to
+    always resend full text); `get_deck` supports `ifNoneMatch: <fingerprint>` returning
+    `{ unchanged: true }` (`< 20` tokens); metadata-only `edit_deck` calls collapse to a single
+    count (`< 300` tokens on 75 cards); responses over 2 KB attach `_size: { bytes, approxTokens }`;
+    every tool description stays `<= 120` words with extended docs in `get_help`. (doc 80 §3;
+    `token-budget-acceptance.test.ts`, `registry.test.ts`)
+23. **Open-closed `DeckAnalyzer` registry (`decks/analysis`):** opt-in `get_deck include` sections
+    (`salt`, `buylist`, `mv_profile`, `card_advantage`, `combat`, `table_notes`, `rules_notes`)
+    never inflate default `get_deck` output (`< 2,500` tokens on 100 cards). Every heuristic
+    analyzer prepends `"Heuristic — verify against oracle rules text."`, and `table_notes` stays
+    `<= 120` words. (doc 80 §4; `run-analyzers.test.ts`)
+24. **Server-side salt/rulings caches & research extensions:** EDHREC per-card salt (7 d TTL),
+    Top 100 salt (24 h TTL), and Scryfall rulings (24 h TTL) are cached in Postgres
+    (`catalog/outside`) behind injected ports; `edit_deck` previews report `saltDelta`,
+    `buylistDelta`, `maxCardPriceCents` flags, `textFor`, and opt-in `rulings`; saved `edit_deck`
+    reports primer/note freshness; `draw_sample` supports named `groups` and `AND` `conditions`;
+    `edhrec_lookup` supports `similarTo`; `search_cards` supports owned-first `mode: "function"`.
+    (doc 80 §4.3–§7)

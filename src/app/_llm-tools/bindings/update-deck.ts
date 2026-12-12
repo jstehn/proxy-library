@@ -38,6 +38,12 @@ export const updateDeckBinding = defineBinding({
       .describe("Main deck grouping: 'custom' or 'type'."),
     plan: z.string().max(1000).optional().describe("Profile: 1-2 sentence deck plan."),
     landTarget: z.number().int().min(0).max(99).optional().describe("Profile: target land count."),
+    maxCardPriceCents: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe("Profile: per-card budget cap in cents (e.g. 2000 for $20; 0 clears)."),
     roleTargets: z
       .object({
         ramp: z.number().int().min(0).max(99).optional().describe("Ramp target."),
@@ -128,6 +134,7 @@ export const updateDeckBinding = defineBinding({
     if (
       input.plan !== undefined ||
       input.landTarget !== undefined ||
+      input.maxCardPriceCents !== undefined ||
       input.roleTargets !== undefined ||
       input.keyCards !== undefined ||
       input.avoid !== undefined
@@ -138,6 +145,11 @@ export const updateDeckBinding = defineBinding({
         patch: {
           ...(input.plan !== undefined ? { plan: input.plan } : {}),
           ...(input.landTarget !== undefined ? { landTarget: input.landTarget } : {}),
+          ...(input.maxCardPriceCents !== undefined
+            ? {
+                maxCardPriceCents: input.maxCardPriceCents === 0 ? null : input.maxCardPriceCents,
+              }
+            : {}),
           ...(input.roleTargets !== undefined ? { roleTargets: input.roleTargets } : {}),
           ...(input.keyCards !== undefined ? { keyCards: input.keyCards } : {}),
           ...(input.avoid !== undefined ? { avoid: input.avoid } : {}),

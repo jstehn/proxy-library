@@ -1,5 +1,5 @@
 import type { Actor } from "@/modules/accounts";
-import { printingCards } from "@/modules/catalog";
+import { printingCards, type SaltLookupService } from "@/modules/catalog";
 import type { DbExecutor } from "@/shared/db";
 import { ok, pick, type Clock, type Logger, type UserId } from "@/shared/kernel";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/modules/decks/core";
 import { deckForViewer, deckViewForViewer, publicDeck } from "@/modules/decks/sharing";
 import { makeDeckFacts, makeDeckOverview } from "@/modules/decks/overview";
+import { makeRunDeckAnalyzers } from "@/modules/decks/analysis";
 import { makeDeckGuide, type GuidePdfRenderer, type ManaGlyphPath } from "@/modules/decks/guide";
 import {
   makeDeckPlanEdits,
@@ -78,6 +79,7 @@ export type DeckWiringDependencies = Readonly<{
     fetchEdhrecCommander: EdhrecReader;
     fetchSpellbookCombos: CombosReader;
   }>;
+  saltLookup?: SaltLookupService;
   decks: Decks;
   deckOrganization: DeckOrganizationUseCases;
   deckSharing: DeckSharing;
@@ -231,6 +233,7 @@ export function wireDeckCapabilities(dependencies: DeckWiringDependencies) {
         decks.setEntry(actor, { ...input, deckId: DeckId.of(input.deckId) }),
     }),
     deckFacts: makeDeckFacts({ audit: (view) => auditDeckView(db, view) }),
+    deckAnalyzers: makeRunDeckAnalyzers({ saltLookup: dependencies.saltLookup }),
     deckSignals: makeDeckSignals({
       signalCards: (userId, deckId) => deckSignalCards(db, userId, deckId),
     }),

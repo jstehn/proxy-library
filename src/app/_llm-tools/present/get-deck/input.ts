@@ -24,18 +24,27 @@ export type PresentInput = Readonly<{
   primerSection?: string;
   cards?: readonly string[];
   boards?: readonly Board[];
+  fields?: readonly string[];
+  knownCards?: readonly string[];
   cursor?: number;
 }>;
 
 /** What the get_deck binding's call collected. */
-export type GetDeckAnswer = Readonly<{
-  overview: DeckOverview;
-  facts?: DeckFacts;
-  signals?: DeckSignals;
-  manaPlan?: ManaBasePlanWithCastability;
-  /** The commander's cast-by-turn curve (first page of a deck with a commander). */
-  commanderCast?: CastReport;
-}>;
+export type GetDeckAnswer =
+  | Readonly<{ unchanged: true }>
+  | Readonly<{
+      unchanged?: false;
+      overview: DeckOverview;
+      facts?: DeckFacts;
+      signals?: DeckSignals;
+      manaPlan?: ManaBasePlanWithCastability;
+      /** The commander's cast-by-turn curve (first page of a deck with a commander). */
+      commanderCast?: CastReport;
+      /** Optional salt scores by oracleId when fields includes 'salt'. */
+      saltByOracleId?: ReadonlyMap<string, number | null>;
+      /** Results from pluggable DeckAnalyzers keyed by analyzer name. */
+      analyzers?: Readonly<Record<string, unknown>>;
+    }>;
 
 /** The bracket as get_deck reports it (design doc 31). Null outside Commander. */
 export function bracketView(report: DeckOverview["bracket"]) {

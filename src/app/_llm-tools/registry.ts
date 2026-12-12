@@ -3,6 +3,7 @@ import type { Scope } from "@/modules/accounts";
 import { createLogger } from "@/shared/logger";
 import { BINDINGS } from "./bindings";
 import { capToolResponse } from "./cap-response";
+import { attachSizeReport } from "./token-budget";
 import type { LlmTool, ToolContext, ToolOutcome } from "./tool";
 
 const capLogger = createLogger("mcp.cap");
@@ -96,7 +97,7 @@ export async function callTool(
       kind: "outcome",
       outcome: {
         ok: true,
-        value: capped,
+        value: attachSizeReport(capped),
       },
     };
   }

@@ -7,6 +7,14 @@ export { drizzleComprehensiveRulesRepository } from "../rules/infrastructure/dri
 export { drizzleSpellbookRepository } from "../outside/infrastructure/drizzle-spellbook";
 export { drizzleLimitedRatingsRepository } from "../outside/infrastructure/drizzle-limited-ratings";
 export {
+  drizzleRulingsCacheRepository,
+  drizzleSaltCacheRepository,
+} from "../outside/infrastructure/drizzle-salt-rulings";
+export {
+  httpEdhrecSaltGateway,
+  httpScryfallRulingsGateway,
+} from "../outside/infrastructure/salt-gateway";
+export {
   drizzleCatalogRepository,
   drizzleSyncRunRepository,
 } from "../cards/infrastructure/drizzle-repositories";

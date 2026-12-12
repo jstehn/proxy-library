@@ -3,6 +3,7 @@ import type { CatalogSearch } from "@/modules/catalog";
 import type { CatalogSynergySearch, SearchForDeck, SemanticSearchResult } from "@/modules/decks";
 import { err, ok } from "@/shared/kernel";
 import { defineBinding } from "../binding";
+import { dedupeCardText, makeKnownCardSet, projectFields } from "../token-budget";
 import {
   presentCatalogQueries,
   presentCatalogSearch,
@@ -14,6 +15,28 @@ import {
 type Failure =
   | Readonly<{ kind: "InvalidInput" | "NothingToAnalyze"; message: string }>
   | Readonly<{ kind: "DeckNotFound" }>;
+
+const PRESET_FUNCTION_QUERIES = {
+  discard_loot_engine: "o:/(discard[^.]*draw|draw[^.]*discard)/",
+  artifact_ltb_value:
+    "t:artifact o:/(dies|put into a graveyard from the battlefield|leaves the battlefield)/",
+  mv_scaling_payoff: "o:/mana value/ o:artifact",
+  treasure_fodder_maker:
+    "o:/create[^.]*(treasure|clue|food|blood|myr|thopter|servo|artifact)[^.]*token/",
+  evasion: "o:/(can't be blocked|trample|flying|protection from)/",
+  haste: "o:/(has haste|have haste|gains haste|gain haste)/",
+} as const;
+
+type PresetFunction = keyof typeof PRESET_FUNCTION_QUERIES;
+
+function summarizeOracleText(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean === "") return "";
+  const firstSentence = clean.split(/(?<=[.!?])\s+/)[0] ?? clean;
+  const words = firstSentence.split(/\s+/);
+  if (words.length <= 18) return firstSentence;
+  return `${words.slice(0, 17).join(" ")}…`;
+}
 
 type Answer =
   | Readonly<{ mode: "signals"; result: Parameters<typeof presentSignals>[0] }>
@@ -27,6 +50,12 @@ type Answer =
   | Readonly<{
       mode: "deck";
       result: SearchForDeck;
+      cards: SearchForDeck["cards"];
+      avoided: readonly string[];
+    }>
+  | Readonly<{
+      mode: "function";
+      presetFunction: PresetFunction;
       cards: SearchForDeck["cards"];
       avoided: readonly string[];
     }>
@@ -54,11 +83,38 @@ function parseAddedSince(raw: string, now: Date): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function applySearchCardTokenBudget(
+  payload: unknown,
+  fields: readonly string[] | undefined,
+  knownCardsInput: readonly string[] | undefined,
+): unknown {
+  const known = makeKnownCardSet(knownCardsInput);
+  if ((!fields || fields.length === 0) && known.size === 0) return payload;
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return payload;
+
+  const transformCard = (item: unknown): unknown => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return item;
+    const record = { ...(item as Record<string, unknown>) };
+    if (typeof record.name === "string" && typeof record.text === "string") {
+      record.text = dedupeCardText(record.name, record.text, known) ?? "";
+    }
+    return fields && fields.length > 0 ? projectFields(record, fields) : record;
+  };
+
+  const result: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
+  for (const key of ["cards", "owned", "store"]) {
+    if (Array.isArray(result[key])) {
+      result[key] = (result[key] as unknown[]).map(transformCard);
+    }
+  }
+  return result;
+}
+
 export const searchCardsBinding = defineBinding({
   name: "search_cards",
   title: "Search cards (catalog, deck-filtered, semantic, or signals)",
   description:
-    "Search cards in the collection or store. Pass `deckId` to auto-filter to deck colors/format/bracket and exclude cards already in the deck. Modes: 'syntax' (default, Scryfall-style `search` or `queries`), 'semantic' (natural-language `query` with optional `deckId`, `where`, and `maxPriceCents`; lists ideas in the search's own order, with no scores, some of them poor fits), or 'signals' (recurring mechanics in owned `search`).",
+    "Search collection or store cards. Pass `deckId` to auto-filter to deck colors/format/bracket. Modes: 'syntax' (default, Scryfall-style `search`/`queries`), 'semantic' (natural-language `query`), 'signals' (recurring mechanics), or 'function' (owned-first preset `presetFunction`).",
   scope: "read",
   readOnly: true,
   input: z.object({
@@ -68,7 +124,21 @@ export const searchCardsBinding = defineBinding({
       .positive()
       .optional()
       .describe("Optional deck id for color/format/bracket filtering."),
-    mode: z.enum(["syntax", "semantic", "signals"]).default("syntax").describe("Search mode."),
+    mode: z
+      .enum(["syntax", "semantic", "signals", "function"])
+      .default("syntax")
+      .describe("Search mode: 'syntax', 'semantic', 'signals', or 'function'."),
+    presetFunction: z
+      .enum([
+        "discard_loot_engine",
+        "artifact_ltb_value",
+        "mv_scaling_payoff",
+        "treasure_fodder_maker",
+        "evasion",
+        "haste",
+      ])
+      .optional()
+      .describe("Preset card function (for mode='function')."),
     search: z
       .string()
       .min(1)
@@ -131,9 +201,74 @@ export const searchCardsBinding = defineBinding({
         "Filter owned cards acquired since an ISO date (e.g. '2026-11-23') or shorthand ('24h', '7d', '2w').",
       ),
     page: z.number().int().min(1).default(1).describe("Page number for plain syntax search."),
+    fields: z
+      .array(z.string().min(1).max(40))
+      .max(20)
+      .optional()
+      .describe("Project returned card records to only these fields."),
+    knownCards: z
+      .array(z.string().min(1))
+      .max(200)
+      .optional()
+      .describe("Card names already seen in this session; suppresses repeated oracle text."),
+    force: z
+      .boolean()
+      .default(false)
+      .describe("When true, ignore knownCards and always return full oracle text."),
   }),
   async call(capabilities, actor, input) {
     const { userId } = actor;
+    if (input.mode === "function") {
+      if (input.presetFunction === undefined) {
+        return err<Failure>({
+          kind: "InvalidInput",
+          message: "mode='function' requires `presetFunction`.",
+        });
+      }
+      const queryText = PRESET_FUNCTION_QUERIES[input.presetFunction];
+      if (input.deckId !== undefined) {
+        let effectiveMaxPriceCents = input.maxPriceCents ?? null;
+        if (effectiveMaxPriceCents === null) {
+          const overview = await capabilities.deckOverview(actor, {
+            deckId: input.deckId,
+            parts: { profile: true },
+          });
+          if (overview.ok) {
+            effectiveMaxPriceCents = overview.value.profile?.profile.maxCardPriceCents ?? null;
+          }
+        }
+        const found = await capabilities.deckSearch.searchForDeck({
+          userId,
+          deckId: input.deckId,
+          queries: [{ synergy: input.presetFunction, search: queryText }],
+          where: input.where === "owned" || input.where === "store" ? input.where : "both",
+          perQuery: input.maxPerQuery,
+          maxPriceCents: effectiveMaxPriceCents,
+        });
+        if (!found.ok) return found;
+        const sorted = [...found.value.cards].sort(
+          (left, right) =>
+            Number(right.owned > 0) - Number(left.owned > 0) ||
+            (left.priceCents ?? Number.MAX_SAFE_INTEGER) -
+              (right.priceCents ?? Number.MAX_SAFE_INTEGER),
+        );
+        return ok<Answer>({
+          mode: "function",
+          presetFunction: input.presetFunction,
+          cards: sorted,
+          avoided: found.value.avoided,
+        });
+      }
+      const found = await capabilities.deckSearch.searchCatalogQueries({
+        userId,
+        queries: [{ synergy: input.presetFunction, search: queryText }],
+        where: input.where ?? "both",
+        perQuery: input.maxPerQuery,
+        maxPriceCents: input.maxPriceCents ?? null,
+      });
+      return found.ok ? ok<Answer>({ mode: "queries", result: found.value }) : found;
+    }
+
     if (input.mode === "signals") {
       if (input.deckId !== undefined) {
         const signals = await capabilities.deckSignals({
@@ -253,34 +388,62 @@ export const searchCardsBinding = defineBinding({
   present: (answer, { input }) => {
     const showPrice =
       input.includePrice || input.maxPriceCents !== undefined || input.sort === "price_desc";
+    let payload: unknown;
     switch (answer.mode) {
       case "signals":
         return presentSignals(answer.result);
       case "semantic":
-        return presentSemantic(
+        payload = presentSemantic(
           answer.result,
           answer.owned,
           answer.store,
           answer.avoided,
           input.includeText,
         );
+        break;
+      case "function": {
+        const known = makeKnownCardSet(input.force ? undefined : input.knownCards);
+        payload = {
+          presetFunction: answer.presetFunction,
+          cards: answer.cards.map((card) => ({
+            name: card.name,
+            manaCost: card.manaCost,
+            owned: card.owned,
+            ...(card.priceCents !== null ? { priceCents: card.priceCents } : {}),
+            summary: summarizeOracleText(card.text),
+            ...(input.includeText
+              ? { text: dedupeCardText(card.name, card.text, known) ?? "" }
+              : {}),
+          })),
+          ...(answer.avoided.length > 0 ? { avoided: answer.avoided } : {}),
+        };
+        break;
+      }
       case "deck":
-        return presentDeckSearch(answer.result, answer.cards, answer.avoided, {
+        payload = presentDeckSearch(answer.result, answer.cards, answer.avoided, {
           includeText: input.includeText,
           showPrice,
         });
+        break;
       case "queries":
-        return presentCatalogQueries(answer.result, {
+        payload = presentCatalogQueries(answer.result, {
           includeText: input.includeText,
           showPrice,
         });
+        break;
       case "catalog":
-        return presentCatalogSearch(answer.result, {
+        payload = presentCatalogSearch(answer.result, {
           includeText: input.includeText,
           showPrice,
           limit: input.maxPerQuery,
         });
+        break;
     }
+    return applySearchCardTokenBudget(
+      payload,
+      input.fields,
+      input.force ? undefined : input.knownCards,
+    );
   },
   describeError: (failure, { input }) =>
     failure.kind === "DeckNotFound"

@@ -1,8 +1,11 @@
+import type { ScryfallRuling } from "@/modules/catalog";
 import type {
+  BuylistPreviewDelta,
   DeckChangePreview,
   DeckProblem,
   PreviewCastCurves,
   PreviewWarning,
+  SaltPreviewDelta,
 } from "@/modules/decks";
 import {
   bracketWarningText,
@@ -11,6 +14,7 @@ import {
   problemText,
   TAG_LABELS,
 } from "@/app/decks/labels";
+import { dedupeCardText, makeKnownCardSet } from "../token-budget";
 import { money } from "../tool";
 
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
@@ -22,23 +26,68 @@ function summarizeRemainingProblems(problems: readonly DeckProblem[]): string[] 
   return [...nonShort, `${shortCount} short card(s) (see shortTotal / deck_facts)`];
 }
 
-/** The dry run (or the saved changes) as the model reads it: before, after, roles, problems. */
+export type PresentChangePreviewOptions = Readonly<{
+  saved: boolean;
+  fingerprint: string;
+  textFor?: "added" | "all" | "none";
+  knownCards?: readonly string[];
+  textByOracleId?: ReadonlyMap<string, string>;
+  rulingsByOracleId?: ReadonlyMap<string, readonly ScryfallRuling[]>;
+  saltDelta?: SaltPreviewDelta | null;
+  buylistDelta?: BuylistPreviewDelta | null;
+}>;
+
+/** The dry run (or the saved changes) as the model reads it: diff-only, with deltas and opt-in text. */
 export function presentChangePreview(
   preview: DeckChangePreview,
-  saved: Readonly<{ saved: boolean; fingerprint: string }>,
+  options: PresentChangePreviewOptions,
 ) {
+  const quantityChanges = preview.changes.filter(
+    (change) => change.beforeQuantity !== change.afterQuantity,
+  );
+  const metadataOnlyCount = preview.changes.length - quantityChanges.length;
+
+  // Token rule 3: metadata/notes-only edits collapse into a single summary count (< 300 tokens).
+  if (quantityChanges.length === 0) {
+    return {
+      deck: preview.deck,
+      saved: options.saved,
+      fingerprint: options.fingerprint,
+      metadataUpdated: `${metadataOnlyCount} notes/metadata updated`,
+    };
+  }
+
+  const textFor = options.textFor ?? "none";
+  const knownCards = makeKnownCardSet(options.knownCards);
+
   return {
     deck: preview.deck,
     format: preview.format,
     targetSize: preview.targetSize,
-    saved: saved.saved,
-    fingerprint: saved.fingerprint,
-    changes: preview.changes.map((change) => ({
-      card: change.name,
-      board: change.board,
-      before: change.beforeQuantity,
-      after: change.afterQuantity,
-    })),
+    saved: options.saved,
+    fingerprint: options.fingerprint,
+    changes: quantityChanges.map((change) => {
+      const isAdded = change.afterQuantity > change.beforeQuantity;
+      const wantsText = textFor === "all" || (textFor === "added" && isAdded);
+      const rawText = wantsText ? options.textByOracleId?.get(change.oracleId) : undefined;
+      const text = wantsText ? dedupeCardText(change.name, rawText, knownCards) : undefined;
+      const rawRulings = isAdded ? options.rulingsByOracleId?.get(change.oracleId) : undefined;
+      const rulings =
+        rawRulings && rawRulings.length > 0 && !knownCards.has(change.name.trim().toLowerCase())
+          ? rawRulings.map((ruling) => `${ruling.publishedAt}: ${ruling.comment}`)
+          : undefined;
+      return {
+        card: change.name,
+        board: change.board,
+        before: change.beforeQuantity,
+        after: change.afterQuantity,
+        ...(text !== undefined ? { text } : {}),
+        ...(rulings !== undefined ? { rulings } : {}),
+      };
+    }),
+    ...(metadataOnlyCount > 0
+      ? { metadataUpdated: `${metadataOnlyCount} notes/metadata updated` }
+      : {}),
     before: {
       cardCount: preview.before.stats.cardCount,
       lands: preview.before.stats.lands,
@@ -64,6 +113,12 @@ export function presentChangePreview(
       shortTotal: preview.after.shortTotal,
     },
     priceDelta: money(preview.priceDeltaCents),
+    ...(options.buylistDelta !== null && options.buylistDelta !== undefined
+      ? { buylistDelta: options.buylistDelta }
+      : {}),
+    ...(options.saltDelta !== null && options.saltDelta !== undefined
+      ? { saltDelta: options.saltDelta }
+      : {}),
     roles: preview.roles
       .filter((role) => role.before !== role.after || role.target !== null)
       .map((role) => ({

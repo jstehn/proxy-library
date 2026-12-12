@@ -7,6 +7,7 @@ import { findReplacementsBinding } from "./find-replacements";
 import { getAccountBinding } from "./get-account";
 import { getCardsBinding } from "./get-cards";
 import { getDeckBinding } from "./get-deck";
+import { getHelpBinding } from "./get-help";
 import { listDecksBinding } from "./list-decks";
 import { manageWishlistBinding } from "./manage-wishlist";
 import { redditResearchBinding } from "./reddit-research";
@@ -26,6 +27,7 @@ export const BINDINGS = [
   getAccountBinding,
   getCardsBinding,
   getDeckBinding,
+  getHelpBinding,
   listDecksBinding,
   manageWishlistBinding,
   redditResearchBinding,

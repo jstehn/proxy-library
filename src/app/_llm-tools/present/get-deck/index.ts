@@ -8,6 +8,7 @@ import {
 } from "@/modules/decks";
 import { landReasonText, landTargetReasonText } from "@/app/decks/labels";
 import { heuristicProvenance, moneyOrNull } from "../../tool";
+import { dedupeCardText, makeKnownCardSet, projectFields } from "../../token-budget";
 import { compactMoneyFields, stripProvenance } from "../money";
 
 import { castTable } from "../cast-table";
@@ -35,6 +36,9 @@ export function overviewPartsFor(input: PresentInput): OverviewParts {
 
 /** get_deck's answer for the model: the deck, plus whatever extra sections were asked for. */
 export function presentGetDeck(answer: GetDeckAnswer, request: PresentInput): unknown {
+  if (answer.unchanged === true) {
+    return { unchanged: true };
+  }
   const { overview } = answer;
   if (request.primerSection !== undefined) {
     return primerSectionPayload(overview, request.primerSection);
@@ -44,12 +48,55 @@ export function presentGetDeck(answer: GetDeckAnswer, request: PresentInput): un
     ...request,
     includeText: request.includeText || request.include.includes("text"),
   };
+  const knownCards = makeKnownCardSet(input.knownCards);
   const extras = extraSectionsPayload(answer, input);
+  if (input.fields !== undefined && input.fields.length > 0 && input.cards === undefined) {
+    const requestedBoards = input.boards && input.boards.length > 0 ? input.boards : null;
+    const shownLines = requestedBoards
+      ? overview.view.lines.filter((line) => requestedBoards.includes(line.board))
+      : overview.view.lines;
+    return {
+      deck: { id: overview.view.deck.id, name: overview.view.deck.name },
+      fingerprint: overview.fingerprint,
+      cards: shownLines.map((line) => {
+        const ownedGame = overview.view.deck.usesRealCards
+          ? Math.max(0, line.owned - line.ownedReal)
+          : line.owned;
+        const fullText =
+          line.faceTexts !== undefined && line.faceTexts.length > 1
+            ? line.faceTexts.join("\n//\n")
+            : line.text;
+        return projectFields(
+          {
+            name: line.name,
+            board: line.board,
+            quantity: line.quantity,
+            mv: line.manaValue,
+            manaValue: line.manaValue,
+            manaCost: line.manaCost,
+            typeLine: line.typeLine,
+            heading: line.heading,
+            note: line.note,
+            tags: line.tags,
+            role: line.role,
+            owned: line.owned,
+            ownedGame,
+            ownedReal: line.ownedReal,
+            priceCents: line.priceCents,
+            cheapestPriceCents: line.cheapestPriceCents,
+            salt: answer.saltByOracleId?.get(line.oracleId) ?? null,
+            text: dedupeCardText(line.name, fullText, knownCards),
+          },
+          input.fields,
+        );
+      }),
+      ...extras,
+    };
+  }
   if (input.cards !== undefined) {
-    const details = compactMoneyFields(deckCardDetails(overview.view, input.cards)) as Record<
-      string,
-      unknown
-    >;
+    const details = compactMoneyFields(
+      deckCardDetails(overview.view, input.cards, knownCards, input.fields, answer.saltByOracleId),
+    ) as Record<string, unknown>;
     return { ...details, ...extras };
   }
   const full = fullDeckPayload(overview, input);
@@ -82,7 +129,10 @@ function primerSectionPayload(overview: DeckOverview, section: string): Record<s
 }
 
 /** Extra top-level sections attached alongside the deck (and budgeted into page 0). */
-function extraSectionsPayload(answer: GetDeckAnswer, input: PresentInput): Record<string, unknown> {
+function extraSectionsPayload(
+  answer: Exclude<GetDeckAnswer, { unchanged: true }>,
+  input: PresentInput,
+): Record<string, unknown> {
   const extras: Record<string, unknown> = {};
   if (answer.facts !== undefined) {
     // The audit's whole-deck score is for the builder's screens; the tool shows the facts only.
@@ -101,11 +151,22 @@ function extraSectionsPayload(answer: GetDeckAnswer, input: PresentInput): Recor
   if (input.include.includes("primer") && answer.overview.profile) {
     extras.primer = answer.overview.profile.primer ?? "";
   }
+  if (answer.analyzers !== undefined) {
+    for (const [name, payload] of Object.entries(answer.analyzers)) {
+      extras[name] = payload;
+    }
+  }
   return extras;
 }
 
 /** Full detail for the named cards in the deck (get_deck's `cards` input). */
-function deckCardDetails(view: DeckView, names: readonly string[]): Record<string, unknown> {
+function deckCardDetails(
+  view: DeckView,
+  names: readonly string[],
+  knownCards: ReadonlySet<string>,
+  fields?: readonly string[],
+  saltByOracleId?: ReadonlyMap<string, number | null>,
+): Record<string, unknown> {
   const notInDeck: string[] = [];
   const cards = names.flatMap((query) => {
     const needle = query.trim().toLowerCase();
@@ -118,41 +179,53 @@ function deckCardDetails(view: DeckView, names: readonly string[]): Record<strin
       );
     });
     if (matches.length === 0) notInDeck.push(query);
-    return matches.map((line) => ({
-      name: line.name,
-      board: line.board,
-      quantity: line.quantity,
-      ...(line.heading !== null ? { heading: line.heading } : {}),
-      ...(line.note !== null ? { note: line.note } : {}),
-      ...((line.tags ?? []).length > 0 ? { tags: line.tags } : {}),
-      ...(line.role ? { role: line.role } : {}),
-      ...(line.pinned ? { pinned: true } : {}),
-      manaCost: line.manaCost,
-      typeLine: line.typeLine,
-      ...(line.printedStats ? { stats: line.printedStats } : {}),
-      text:
+    return matches.map((line) => {
+      const fullText =
         line.faceTexts !== undefined && line.faceTexts.length > 1
           ? line.faceTexts.join("\n//\n")
-          : line.text,
-      ...(line.keywords.length > 0 ? { keywords: line.keywords } : {}),
-      ...(line.isGameChanger ? { isGameChanger: true } : {}),
-      oracleId: line.oracleId,
-      printingId: line.printingId,
-      owned: line.owned,
-      ...(line.ownedReal > 0 ? { ownedReal: line.ownedReal } : {}),
-      free: line.free,
-      ...(line.otherDecks.length > 0
-        ? {
-            otherDecks: line.otherDecks.map((use) => ({
-              deckId: use.deckId,
-              name: use.name,
-              quantity: use.quantity,
-            })),
-          }
-        : {}),
-      price: moneyOrNull(line.priceCents),
-      cheapestPrice: moneyOrNull(line.cheapestPriceCents),
-    }));
+          : line.text;
+      const ownedGame = view.deck.usesRealCards
+        ? Math.max(0, line.owned - line.ownedReal)
+        : line.owned;
+      const detail: Record<string, unknown> = {
+        name: line.name,
+        board: line.board,
+        quantity: line.quantity,
+        ...(line.heading !== null ? { heading: line.heading } : {}),
+        ...(line.note !== null ? { note: line.note } : {}),
+        ...((line.tags ?? []).length > 0 ? { tags: line.tags } : {}),
+        ...(line.role ? { role: line.role } : {}),
+        ...(line.pinned ? { pinned: true } : {}),
+        mv: line.manaValue,
+        manaCost: line.manaCost,
+        typeLine: line.typeLine,
+        ...(line.printedStats ? { stats: line.printedStats } : {}),
+        text: dedupeCardText(line.name, fullText, knownCards) ?? "",
+        ...(line.keywords.length > 0 ? { keywords: line.keywords } : {}),
+        ...(line.isGameChanger ? { isGameChanger: true } : {}),
+        oracleId: line.oracleId,
+        printingId: line.printingId,
+        owned: line.owned,
+        ownedGame,
+        ownedReal: line.ownedReal,
+        free: line.free,
+        ...(saltByOracleId?.has(line.oracleId)
+          ? { salt: saltByOracleId.get(line.oracleId) ?? null }
+          : {}),
+        ...(line.otherDecks.length > 0
+          ? {
+              otherDecks: line.otherDecks.map((use) => ({
+                deckId: use.deckId,
+                name: use.name,
+                quantity: use.quantity,
+              })),
+            }
+          : {}),
+        price: moneyOrNull(line.priceCents),
+        cheapestPrice: moneyOrNull(line.cheapestPriceCents),
+      };
+      return fields && fields.length > 0 ? projectFields(detail, fields) : detail;
+    });
   });
   return {
     deck: { id: view.deck.id, name: view.deck.name },

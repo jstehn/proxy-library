@@ -4,6 +4,11 @@ import { landCycles } from "./recognizers/land-cycles";
 import { landFetch } from "./recognizers/land-fetch";
 import { landMechanics } from "./recognizers/land-mechanics";
 import { bracketFlags } from "./recognizers/bracket-flags";
+import { artifactProfile } from "./recognizers/analysis/artifact-profile";
+import { cardAdvantage } from "./recognizers/analysis/card-advantage";
+import { combatProfile } from "./recognizers/analysis/combat-profile";
+import { feelBadCategories } from "./recognizers/analysis/feel-bad";
+import { rulesAnnotations } from "./recognizers/analysis/rules-annotations";
 import { grants } from "./recognizers/grants";
 import { faces, signalIO, signals } from "./recognizers/signals";
 import { roleTags } from "./recognizers/role-tags";
@@ -28,6 +33,11 @@ export const RECOGNIZERS: readonly AnyRecognizer[] = [
   landCycles, // P14
   landFetch, // P28b
   landMechanics,
+  feelBadCategories, // Doc 80
+  cardAdvantage, // Doc 80
+  combatProfile, // Doc 80
+  rulesAnnotations, // Doc 80
+  artifactProfile, // Doc 80
 ];
 
 /** What a card does, worked out from its text. Pure: the same card always gives the same answer. */

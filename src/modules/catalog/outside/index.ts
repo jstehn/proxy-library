@@ -14,6 +14,13 @@ export { makeEdhrecSync, type EdhrecSyncSummary } from "./application/edhrec";
 export { makeSpellbookSync, type SpellbookSyncSummary } from "./application/spellbook";
 export { makeLimitedRatingsSync } from "./application/limited-ratings";
 export { makeEmbedCards } from "./application/embed";
+export {
+  makeRulingsLookup,
+  makeSaltLookup,
+  type RulingsLookupService,
+  type SaltLookupService,
+} from "./application/salt-and-rulings";
+export type { CardSalt, ExternalDataError, SaltTop100Snapshot } from "./domain/salt";
 export type {
   EdhrecGateway,
   OutsideDependencies,

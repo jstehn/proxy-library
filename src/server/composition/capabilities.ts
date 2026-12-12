@@ -1,6 +1,6 @@
 import type { Accounts } from "@/modules/accounts";
 import { wireAccountCapabilities } from "@/modules/accounts/wiring";
-import type { Catalog } from "@/modules/catalog";
+import type { Catalog, RulingsLookupService, SaltLookupService } from "@/modules/catalog";
 import type { OutsideDataService } from "@/modules/catalog/infrastructure";
 import { wireCatalogCapabilities } from "@/modules/catalog/wiring";
 import {
@@ -58,6 +58,8 @@ type CapabilityDependencies = Readonly<{
   reads: Reads;
   textEmbedder: (texts: readonly string[]) => Promise<number[][]>;
   outsideData: OutsideDataService;
+  saltLookup: SaltLookupService;
+  rulingsLookup: RulingsLookupService;
   seeds: Readonly<{ newSeed(): string }>;
   appUrl: string;
   build: string;

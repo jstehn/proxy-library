@@ -72,7 +72,7 @@ export {
   similarCards,
   type SimilarCards,
 } from "./building";
-export { type CastReport } from "./play";
+export { computeGroupOdds, type CastReport, type GroupOddsReport } from "./play";
 export { makeProxySheets, makeTokenChoices, type ProxyDeck, type ProxySheetInput } from "./proxies";
 export { type GuidePdfRenderer, type RenderedGuideHtml, type RenderedGuidePdf } from "./guide";
 export {
@@ -85,3 +85,12 @@ export {
   type OverviewParts,
   type SnapshotComparison,
 } from "./overview";
+export {
+  buylistAnalyzer,
+  checkDeckFreshness,
+  computeBuylistDelta,
+  computeSaltDelta,
+  type BuylistPreviewDelta,
+  type DeckFreshnessReport,
+  type SaltPreviewDelta,
+} from "./analysis";
