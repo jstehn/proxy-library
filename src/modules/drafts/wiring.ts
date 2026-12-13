@@ -13,6 +13,8 @@ export function wireDraftCapabilities({ drafts }: Readonly<{ drafts: Drafts }>) 
       "leaveDraft",
       "startDraft",
       "makePick",
+      "takeWinstonPile",
+      "passWinstonPile",
       "pickForAway",
       "answerDeal",
       "endDeals",

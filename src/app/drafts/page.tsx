@@ -1,12 +1,18 @@
 import Link from "next/link";
-import { DEFAULT_PICK_SECONDS, MAX_SEATS, MIN_SEATS, type DraftSummary } from "@/modules/drafts";
+import {
+  DEFAULT_GRACE_BUDGET_SECONDS,
+  DEFAULT_PICK_SECONDS,
+  MAX_SEATS,
+  MIN_SEATS,
+  type DraftSummary,
+} from "@/modules/drafts";
 import { readPage } from "@/server/page-instance";
 import { Cents } from "@/shared/kernel";
 import { Alert, SubmitButton } from "@/ui/form";
 import { LocalTime } from "@/ui/local-time";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
 import { createCubeDraftAction, createDraftAction, joinDraftAction } from "./actions";
-import { boosterLabel, styleLabel, timerLabel } from "./labels";
+import { boosterLabel, graceBudgetLabel, styleLabel, timerLabel } from "./labels";
 import { Select } from "@/ui/field";
 import { Card } from "@/ui/card";
 import { Page } from "@/ui/page";
@@ -14,6 +20,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { buttonClass } from "@/ui/button";
 
 const TIMER_CHOICES = [30, 45, 60, 90, 120, 180, 300];
+const GRACE_CHOICES = [0, 60, 180, 300, 600, 900, 1800];
 
 function StatusBadge(props: { status: DraftSummary["status"] }) {
   const style =
@@ -55,6 +62,20 @@ function SeatsAndTimer() {
           <option value="off">{timerLabel(null)}</option>
         </Select>
       </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">Away grace budget</span>
+        <Select name="graceBudgetSeconds" defaultValue={DEFAULT_GRACE_BUDGET_SECONDS}>
+          {GRACE_CHOICES.map((seconds) => (
+            <option key={seconds} value={seconds}>
+              {graceBudgetLabel(seconds)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <label className="flex items-center gap-2 self-end pb-2 text-sm">
+        <input type="checkbox" name="shrinkingTimer" />
+        <span>Shrinking pick timer</span>
+      </label>
     </>
   );
 }
@@ -71,7 +92,7 @@ function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
       <span className="text-muted text-sm">
         hosted by {draft.hostName} · {draft.seats}/{draft.maxSeats} players ·{" "}
         {draft.entryFee > 0 ? Cents.format(draft.entryFee) : "free"} ·{" "}
-        {timerLabel(draft.secondsPerPick)}
+        {timerLabel(draft.secondsPerPick, draft.shrinkingTimer)}
       </span>
       <span className="flex-1" />
       {draft.youAreSeated ? (
@@ -96,17 +117,27 @@ function DraftRow(props: { draft: DraftSummary; canJoin: boolean }) {
 
 export default async function DraftsPage(props: PageProps<"/drafts">) {
   const { actor, reads } = await readPage();
-  const [overview, boosters, prices, cubes] = await Promise.all([
+  const [overview, boosters, prices, cubes, unopened] = await Promise.all([
     reads.drafts.overview(actor),
     reads.drafts.boosters(),
     reads.store.packMsrps(),
     reads.drafts.cubeChoices(actor),
+    reads.inventory.unopenedItems(actor),
   ]);
   const error = (await props.searchParams).error;
   const seatedSomewhere = overview.open.some((draft) => draft.youAreSeated);
+  const ownedPacksByKey = new Map<string, number>();
+  for (const group of unopened) {
+    if (group.contentKind !== "pack" || group.setCode === null || group.boosterType === null)
+      continue;
+    const key = `${group.setCode}/${group.boosterType}`;
+    ownedPacksByKey.set(key, (ownedPacksByKey.get(key) ?? 0) + group.itemIds.length);
+  }
+  const hasOwnedPacks = ownedPacksByKey.size > 0;
   const choices = boosters.flatMap((booster) => {
     const price = prices.get(`${booster.setCode}/${booster.boosterType}`);
-    return price === undefined ? [] : [{ ...booster, packPrice: Cents.of(price) }];
+    const owned = ownedPacksByKey.get(`${booster.setCode}/${booster.boosterType}`) ?? 0;
+    return price === undefined ? [] : [{ ...booster, packPrice: Cents.of(price), owned }];
   });
 
   return (
@@ -159,6 +190,7 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
                     >
                       {choice.setName} ({boosterLabel(choice.boosterType)}):{" "}
                       {Cents.format(choice.packPrice)} a pack
+                      {choice.owned > 0 ? ` · you own ${choice.owned}` : ""}
                     </option>
                   ))}
                 </Select>
@@ -168,16 +200,24 @@ export default async function DraftsPage(props: PageProps<"/drafts">) {
                   <span className="font-medium">Format</span>
                   <Select name="style" defaultValue="booster">
                     <option value="booster">Booster draft: 3 packs each</option>
+                    <option value="rochester">Rochester draft: 3 packs each, face-up snake</option>
+                    <option value="winston">Winston draft: 2 players, 6 packs, 3 piles</option>
                     <option value="sealed">Sealed: 6 packs each, no picking</option>
                   </Select>
                 </label>
                 <SeatsAndTimer />
               </div>
+              {hasOwnedPacks && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="useOwnPacks" />
+                  <span>Use my unopened packs instead of paying the entry fee</span>
+                </label>
+              )}
               <p className="text-muted text-xs">
-                You pay the entry fee (the packs) now and get it back if you close the lobby before
-                it starts. When the timer runs out, the app picks for you: a card that suits what
-                you have. Someone who loses their connection gets up to 5 extra minutes. Sealed
-                needs no timer and can start with just you.
+                You pay the entry fee (or reserve your unopened packs) now and get them back if you
+                close the lobby before it starts. When the timer runs out, the app picks for you.
+                Winston draft is always 2 players; Sealed needs no timer and can start with just
+                you.
               </p>
               <div>
                 <SubmitButton pendingText="Opening the lobby…">Host and pay the fee</SubmitButton>

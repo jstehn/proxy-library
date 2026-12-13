@@ -9,13 +9,32 @@ import {
   removeBotAction,
   startDraftAction,
 } from "../../actions";
+import { graceBudgetLabel, timerLabel } from "../../labels";
 import { BotMark, Presence } from "./seat-marks";
 
 /** The lobby: who has joined, and join, add a bot, start or leave. */
 
-export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
+function lobbyHint(view: DraftView): string {
+  if (view.style === "rochester") {
+    return "Rochester draft: one pack is opened face-up in the center at a time. Players pick one card in snake order, and every pick is public.";
+  }
+  if (view.style === "winston") {
+    return "Winston draft: 2 players pool 6 packs into one face-down stack and 3 piles, taking or passing piles one by one.";
+  }
+  if (view.style === "sealed") {
+    return `Sealed: everyone opens ${view.packsPerPlayer} packs and builds from their pool. No passing.`;
+  }
+  return `Everyone opens ${view.packsPerPlayer} packs, one per round. Packs go left, then right, then left. Basic lands are taken out of the packs and dealt out evenly to the players instead.`;
+}
+
+export function Lobby(props: {
+  view: DraftView;
+  canAddBots: boolean;
+  ownPackIds?: readonly number[];
+}) {
   const { view } = props;
   const isSeated = view.you !== null;
+  const ownPackIds = props.ownPackIds ?? [];
   const hidden = (name: string, value: number) => <input type="hidden" name={name} value={value} />;
   return (
     <section className="flex flex-col gap-4">
@@ -29,6 +48,9 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
             <span className="font-medium">{seat.name}</span>
             {seat.isHost && <span className="text-muted text-xs">host</span>}
             {seat.isYou && <span className="text-muted text-xs">you</span>}
+            {seat.packSource === "ownPacks" && (
+              <span className="text-muted text-xs">own packs</span>
+            )}
             {seat.botNumber !== null && (
               <span className="text-muted text-xs">its picks go to {view.hostName}</span>
             )}
@@ -60,6 +82,15 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
             {hidden("draftId", view.id)}
             <SubmitButton pendingText="Joining…">
               Join for {Cents.format(view.entryFee)}
+            </SubmitButton>
+          </form>
+        )}
+        {!isSeated && view.seats.length < view.maxSeats && ownPackIds.length > 0 && (
+          <form action={joinDraftAction}>
+            {hidden("draftId", view.id)}
+            <input type="hidden" name="packItemIds" value={ownPackIds.join(",")} />
+            <SubmitButton tone="secondary" pendingText="Reserving packs…">
+              Join with my own packs ({ownPackIds.length})
             </SubmitButton>
           </form>
         )}
@@ -95,8 +126,13 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
         )}
       </div>
       <p className="text-muted text-xs">
-        Everyone opens {view.packsPerPlayer} packs, one per round. Packs go left, then right, then
-        left. Basic lands are taken out of the packs and dealt out evenly to the players instead.
+        {lobbyHint(view)}{" "}
+        {view.secondsPerPick !== null && (
+          <>
+            Timer: {timerLabel(view.secondsPerPick, view.shrinkingTimer)},{" "}
+            {graceBudgetLabel(view.graceBudgetSeconds)}.{" "}
+          </>
+        )}
         Keep this page open: when the host starts, your first pack appears here.
       </p>
     </section>

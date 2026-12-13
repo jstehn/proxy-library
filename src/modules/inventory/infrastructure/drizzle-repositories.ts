@@ -24,12 +24,19 @@ import type {
   ProductCatalog,
   StoredOpening,
 } from "../application/ports";
-import { ItemId, type Item, type ItemContent, type ItemOrigin } from "../domain/item";
+import {
+  ItemId,
+  type Item,
+  type ItemContent,
+  type ItemOrigin,
+  type ItemStatus,
+} from "../domain/item";
 import { itemOpenings, sealedItems } from "./schema";
 
 type ItemRow = typeof sealedItems.$inferSelect;
 
 const OriginSchema = z.enum(["purchase", "unpacked"]) satisfies z.ZodType<ItemOrigin>;
+const StatusSchema = z.enum(["unopened", "reserved", "opened"]) satisfies z.ZodType<ItemStatus>;
 
 /** The columns that describe an item's content, for inserting. */
 function contentColumns(content: ItemContent) {
@@ -67,7 +74,8 @@ function toItem(row: ItemRow): Item {
     name: row.name,
     productId: row.productId === null ? null : SealedProductId.of(row.productId),
     parentId: row.parentId === null ? null : ItemId.of(row.parentId),
-    status: row.status === "opened" ? "opened" : "unopened",
+    status: StatusSchema.parse(row.status),
+    reservedRef: row.reservedRef,
     origin: OriginSchema.parse(row.origin),
     acquiredAt: row.acquiredAt,
     openedAt: row.openedAt,
@@ -124,7 +132,7 @@ export function drizzleItemRepository(db: DbExecutor): ItemRepository {
     for (const group of byTimestamp.values()) {
       await db
         .update(sealedItems)
-        .set({ status: "opened", openedAt: group.openedAt })
+        .set({ status: "opened", reservedRef: null, openedAt: group.openedAt })
         .where(inArray(sealedItems.id, group.ids));
     }
     await db.insert(itemOpenings).values(
@@ -138,6 +146,28 @@ export function drizzleItemRepository(db: DbExecutor): ItemRepository {
 
   async function markOpened(item: Item, opening: StoredOpening): Promise<void> {
     await markOpenedMany([{ item, opening }]);
+  }
+
+  async function markReserved(itemIds: readonly ItemId[], reservedRef: string): Promise<void> {
+    if (itemIds.length === 0) return;
+    await db
+      .update(sealedItems)
+      .set({ status: "reserved", reservedRef })
+      .where(inArray(sealedItems.id, [...itemIds]));
+  }
+
+  async function releaseReserved(itemIds: readonly ItemId[], reservedRef: string): Promise<void> {
+    if (itemIds.length === 0) return;
+    await db
+      .update(sealedItems)
+      .set({ status: "unopened", reservedRef: null })
+      .where(
+        and(
+          inArray(sealedItems.id, [...itemIds]),
+          eq(sealedItems.status, "reserved"),
+          eq(sealedItems.reservedRef, reservedRef),
+        ),
+      );
   }
 
   async function removeAllOf(ownerId: UserId): Promise<number> {
@@ -155,7 +185,16 @@ export function drizzleItemRepository(db: DbExecutor): ItemRepository {
     return ids.length;
   }
 
-  return { add, lock, lockMany, markOpened, markOpenedMany, removeAllOf };
+  return {
+    add,
+    lock,
+    lockMany,
+    markOpened,
+    markOpenedMany,
+    markReserved,
+    releaseReserved,
+    removeAllOf,
+  };
 }
 
 // Stored catalog JSON, checked again on the way in ("parse, don't validate").

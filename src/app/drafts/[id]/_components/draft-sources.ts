@@ -12,6 +12,8 @@ export function printingIdsIn(seen: DraftSeen): string[] {
     ...(seen.you?.pack?.cards ?? []),
     ...(seen.you?.pile ?? []),
     ...(seen.you?.awaiting === null || seen.you?.awaiting === undefined ? [] : [seen.you.awaiting]),
+    ...(seen.rochesterPack?.cards ?? []),
+    ...(seen.winston?.viewing?.cards ?? []),
     ...seen.seats.flatMap((seat) => [...seat.faceUp, ...seat.noted, ...seat.removedFaceUp]),
     ...(seen.deal === null
       ? []

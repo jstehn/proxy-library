@@ -13,6 +13,7 @@ import { CardImage } from "@/ui/mtg/card-image";
 const ERROR_MESSAGES: Record<OpenItemError["kind"], string> = {
   ItemNotFound: "That item isn't in your inventory.",
   AlreadyOpened: "That's already been opened.",
+  ItemReserved: "That item is reserved for a draft lobby.",
   BoosterUnavailable: "That pack's recipe is missing from the catalog. Ask an admin to sync.",
   DeckUnavailable: "That deck's list is missing from the catalog. Ask an admin to sync.",
   ProductUnavailable: "That product is missing from the catalog. Ask an admin to sync.",

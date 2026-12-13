@@ -2,7 +2,12 @@
 export { discardAllItems } from "./application/discard-all-items";
 export { makeInventory, type Inventory } from "./application/make-inventory";
 export { type Opening, type OpenItemError } from "./application/open";
-export { openPackForDraft } from "./application/open-pack-for-draft";
+export {
+  openPackForDraft,
+  releasePacksForDraft,
+  reservePacksForDraft,
+  type ReservePacksError,
+} from "./application/open-pack-for-draft";
 export type { InventoryServices } from "./application/ports";
 export { receiveItems } from "./application/receive-items";
 export type {

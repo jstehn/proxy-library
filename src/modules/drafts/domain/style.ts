@@ -2,7 +2,7 @@
 // in this table (the Strategy pattern, as data), so the rest of the domain asks the style instead
 // of assuming "three packs, left-right-left". Rochester or Winston drafts would be new rows.
 
-export const DRAFT_STYLE_NAMES = ["booster", "sealed", "cube"] as const;
+export const DRAFT_STYLE_NAMES = ["booster", "sealed", "cube", "rochester", "winston"] as const;
 export type DraftStyleName = (typeof DRAFT_STYLE_NAMES)[number];
 
 export type PassDirection = "left" | "right";
@@ -16,6 +16,8 @@ export type DraftStyle = Readonly<{
   drafted: boolean;
   /** The fewest players it can start with. */
   minSeats: number;
+  /** The most players it allows. */
+  maxSeats: number;
   /** Which way packs travel in a round (rounds count from 1). */
   passDirection(round: number): PassDirection;
 }>;
@@ -25,6 +27,7 @@ const boosterDraft: DraftStyle = {
   packsPerPlayer: 3,
   drafted: true,
   minSeats: 2,
+  maxSeats: 8,
   passDirection: (round) => (round % 2 === 0 ? "right" : "left"),
 };
 
@@ -34,6 +37,7 @@ const sealedPool: DraftStyle = {
   packsPerPlayer: 6,
   drafted: false,
   minSeats: 1,
+  maxSeats: 8,
   passDirection: () => "left",
 };
 
@@ -46,10 +50,34 @@ const cubeDraft: DraftStyle = {
   noun: "cube draft",
 };
 
+/**
+ * Rochester draft: one pack opened face-up in the center at a time; players pick one card in
+ * snake order (0 -> n-1 -> n-1 -> 0) and every pick is public.
+ */
+const rochesterDraft: DraftStyle = {
+  ...boosterDraft,
+  noun: "Rochester draft",
+};
+
+/**
+ * Winston draft: strictly 2 players pooling 6 packs (3 each) into one face-down stack and 3 piles,
+ * taking or passing piles one by one.
+ */
+const winstonDraft: DraftStyle = {
+  noun: "Winston draft",
+  packsPerPlayer: 3,
+  drafted: true,
+  minSeats: 2,
+  maxSeats: 2,
+  passDirection: () => "left",
+};
+
 export const DRAFT_STYLES: Readonly<Record<DraftStyleName, DraftStyle>> = {
   booster: boosterDraft,
   sealed: sealedPool,
   cube: cubeDraft,
+  rochester: rochesterDraft,
+  winston: winstonDraft,
 };
 
 /**

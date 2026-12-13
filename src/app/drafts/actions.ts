@@ -2,6 +2,8 @@
 import { z } from "zod";
 import { SetCode } from "@/modules/catalog";
 import {
+  DEFAULT_GRACE_BUDGET_SECONDS,
+  DRAFT_STYLES,
   DraftId,
   describeDraftError,
   type CardRef,
@@ -9,6 +11,7 @@ import {
   type DraftError,
   type PickChoices,
 } from "@/modules/drafts";
+import { ItemId } from "@/modules/inventory";
 import { formRedirect } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
 import type { Result } from "@/shared/kernel";
@@ -41,22 +44,61 @@ function backTo(path: string, error: DraftError): string {
   return `${path}?error=${encodeURIComponent(describeDraftError(error))}`;
 }
 
+function parsePackItemIds(raw: string | undefined): ItemId[] | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const parsed = raw
+    .split(",")
+    .map((part) => Number(part.trim()))
+    .filter((value) => Number.isSafeInteger(value) && value > 0)
+    .map((value) => ItemId.of(value));
+  return parsed.length > 0 ? parsed : undefined;
+}
+
 export const createDraftAction = formRedirect(
   z.object({
     booster: z.string().default(""),
-    style: z.enum(["booster", "sealed"]).default("booster"),
+    style: z.enum(["booster", "sealed", "rochester", "winston"]).default("booster"),
     secondsPerPick: z.string().default(""),
+    graceBudgetSeconds: z.coerce.number().int().default(DEFAULT_GRACE_BUDGET_SECONDS),
+    shrinkingTimer: z.string().optional(),
+    useOwnPacks: z.string().optional(),
     maxSeats: z.coerce.number(),
   }),
-  async ({ actor, capabilities }, { booster, style, secondsPerPick, maxSeats }) => {
+  async (
+    { actor, capabilities, reads },
+    { booster, style, secondsPerPick, graceBudgetSeconds, shrinkingTimer, useOwnPacks, maxSeats },
+  ) => {
     const [setCode, boosterType] = booster.split("/");
     if (!setCode || !boosterType) return `${DRAFTS_PATH}?error=Choose+a+set+to+draft.`;
+    let packItemIds: ItemId[] | undefined;
+    if (useOwnPacks === "on") {
+      const unopened = await reads.inventory.unopenedItems(actor);
+      const matching = unopened
+        .filter(
+          (group) =>
+            group.contentKind === "pack" &&
+            group.setCode === setCode &&
+            group.boosterType === boosterType,
+        )
+        .flatMap((group) => group.itemIds);
+      const needed = DRAFT_STYLES[style].packsPerPlayer;
+      if (matching.length < needed) {
+        return `${DRAFTS_PATH}?error=${encodeURIComponent(
+          `You need ${needed} unopened matching packs to bring your own (you have ${matching.length}).`,
+        )}`;
+      }
+      packItemIds = matching.slice(0, needed).map((itemId) => ItemId.of(itemId));
+    }
+    const clampedSeats = style === "winston" ? DRAFT_STYLES.winston.maxSeats : maxSeats;
     const result = await capabilities.drafts.createDraft(actor, {
       style,
       setCode: SetCode.of(setCode),
       boosterType,
-      maxSeats,
+      maxSeats: clampedSeats,
       secondsPerPick: pickSeconds(secondsPerPick),
+      graceBudgetSeconds,
+      shrinkingTimer: shrinkingTimer === "on",
+      packItemIds,
     });
     return afterCreate(result);
   },
@@ -80,14 +122,21 @@ export const createCubeDraftAction = formRedirect(
   z.object({
     deckId: z.coerce.number().int().positive(),
     secondsPerPick: z.string().default(""),
+    graceBudgetSeconds: z.coerce.number().int().default(DEFAULT_GRACE_BUDGET_SECONDS),
+    shrinkingTimer: z.string().optional(),
     maxSeats: z.coerce.number(),
   }),
-  async ({ actor, capabilities }, { deckId, secondsPerPick, maxSeats }) => {
+  async (
+    { actor, capabilities },
+    { deckId, secondsPerPick, graceBudgetSeconds, shrinkingTimer, maxSeats },
+  ) => {
     const result = await capabilities.drafts.createDraft(actor, {
       style: "cube",
       deckId,
       maxSeats,
       secondsPerPick: pickSeconds(secondsPerPick),
+      graceBudgetSeconds,
+      shrinkingTimer: shrinkingTimer === "on",
     });
     return afterCreate(result);
   },
@@ -95,9 +144,17 @@ export const createCubeDraftAction = formRedirect(
 );
 
 export const joinDraftAction = formRedirect(
-  DraftForm,
-  async ({ actor, capabilities }, { draftId }) => {
-    const result = await capabilities.drafts.joinDraft(actor, draftId);
+  z.object({
+    draftId: DraftIdField,
+    packItemIds: z.string().optional(),
+  }),
+  async ({ actor, capabilities }, { draftId, packItemIds }) => {
+    const parsedPackItemIds = parsePackItemIds(packItemIds);
+    const result = await capabilities.drafts.joinDraft(
+      actor,
+      draftId,
+      parsedPackItemIds === undefined ? {} : { packItemIds: parsedPackItemIds },
+    );
     if (!result.ok) return backTo(draftPath(draftId), result.error);
     revalidateDraft(draftId);
     return draftPath(draftId);
@@ -292,6 +349,30 @@ export const kickPlayerAction = formRedirect(
   z.object({ draftId: DraftIdField, seatNumber: z.coerce.number().int().nonnegative() }),
   async ({ actor, capabilities }, { draftId, seatNumber }) => {
     const result = await capabilities.drafts.kickPlayer(actor, { draftId, seatNumber });
+    if (!result.ok) return backTo(draftPath(draftId), result.error);
+    revalidateDraft(draftId);
+    return undefined;
+  },
+  FORM_UNREADABLE,
+);
+
+/** Winston draft: the active player takes the pile they are looking at. */
+export const winstonTakeAction = formRedirect(
+  DraftForm,
+  async ({ actor, capabilities }, { draftId }) => {
+    const result = await capabilities.drafts.takeWinstonPile(actor, draftId);
+    if (!result.ok) return backTo(draftPath(draftId), result.error);
+    revalidateDraft(draftId);
+    return undefined;
+  },
+  FORM_UNREADABLE,
+);
+
+/** Winston draft: the active player passes the current pile. */
+export const winstonPassAction = formRedirect(
+  DraftForm,
+  async ({ actor, capabilities }, { draftId }) => {
+    const result = await capabilities.drafts.passWinstonPile(actor, draftId);
     if (!result.ok) return backTo(draftPath(draftId), result.error);
     revalidateDraft(draftId);
     return undefined;

@@ -7,7 +7,7 @@ import { Alert } from "@/ui/form";
 import { Page } from "@/ui/page";
 import { KeyruneStylesheet, SetSymbol } from "@/ui/mtg/set-symbol";
 import { DRAFTS_PATH } from "../paths";
-import { boosterLabel, styleLabel, timerLabel } from "../labels";
+import { boosterLabel, graceBudgetLabel, styleLabel, timerLabel } from "../labels";
 import { Dealing, RevealLog, type Names } from "./_components/conspiracy";
 import { Drafting } from "./_components/drafting";
 import { loreSources, printingIdsIn } from "./_components/draft-sources";
@@ -15,6 +15,7 @@ import { Finished } from "./_components/finished";
 import { LiveUpdates } from "./_components/live-updates";
 import { Lobby } from "./_components/lobby";
 import { Picks } from "./_components/pool-view";
+import { WinstonDrafting } from "./_components/winston-drafting";
 
 // One draft (design docs 17 and 18): the lobby, the pick screen with the table around it, the
 // Deal Broker stage and the finished pool. Names, deadlines and presence come from `reads.drafts.view`;
@@ -52,6 +53,21 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
     printings,
   };
   const isLive = view.status === "lobby" || view.status === "drafting" || view.status === "dealing";
+  let ownPackIds: number[] = [];
+  if (view.status === "lobby" && view.you === null && view.setCode !== null) {
+    const unopened = await reads.inventory.unopenedItems(actor);
+    const matching = unopened
+      .filter(
+        (group) =>
+          group.contentKind === "pack" &&
+          group.setCode === view.setCode &&
+          group.boosterType === view.boosterType,
+      )
+      .flatMap((group) => group.itemIds);
+    if (matching.length >= view.packsPerPlayer) {
+      ownPackIds = matching.slice(0, view.packsPerPlayer);
+    }
+  }
 
   return (
     <Page width="6xl" spacing="tight">
@@ -70,7 +86,8 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
           {view.style === "cube" ? "15-card packs from a deck" : boosterLabel(view.boosterType)} ·
           hosted by {view.hostName} ·{" "}
           {view.entryFee > 0 ? `${Cents.format(view.entryFee)} to enter` : "free"} ·{" "}
-          {timerLabel(view.secondsPerPick)}
+          {timerLabel(view.secondsPerPick, view.shrinkingTimer)}
+          {view.secondsPerPick !== null ? ` · ${graceBudgetLabel(view.graceBudgetSeconds)}` : ""}
         </p>
         {view.ratedBy17Lands && (
           // 17Lands asks for a visible credit with a link (ADR 0032).
@@ -90,15 +107,27 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
       </header>
       {typeof error === "string" && <Alert tone="error">{error}</Alert>}
 
-      {view.status === "lobby" && <Lobby view={view} canAddBots={view.isHost} />}
-      {view.status === "drafting" && (
-        <Drafting
+      {view.status === "lobby" && (
+        <Lobby view={view} canAddBots={view.isHost} ownPackIds={ownPackIds} />
+      )}
+      {view.status === "drafting" && seen.winston !== null ? (
+        <WinstonDrafting
           view={view}
           seen={seen}
+          winston={seen.winston}
           names={names}
           serverNow={now.toISOString()}
-          lore={await loreSources(capabilities, reads, seen, actor)}
         />
+      ) : (
+        view.status === "drafting" && (
+          <Drafting
+            view={view}
+            seen={seen}
+            names={names}
+            serverNow={now.toISOString()}
+            lore={await loreSources(capabilities, reads, seen, actor)}
+          />
+        )
       )}
       {view.status === "dealing" && seen.deal !== null && (
         <>

@@ -1,6 +1,6 @@
 import type { SealedProduct, SealedProductId, SetCode } from "@/modules/catalog";
 import { err, ok, type Brand, type Result, type UserId } from "@/shared/kernel";
-import type { AlreadyOpened, ItemNotFound } from "./errors";
+import type { AlreadyOpened, ItemNotFound, ItemNotReserved, ItemReserved } from "./errors";
 
 // Owned sealed things and their lifecycle (design doc 06, sections 3 and 7).
 
@@ -21,7 +21,7 @@ export type ItemContent =
 /** How an item came to be owned. */
 export type ItemOrigin = "purchase" | "unpacked";
 
-export type ItemStatus = "unopened" | "opened";
+export type ItemStatus = "unopened" | "reserved" | "opened";
 
 export type Item = Readonly<{
   id: ItemId;
@@ -32,6 +32,8 @@ export type Item = Readonly<{
   productId: SealedProductId | null;
   parentId: ItemId | null;
   status: ItemStatus;
+  /** Which draft lobby reserved this item (e.g. `"draft:42"`), or null when not reserved. */
+  reservedRef: string | null;
   origin: ItemOrigin;
   acquiredAt: Date;
   openedAt: Date | null;
@@ -66,15 +68,46 @@ export function itemForProduct(product: SealedProduct): NewItem {
 }
 
 /**
- * The only transition: unopened → opened (rule 5). Someone else's item is reported exactly like a
- * missing one, so ids can't be probed.
+ * Transitions an item to `opened` (rule 5). Normal inventory opening requires `unopened`; a draft
+ * opening a pack it reserved passes `options.reservedRef` so its own reservation can be consumed.
+ * Someone else's item is reported exactly like a missing one, so ids can't be probed.
  */
 export function openTransition(
   item: Item | null,
   userId: UserId,
   now: Date,
-): Result<Item, ItemNotFound | AlreadyOpened> {
+  options: Readonly<{ reservedRef?: string }> = {},
+): Result<Item, ItemNotFound | AlreadyOpened | ItemReserved> {
   if (item === null || item.ownerId !== userId) return err({ kind: "ItemNotFound" });
   if (item.status === "opened") return err({ kind: "AlreadyOpened" });
-  return ok({ ...item, status: "opened", openedAt: now });
+  if (item.status === "reserved") {
+    if (options.reservedRef === undefined || item.reservedRef !== options.reservedRef) {
+      return err({ kind: "ItemReserved" });
+    }
+  }
+  return ok({ ...item, status: "opened", reservedRef: null, openedAt: now });
+}
+
+/** Reserves an unopened item for a draft lobby (`unopened -> reserved`). */
+export function reserveTransition(
+  item: Item | null,
+  userId: UserId,
+  reservedRef: string,
+): Result<Item, ItemNotFound | AlreadyOpened | ItemReserved> {
+  if (item === null || item.ownerId !== userId) return err({ kind: "ItemNotFound" });
+  if (item.status === "opened") return err({ kind: "AlreadyOpened" });
+  if (item.status === "reserved") return err({ kind: "ItemReserved" });
+  return ok({ ...item, status: "reserved", reservedRef });
+}
+
+/** Releases a reserved item back to `unopened` when its reserving lobby closes or the seat leaves. */
+export function releaseTransition(
+  item: Item | null,
+  reservedRef: string,
+): Result<Item, ItemNotFound | ItemNotReserved> {
+  if (item === null) return err({ kind: "ItemNotFound" });
+  if (item.status !== "reserved" || item.reservedRef !== reservedRef) {
+    return err({ kind: "ItemNotReserved" });
+  }
+  return ok({ ...item, status: "unopened", reservedRef: null });
 }

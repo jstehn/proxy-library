@@ -12,6 +12,7 @@ import {
   type DraftPack,
   type Seat,
 } from "./draft";
+import { takePile } from "./winston";
 import type { DraftNotRunning, NotAway, NothingToPick } from "./errors";
 import {
   abilityOfCard,
@@ -29,10 +30,8 @@ import { pickScore, topColors, factsOf } from "./auto-pick";
 
 /** A seat whose browser hasn't been in touch for this long is away. */
 export const AWAY_AFTER_SECONDS = 40;
-/** Extra time an away seat gets each time its deadline passes… */
+/** Extra time an away seat gets each time its deadline passes (up to `draft.graceBudgetSeconds`). */
 export const GRACE_SECONDS = 120;
-/** …up to this much in one draft. */
-export const GRACE_BUDGET_SECONDS = 300;
 
 export function isAway(seat: Pick<Seat, "lastSeenAt" | "botNumber">, now: Date): boolean {
   if (seat.botNumber !== null) return false; // a bot is always at the table
@@ -67,9 +66,10 @@ export type TimerOutcome = Readonly<{
   extensions: number;
 }>;
 
-/** How much grace an away seat still has, capped at one extension. */
-function graceLeft(seat: Seat): number {
-  return Math.min(GRACE_SECONDS, GRACE_BUDGET_SECONDS - seat.graceUsedSeconds);
+/** How much grace an away seat still has, capped at one extension (0 disables grace). */
+function graceLeft(seat: Seat, draft: Pick<Draft, "graceBudgetSeconds">): number {
+  const remaining = Math.max(0, draft.graceBudgetSeconds - seat.graceUsedSeconds);
+  return Math.min(GRACE_SECONDS, remaining);
 }
 
 const isDue = (at: Date | null, now: Date) => at !== null && at.getTime() <= now.getTime();
@@ -141,6 +141,12 @@ export function actFor(
   }
   const dealt = smartDeal(draft, seatNumber, context);
   if (dealt !== null) return dealt;
+
+  if (draft.style === "winston" && draft.winstonState !== null && draft.status === "drafting") {
+    if (draft.winstonState.activeSeat !== seatNumber) return null;
+    const taken = takePile(draft, seatNumber, context.now, true);
+    return taken.ok ? { draft: taken.value, card: null } : null;
+  }
 
   const pack = currentPack(draft, seatNumber);
   if (draft.status !== "drafting" || pack === null) return null;
@@ -229,7 +235,7 @@ export function runTimers(draft: Draft, context: StepContext, choose: ChooseCard
     const seat = overdueSeat(current, now);
     if (seat === null) break;
 
-    const grace = graceLeft(seat);
+    const grace = graceLeft(seat, current);
     if (isAway(seat, now) && grace > 0) {
       // From now, not from the old deadline: if the worker was stopped for a while, the old
       // deadline plus the grace could already be in the past.

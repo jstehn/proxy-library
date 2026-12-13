@@ -22,6 +22,7 @@ import {
   refOf,
   refreshDeadlines,
   reveal,
+  rochesterHolder,
   roundIsOver,
   seatAt,
   withAbilities,
@@ -241,7 +242,7 @@ function recordDraft(
       at: context.now,
       round: draft.round,
       random: how.random,
-      state: ability?.faceUp ? "faceUp" : "faceDown",
+      state: draft.style === "rochester" || ability?.faceUp ? "faceUp" : "faceDown",
       poolSeat: seatNumber,
       notes,
     },
@@ -366,7 +367,34 @@ function passPack(
   context: StepContext,
 ): Draft {
   const pack = draft.packs.find((each) => each.packNumber === packNumber);
-  if (pack === undefined || cardsLeft(pack) === 0) return draft;
+  if (pack === undefined) return draft;
+  if (draft.style === "rochester") {
+    if (cardsLeft(pack) === 0) {
+      const nextPack = draft.packs.find(
+        (each) => each.round === draft.round && each.queuePosition === -1 && cardsLeft(each) > 0,
+      );
+      if (nextPack === undefined) return draft;
+      return {
+        ...withPack(draft, nextPack.packNumber, (each) => ({
+          ...each,
+          holderSeat: rochesterHolder(each, draft.seats.length),
+          queuePosition: draft.sequence,
+        })),
+        sequence: draft.sequence + 1,
+      };
+    }
+    const destination = rochesterHolder(pack, draft.seats.length);
+    return {
+      ...withPack(draft, packNumber, (each) => ({
+        ...each,
+        holderSeat: destination,
+        queuePosition: draft.sequence,
+        lastPassedBy: fromSeat,
+      })),
+      sequence: draft.sequence + 1,
+    };
+  }
+  if (cardsLeft(pack) === 0) return draft;
   const dredgers = dredgerSeats(draft, context);
   let destination = passTarget(
     fromSeat,

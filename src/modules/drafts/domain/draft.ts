@@ -1,4 +1,5 @@
 import type { PrintingId, SetCode } from "@/modules/catalog";
+import type { ItemId } from "@/modules/inventory";
 import {
   type Brand,
   Cents,
@@ -15,6 +16,7 @@ import type {
   CannotKickHost,
   DraftFull,
   DraftNotOpen,
+  GraceBudgetInvalid,
   NotHost,
   NotSeated,
   SeatsInvalid,
@@ -41,8 +43,9 @@ export type DraftStatus = "lobby" | "drafting" | "dealing" | "finished" | "cance
 export type PickTimer =
   Readonly<{ kind: "off" }> | Readonly<{ kind: "on"; secondsPerPick: number }>;
 
-/** Where a seat's packs come from. Only the entry fee today; bringing your own packs comes later. */
-export type PackSource = Readonly<{ kind: "entryFee" }>;
+/** Where a seat's packs come from: paying the entry fee, or bringing unopened packs from inventory. */
+export type PackSource =
+  Readonly<{ kind: "entryFee" }> | Readonly<{ kind: "ownPacks"; itemIds: readonly ItemId[] }>;
 
 export type Seat = Readonly<{
   /**
@@ -200,6 +203,18 @@ export type CubeList = Readonly<{
   printings: readonly PrintingId[];
 }>;
 
+/** State of a 2-player Winston draft: one face-down stack and three piles. */
+export type WinstonState = Readonly<{
+  /** Face-down main stack (top card is index 0). */
+  stack: readonly CardRef[];
+  /** Three piles (0, 1, 2), each ordered oldest-to-newest. */
+  piles: readonly [readonly CardRef[], readonly CardRef[], readonly CardRef[]];
+  /** The seat whose turn it currently is. */
+  activeSeat: number;
+  /** The pile the active seat is currently viewing (0, 1, or 2). */
+  currentPileIndex: 0 | 1 | 2;
+}>;
+
 export type Draft = Readonly<{
   id: DraftId;
   hostId: UserId;
@@ -211,6 +226,12 @@ export type Draft = Readonly<{
   status: DraftStatus;
   maxSeats: number;
   timer: PickTimer;
+  /** Total grace seconds an away seat may use across the draft (0 disables grace). */
+  graceBudgetSeconds: number;
+  /** When true, pick timer scales down as fewer cards remain in the pack. */
+  shrinkingTimer: boolean;
+  /** Winston draft stack/piles/turn state; null for other draft styles. */
+  winstonState: WinstonState | null;
   /** What each seat pays to join, fixed when the draft is created. */
   entryFee: Cents;
   /** 0 in the lobby, then 1…packsPerPlayer. */
@@ -244,14 +265,19 @@ export const MAX_SEATS = 8;
 const MIN_PICK_SECONDS = 30;
 const MAX_PICK_SECONDS = 300;
 export const DEFAULT_PICK_SECONDS = 90;
+export const MIN_GRACE_BUDGET_SECONDS = 0;
+export const MAX_GRACE_BUDGET_SECONDS = 1800;
+export const DEFAULT_GRACE_BUDGET_SECONDS = 300;
+const MIN_SHRINKING_PICK_SECONDS = 10;
+const FULL_PACK_CARDS = 15;
 
 export function checkSeats(
   maxSeats: number,
   style: DraftStyleName = "booster",
 ): Result<number, SeatsInvalid> {
-  const minimum = DRAFT_STYLES[style].minSeats;
-  if (!Number.isInteger(maxSeats) || maxSeats < minimum || maxSeats > MAX_SEATS) {
-    return err({ kind: "SeatsInvalid", minimum, maximum: MAX_SEATS });
+  const { minSeats: minimum, maxSeats: maximum } = DRAFT_STYLES[style];
+  if (!Number.isInteger(maxSeats) || maxSeats < minimum || maxSeats > maximum) {
+    return err({ kind: "SeatsInvalid", minimum, maximum });
   }
   return ok(maxSeats);
 }
@@ -269,20 +295,52 @@ export function checkTimer(secondsPerPick: number | null): Result<PickTimer, Tim
   return ok({ kind: "on", secondsPerPick });
 }
 
+/** Validates the host-set grace budget in seconds (0 disables grace). */
+export function checkGraceBudget(graceBudgetSeconds: number): Result<number, GraceBudgetInvalid> {
+  if (
+    !Number.isInteger(graceBudgetSeconds) ||
+    graceBudgetSeconds < MIN_GRACE_BUDGET_SECONDS ||
+    graceBudgetSeconds > MAX_GRACE_BUDGET_SECONDS
+  ) {
+    return err({
+      kind: "GraceBudgetInvalid",
+      minimum: MIN_GRACE_BUDGET_SECONDS,
+      maximum: MAX_GRACE_BUDGET_SECONDS,
+    });
+  }
+  return ok(graceBudgetSeconds);
+}
+
+/**
+ * How many seconds a seat gets for a pick from a pack with `cardsRemaining` cards left.
+ * When `shrinking` is true, scales linearly with `cardsRemaining / 15` down to a 10s floor,
+ * clamped to at most `baseSeconds`.
+ */
+export function pickSecondsFor(
+  baseSeconds: number,
+  cardsRemaining: number,
+  shrinking: boolean,
+): number {
+  if (!shrinking) return baseSeconds;
+  const scaled = Math.round((baseSeconds * cardsRemaining) / FULL_PACK_CARDS);
+  return Math.min(baseSeconds, Math.max(MIN_SHRINKING_PICK_SECONDS, scaled));
+}
+
 function newSeat(
   userId: UserId,
   seatNumber: number,
   fee: Cents,
   now: Date,
   botNumber: number | null = null,
+  packSource: PackSource = { kind: "entryFee" },
 ): Seat {
   return {
     userId,
     botNumber,
     seatNumber,
-    feePaid: fee,
+    feePaid: packSource.kind === "ownPacks" ? Cents.of(0) : fee,
     joinedAt: now,
-    packSource: { kind: "entryFee" },
+    packSource,
     deadline: null,
     deadlinePack: null,
     deadlinePick: null,
@@ -293,7 +351,7 @@ function newSeat(
   };
 }
 
-/** A new lobby with the host already seated (they paid the fee too). */
+/** A new lobby with the host already seated (they paid the fee or reserved their own packs). */
 export function newDraft(input: {
   hostId: UserId;
   style?: DraftStyleName;
@@ -302,7 +360,10 @@ export function newDraft(input: {
   boosterType: string;
   maxSeats: number;
   timer: PickTimer;
+  graceBudgetSeconds?: number;
+  shrinkingTimer?: boolean;
   entryFee: Cents;
+  hostPackSource?: PackSource;
   now: Date;
 }): NewDraft {
   return {
@@ -314,10 +375,13 @@ export function newDraft(input: {
     status: "lobby",
     maxSeats: input.maxSeats,
     timer: input.timer,
+    graceBudgetSeconds: input.graceBudgetSeconds ?? DEFAULT_GRACE_BUDGET_SECONDS,
+    shrinkingTimer: input.shrinkingTimer ?? false,
+    winstonState: null,
     entryFee: input.entryFee,
     round: 0,
     sequence: 0,
-    seats: [newSeat(input.hostId, 0, input.entryFee, input.now)],
+    seats: [newSeat(input.hostId, 0, input.entryFee, input.now, null, input.hostPackSource)],
     packs: [],
     basicsHandedOut: [],
     watches: [],
@@ -353,11 +417,12 @@ export function isUnfinished(draft: Pick<Draft, "status">): boolean {
   return draft.status === "lobby" || draft.status === "drafting" || draft.status === "dealing";
 }
 
-/** A player takes a seat. The caller has charged them `draft.entryFee`. */
+/** A player takes a seat. The caller has charged them `draft.entryFee` or reserved their packs. */
 export function joinDraft(
   draft: Draft,
   userId: UserId,
   now: Date,
+  packSource: PackSource = { kind: "entryFee" },
 ): Result<Draft, DraftNotOpen | DraftFull> {
   if (draft.status !== "lobby") return err({ kind: "DraftNotOpen" });
   if (seatOf(draft, userId) !== null) return ok(draft); // already here: nothing to do
@@ -366,7 +431,10 @@ export function joinDraft(
   }
   return ok({
     ...draft,
-    seats: [...draft.seats, newSeat(userId, nextSeatNumber(draft), draft.entryFee, now)],
+    seats: [
+      ...draft.seats,
+      newSeat(userId, nextSeatNumber(draft), draft.entryFee, now, null, packSource),
+    ],
     version: draft.version + 1,
   });
 }
@@ -374,14 +442,23 @@ export function joinDraft(
 /** Money to give back when a lobby shrinks or closes (rule 2). */
 export type Refund = Readonly<{ userId: UserId; amount: Cents }>;
 
+function ownPackIdsOf(seats: readonly Seat[]): ItemId[] {
+  return seats.flatMap((seat) =>
+    seat.packSource.kind === "ownPacks" ? [...seat.packSource.itemIds] : [],
+  );
+}
+
 /**
- * A player leaves a lobby and gets their fee back. When the host leaves, the lobby closes and
- * everyone is refunded.
+ * A player leaves a lobby and gets their fee (or reserved packs) back. When the host leaves, the
+ * lobby closes and everyone is refunded and has their packs released.
  */
 export function leaveDraft(
   draft: Draft,
   userId: UserId,
-): Result<{ draft: Draft; refunds: Refund[] }, DraftNotOpen | NotSeated> {
+): Result<
+  { draft: Draft; refunds: Refund[]; releasedPackIds: readonly ItemId[] },
+  DraftNotOpen | NotSeated
+> {
   const seat = seatOf(draft, userId);
   if (seat === null) return err({ kind: "NotSeated" });
   if (draft.status !== "lobby") return err({ kind: "DraftNotOpen" });
@@ -392,7 +469,11 @@ export function leaveDraft(
       totals.set(each.userId, Cents.add(totals.get(each.userId) ?? Cents.zero, each.feePaid));
     }
     const refunds = [...totals].map(([payer, amount]) => ({ userId: payer, amount }));
-    return ok({ draft: { ...draft, status: "cancelled", version: draft.version + 1 }, refunds });
+    return ok({
+      draft: { ...draft, status: "cancelled", version: draft.version + 1 },
+      refunds,
+      releasedPackIds: ownPackIdsOf(draft.seats),
+    });
   }
   return ok({
     draft: {
@@ -401,6 +482,7 @@ export function leaveDraft(
       version: draft.version + 1,
     },
     refunds: [{ userId, amount: seat.feePaid }],
+    releasedPackIds: ownPackIdsOf([seat]),
   });
 }
 
@@ -443,12 +525,15 @@ export function removeBot(
   });
 }
 
-/** The host removes a human player from the lobby, refunding their entry fee. */
+/** The host removes a human player from the lobby, refunding their entry fee or releasing packs. */
 export function kickPlayer(
   draft: Draft,
   hostId: UserId,
   targetSeatNumber: number,
-): Result<{ draft: Draft; refund: Refund }, NotHost | DraftNotOpen | NotSeated | CannotKickHost> {
+): Result<
+  { draft: Draft; refund: Refund; releasedPackIds: readonly ItemId[] },
+  NotHost | DraftNotOpen | NotSeated | CannotKickHost
+> {
   if (hostId !== draft.hostId) return err({ kind: "NotHost" });
   if (draft.status !== "lobby") return err({ kind: "DraftNotOpen" });
   const target = draft.seats.find((seat) => seat.seatNumber === targetSeatNumber);
@@ -461,6 +546,7 @@ export function kickPlayer(
       version: draft.version + 1,
     },
     refund: { userId: target.userId, amount: target.feePaid },
+    releasedPackIds: ownPackIdsOf([target]),
   });
 }
 
@@ -489,6 +575,29 @@ export type OpenedPack = Readonly<{
   cards: ReadonlyArray<{ printingId: PrintingId; finish: Finish }>;
 }>;
 
+/** Builds the table's packs from `opened[seat][round - 1]` with `queuePosition: -1`. */
+export function buildOpenedPacks(
+  seats: readonly Seat[],
+  opened: ReadonlyArray<ReadonlyArray<OpenedPack>>,
+  packsPerPlayer: number,
+): DraftPack[] {
+  const packs: DraftPack[] = [];
+  for (let round = 1; round <= packsPerPlayer; round += 1) {
+    seats.forEach((seat, seatIndex) => {
+      packs.push(
+        newPack(opened[seatIndex][round - 1], {
+          packNumber: (round - 1) * seats.length + seatIndex,
+          round,
+          seat: seat.seatNumber,
+          queuePosition: -1, // handed out when its round begins
+          addedBy: null,
+        }),
+      );
+    });
+  }
+  return packs;
+}
+
 /**
  * Starts the draft (rule 4). `opened[seat][round - 1]` is the pack that seat opens in that round,
  * with seats in `seatsInOrder` order, already without its basic lands; `handedOut` is where those
@@ -506,20 +615,7 @@ export function startDraft(
     throw new RangeError("startDraft needs one opened pack per seat per round");
   }
 
-  const packs: DraftPack[] = [];
-  for (let round = 1; round <= style.packsPerPlayer; round += 1) {
-    seats.forEach((seat, seatIndex) => {
-      packs.push(
-        newPack(opened[seatIndex][round - 1], {
-          packNumber: (round - 1) * seats.length + seatIndex,
-          round,
-          seat: seat.seatNumber,
-          queuePosition: -1, // handed out when its round begins
-          addedBy: null,
-        }),
-      );
-    });
-  }
+  const packs = buildOpenedPacks(seats, opened, style.packsPerPlayer);
 
   if (!style.drafted) return openSealedPools(draft, seats, packs, now, handedOut);
 
@@ -659,9 +755,38 @@ export function newPack(
 export const cardsLeft = (pack: DraftPack) =>
   pack.cards.filter((card) => card.pick === null).length;
 
-/** Puts a round's packs in front of the players who opened them. */
+/**
+ * Whose turn it is to pick next from a Rochester center pack: snake order starting at
+ * `pack.openedBySeat` (0 → n-1 → n-1 → 0 for seat 0's pack).
+ */
+export function rochesterHolder(pack: DraftPack, seatCount: number): number {
+  const pickedCount = pack.cards.filter((card) => card.pick !== null).length;
+  const sweep = Math.floor(pickedCount / seatCount);
+  const offset = pickedCount % seatCount;
+  return sweep % 2 === 0
+    ? (pack.openedBySeat + offset) % seatCount
+    : (pack.openedBySeat + seatCount - 1 - offset) % seatCount;
+}
+
+/** Puts a round's packs in front of the players who opened them (or opens the first Rochester pack). */
 export function beginRound(draft: Draft, round: number): Draft {
   let sequence = draft.sequence;
+  if (draft.style === "rochester") {
+    let activated = false;
+    const packs = draft.packs.map((pack) => {
+      if (pack.round !== round) return pack;
+      if (!activated && cardsLeft(pack) > 0) {
+        activated = true;
+        return {
+          ...pack,
+          holderSeat: rochesterHolder(pack, draft.seats.length),
+          queuePosition: sequence++,
+        };
+      }
+      return { ...pack, queuePosition: -1 };
+    });
+    return { ...draft, round, sequence, packs };
+  }
   const packs = draft.packs.map((pack) =>
     pack.round === round ? { ...pack, queuePosition: sequence++ } : pack,
   );
@@ -690,7 +815,11 @@ export function queueOf(draft: Draft, seatNumber: number): DraftPack[] {
   const held = draft.seats.find((seat) => seat.seatNumber === seatNumber)?.abilities.turn;
   return draft.packs
     .filter(
-      (pack) => pack.round === draft.round && pack.holderSeat === seatNumber && cardsLeft(pack) > 0,
+      (pack) =>
+        pack.round === draft.round &&
+        pack.holderSeat === seatNumber &&
+        (draft.style !== "rochester" || pack.queuePosition >= 0) &&
+        cardsLeft(pack) > 0,
     )
     .sort(
       // A pack the seat is in the middle of a turn with stays in front.
@@ -800,6 +929,7 @@ export function refreshDeadlines(
 ): Draft {
   const timer = draft.timer;
   const later = (seconds: number) => new Date(now.getTime() + seconds * 1000);
+  const winston = draft.style === "winston" ? draft.winstonState : null;
   const seats = draft.seats.map((seat): Seat => {
     const front = currentPack(draft, seat.seatNumber);
     const picks = draftedBy(draft, seat.seatNumber).length;
@@ -814,13 +944,32 @@ export function refreshDeadlines(
         deadlinePick: null,
         promptDeadline: null,
       };
+    } else if (winston !== null) {
+      if (draft.status !== "drafting" || winston.activeSeat !== seat.seatNumber) {
+        next = { ...next, deadline: null, deadlinePack: null, deadlinePick: null };
+      } else {
+        const marker = -(winston.currentPileIndex + 1);
+        if (seat.deadlinePack !== marker || seat.deadlinePick !== picks) {
+          next = {
+            ...next,
+            deadline: later(timer.secondsPerPick),
+            deadlinePack: marker,
+            deadlinePick: picks,
+          };
+        }
+      }
+      next = { ...next, promptDeadline: null };
     } else {
       if (front === null && seat.abilities.awaitingChoices === null) {
         next = { ...next, deadline: null, deadlinePack: null, deadlinePick: null };
       } else if (seat.deadlinePack !== (front?.packNumber ?? -1) || seat.deadlinePick !== picks) {
+        const seconds =
+          front === null
+            ? timer.secondsPerPick
+            : pickSecondsFor(timer.secondsPerPick, cardsLeft(front), draft.shrinkingTimer);
         next = {
           ...next,
-          deadline: later(timer.secondsPerPick),
+          deadline: later(seconds),
           deadlinePack: front?.packNumber ?? -1,
           deadlinePick: picks,
         };

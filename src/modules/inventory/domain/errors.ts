@@ -1,6 +1,12 @@
 // Every expected failure in the inventory module.
 export type ItemNotFound = Readonly<{ kind: "ItemNotFound" }>;
 export type AlreadyOpened = Readonly<{ kind: "AlreadyOpened" }>;
+/** Held by an open draft lobby (BYOP): can't be opened or reserved again until released. */
+export type ItemReserved = Readonly<{ kind: "ItemReserved" }>;
+/** Not reserved by the given reference, so it can't be released by it. */
+export type ItemNotReserved = Readonly<{ kind: "ItemNotReserved" }>;
+/** A pack doesn't match the set or booster type a draft needs. */
+export type PackMismatch = Readonly<{ kind: "PackMismatch" }>;
 /** A pack whose booster recipe is gone from the catalog. */
 export type BoosterUnavailable = Readonly<{ kind: "BoosterUnavailable" }>;
 /** A deck whose deck list is gone from the catalog. */

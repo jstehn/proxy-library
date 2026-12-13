@@ -2,7 +2,7 @@ import { testActor } from "@/modules/accounts/testing/actors";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "@/modules/accounts";
 import { isNotable } from "@/modules/activity";
-import { SealedProductId } from "@/modules/catalog";
+import { SealedProductId, SetCode } from "@/modules/catalog";
 import { inMemoryEventRecorder } from "@/modules/activity/testing/fakes";
 import { inMemoryCollectionRepository } from "@/modules/collection/game/testing/fakes";
 import { inMemoryBoosterSource } from "@/modules/packs/testing/fakes";
@@ -18,6 +18,11 @@ import {
   sampleProduct,
 } from "../testing/fakes";
 import { makeInventory } from "./make-inventory";
+import {
+  openPackForDraft,
+  releasePacksForDraft,
+  reservePacksForDraft,
+} from "./open-pack-for-draft";
 import { receiveItems } from "./receive-items";
 
 function actor(id: string): Actor {
@@ -260,5 +265,82 @@ describe("nothing inside (found with real data: an empty precon)", () => {
     expect(await inventory.openItem(jack, unpacked.value.children[2].id)).toEqual(
       err({ kind: "NothingInside" }),
     );
+  });
+});
+
+describe("reserving and releasing packs for drafts (#91)", () => {
+  it("reserves matching packs, blocks normal opening, opens for the reserving draft, and releases cleanly", async () => {
+    const packs = await give("pack", 3);
+    const ids = packs.map((pack) => pack.id);
+    const reserved = await reservePacksForDraft(services, {
+      ownerId: jack.userId,
+      itemIds: ids,
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      reservedRef: "draft:42",
+    });
+    expect(reserved.ok).toBe(true);
+    expect(items.itemsOf(jack.userId).every((item) => item.status === "reserved")).toBe(true);
+
+    // Normal inventory opening rejects reserved items.
+    expect(await inventory.openItem(jack, ids[0])).toEqual(err({ kind: "ItemReserved" }));
+    // Opening for a different draft ref also rejects.
+    expect(
+      await openPackForDraft(services, {
+        ownerId: jack.userId,
+        itemId: ids[0],
+        seed: "seed-wrong",
+        now,
+        reservedRef: "draft:99",
+      }),
+    ).toEqual(err({ kind: "ItemReserved" }));
+
+    // Opening for the reserving draft succeeds and clears reservedRef.
+    const opened = await openPackForDraft(services, {
+      ownerId: jack.userId,
+      itemId: ids[0],
+      seed: "seed-draft",
+      now,
+      reservedRef: "draft:42",
+    });
+    expect(opened.ok).toBe(true);
+    expect(items.itemsOf(jack.userId)[0]).toMatchObject({ status: "opened", reservedRef: null });
+
+    // Releasing the remaining two returns them to unopened so normal opening works again.
+    await releasePacksForDraft(services, { itemIds: ids.slice(1), reservedRef: "draft:42" });
+    expect(items.itemsOf(jack.userId)[1]).toMatchObject({ status: "unopened", reservedRef: null });
+    expect((await inventory.openItem(jack, ids[1])).ok).toBe(true);
+  });
+
+  it("rejects mismatched set/booster, non-packs, and duplicate ids", async () => {
+    const [pack] = await give("pack", 1);
+    const [box] = await give("box", 1);
+    expect(
+      await reservePacksForDraft(services, {
+        ownerId: jack.userId,
+        itemIds: [pack.id],
+        setCode: SetCode.of("BLB"),
+        boosterType: "play",
+        reservedRef: "draft:1",
+      }),
+    ).toEqual(err({ kind: "PackMismatch" }));
+    expect(
+      await reservePacksForDraft(services, {
+        ownerId: jack.userId,
+        itemIds: [box.id],
+        setCode: SetCode.of("TST"),
+        boosterType: "play",
+        reservedRef: "draft:1",
+      }),
+    ).toEqual(err({ kind: "NotAPack" }));
+    expect(
+      await reservePacksForDraft(services, {
+        ownerId: jack.userId,
+        itemIds: [pack.id, pack.id],
+        setCode: SetCode.of("TST"),
+        boosterType: "play",
+        reservedRef: "draft:1",
+      }),
+    ).toEqual(err({ kind: "ItemNotFound" }));
   });
 });

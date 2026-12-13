@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { UserId } from "@/shared/kernel";
 import { NO_RNG, samplePacks, sampleLobby, START } from "../testing/samples";
-import { addBot, currentPack, poolOf, queueOf, startDraft, type Draft } from "./draft";
+import {
+  DEFAULT_GRACE_BUDGET_SECONDS,
+  addBot,
+  currentPack,
+  pickSecondsFor,
+  poolOf,
+  queueOf,
+  startDraft,
+  type Draft,
+} from "./draft";
 import { applyPick } from "./steps";
 import {
-  GRACE_BUDGET_SECONDS,
   GRACE_SECONDS,
   isAway,
   markPresence,
@@ -112,8 +120,8 @@ describe("runTimers (rule 10)", () => {
     expect(extensionsForAlice).toEqual([
       GRACE_SECONDS,
       2 * GRACE_SECONDS,
-      GRACE_BUDGET_SECONDS,
-      GRACE_BUDGET_SECONDS,
+      DEFAULT_GRACE_BUDGET_SECONDS,
+      DEFAULT_GRACE_BUDGET_SECONDS,
     ]);
     expect(poolOf(draft, 0)).toHaveLength(1);
     expect(poolOf(draft, 0)[0].pick?.auto).toBe(true);
@@ -149,5 +157,69 @@ describe("runBots (rule 16)", () => {
     // A bot is never away, however long since anyone heard from it.
     const bots = draft.seats.filter((seat) => seat.botNumber !== null);
     expect(bots.some((seat) => isAway(seat, at(9_999)))).toBe(false);
+  });
+});
+
+describe("shrinking pick timer and host-set grace (#95)", () => {
+  it("scales pick seconds with cards remaining down to a 10s floor and never above baseSeconds", () => {
+    expect(pickSecondsFor(90, 15, false)).toBe(90);
+    expect(pickSecondsFor(90, 3, false)).toBe(90);
+    expect(pickSecondsFor(90, 15, true)).toBe(90);
+    expect(pickSecondsFor(90, 18, true)).toBe(90);
+    expect(pickSecondsFor(90, 10, true)).toBe(60);
+    expect(pickSecondsFor(90, 5, true)).toBe(30);
+    expect(pickSecondsFor(90, 3, true)).toBe(18);
+    expect(pickSecondsFor(90, 1, true)).toBe(10);
+    expect(pickSecondsFor(30, 1, true)).toBe(10);
+  });
+
+  it("applies shrinking pick deadlines in refreshDeadlines when shrinkingTimer is true", () => {
+    const lobby: Draft = {
+      ...sampleLobby(["alice", "bob"], { timer: { kind: "on", secondsPerPick: 90 } }),
+      shrinkingTimer: true,
+    };
+    // 3-card packs: pickSecondsFor(90, 3, true) = 18s.
+    const draft = startDraft(lobby, samplePacks(2, 3, 3), at(0));
+    expect(draft.seats.map((seat) => seat.deadline)).toEqual([at(18), at(18)]);
+  });
+
+  it("disables grace when graceBudgetSeconds is 0 and respects a custom budget", () => {
+    const noGraceLobby: Draft = {
+      ...sampleLobby(["alice", "bob"], { timer: { kind: "on", secondsPerPick: 90 } }),
+      graceBudgetSeconds: 0,
+    };
+    const noGraceDraft = markPresence(
+      startDraft(noGraceLobby, samplePacks(2, 3, 3), at(0)),
+      bob,
+      true,
+      at(80),
+    );
+    const noGraceOutcome = runTimers(noGraceDraft, contextAtSeconds(90), lastCard);
+    expect(noGraceOutcome.extensions).toBe(0);
+    expect(noGraceOutcome.autoPicks.some((pick) => pick.seatNumber === 0)).toBe(true);
+
+    const shortGraceLobby: Draft = {
+      ...sampleLobby(["alice", "bob"], { timer: { kind: "on", secondsPerPick: 90 } }),
+      graceBudgetSeconds: 180,
+    };
+    let draft = markPresence(
+      startDraft(shortGraceLobby, samplePacks(2, 3, 3), at(0)),
+      bob,
+      true,
+      at(0),
+    );
+    let now = 90;
+    const used: number[] = [];
+    for (let step = 0; step < 3; step += 1) {
+      draft = markPresence(draft, bob, true, at(now));
+      const outcome = runTimers(draft, contextAtSeconds(now), lastCard);
+      draft = outcome.draft;
+      used.push(draft.seats[0].graceUsedSeconds);
+      if (draft.seats[0].deadline === null) break;
+      now = (draft.seats[0].deadline.getTime() - START.getTime()) / 1000;
+    }
+    // 120 + 60 = 180 seconds of grace, then auto-picked.
+    expect(used).toEqual([120, 180, 180]);
+    expect(poolOf(draft, 0)).toHaveLength(1);
   });
 });

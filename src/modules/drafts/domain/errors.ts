@@ -20,6 +20,15 @@ export type NotAway = Readonly<{ kind: "NotAway" }>;
 export type NothingToPick = Readonly<{ kind: "NothingToPick" }>;
 export type SeatsInvalid = Readonly<{ kind: "SeatsInvalid"; minimum: number; maximum: number }>;
 export type TimerInvalid = Readonly<{ kind: "TimerInvalid"; minimum: number; maximum: number }>;
+export type GraceBudgetInvalid = Readonly<{
+  kind: "GraceBudgetInvalid";
+  minimum: number;
+  maximum: number;
+}>;
+/** Bringing your own packs failed: wrong count, not owned, already reserved/opened, or wrong set. */
+export type OwnPacksInvalid = Readonly<{ kind: "OwnPacksInvalid"; reason: string }>;
+/** It is another player's turn (Winston draft). */
+export type NotYourTurn = Readonly<{ kind: "NotYourTurn" }>;
 /** Not a booster you can draft (collector boosters, a set that isn't enabled, …). */
 export type BoosterNotDraftable = Readonly<{ kind: "BoosterNotDraftable" }>;
 /** The store has no price for this booster, so there's no entry fee to charge. */

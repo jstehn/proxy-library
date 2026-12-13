@@ -20,6 +20,7 @@ import type {
   BoosterUnavailable,
   DeckUnavailable,
   ItemNotFound,
+  ItemReserved,
   NothingInside,
   ProductUnavailable,
 } from "../domain/errors";
@@ -50,6 +51,7 @@ export type Opening =
 export type OpenItemError =
   | ItemNotFound
   | AlreadyOpened
+  | ItemReserved
   | BoosterUnavailable
   | DeckUnavailable
   | ProductUnavailable

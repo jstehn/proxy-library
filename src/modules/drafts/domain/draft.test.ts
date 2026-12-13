@@ -21,6 +21,7 @@ import {
   type Draft,
 } from "./draft";
 import { applyPick } from "./steps";
+import { visibleTo } from "./visibility";
 import { passTarget } from "./style";
 
 const at = (seconds: number) => new Date(START.getTime() + seconds * 1000);
@@ -383,5 +384,65 @@ describe("cube drafts (design doc 77)", () => {
     const started = startDraft(lobby, dealCube(cube(90), 2, seededRng("x"), "x"), at(60));
     expect(started.status).toBe("drafting");
     expect(currentPack(started, 0)?.cards).toHaveLength(15);
+  });
+});
+
+describe("Rochester draft (#92)", () => {
+  it("opens one center pack at a time, snakes 0->n-1->n-1->0, and keeps pack and picks public", () => {
+    const lobby = sampleLobby(["alice", "bob", "carol"], { style: "rochester" });
+    // 3 players x 3 rounds x 6 cards per pack.
+    let draft = startDraft(lobby, samplePacks(3, 3, 6), at(60));
+    expect(draft.status).toBe("drafting");
+
+    // Only seat 0 has the first pack in front of them; seats 1 and 2 wait.
+    expect(currentPack(draft, 0)?.packNumber).toBe(0);
+    expect(currentPack(draft, 1)).toBeNull();
+    expect(currentPack(draft, 2)).toBeNull();
+
+    // Everyone (including waiting players and spectators) sees the face-up center pack.
+    const spectator = visibleTo(draft, null, {
+      now: at(60),
+      cards: () => undefined,
+      rng: seededRng("r"),
+    });
+    expect(spectator.rochesterPack?.packNumber).toBe(0);
+    expect(spectator.rochesterPack?.activeSeat).toBe(0);
+    expect(spectator.rochesterPack?.cards).toHaveLength(6);
+
+    // Pick all 6 cards of pack 0 and verify exact snake order: 0, 1, 2, 2, 1, 0.
+    const pickOrder: number[] = [];
+    for (let step = 0; step < 6; step += 1) {
+      const activeSeat = draft.seats.find((seat) => currentPack(draft, seat.seatNumber) !== null);
+      if (activeSeat === undefined) throw new Error("expected an active seat");
+      pickOrder.push(activeSeat.seatNumber);
+      const pack = currentPack(draft, activeSeat.seatNumber);
+      if (pack === null) throw new Error("expected center pack");
+      const firstOpen = pack.cards.find((card) => card.pick === null);
+      if (firstOpen === undefined) throw new Error("expected an unpicked card");
+      draft = unwrap(
+        applyPick(
+          draft,
+          {
+            seatNumber: activeSeat.seatNumber,
+            packNumber: pack.packNumber,
+            slot: firstOpen.slot,
+            auto: false,
+          },
+          at(61 + step),
+        ),
+      ).draft;
+    }
+    expect(pickOrder).toEqual([0, 1, 2, 2, 1, 0]);
+
+    // Every pick is faceUp (public in visibleTo).
+    const afterPackZero = visibleTo(draft, null, {
+      now: at(70),
+      cards: () => undefined,
+      rng: seededRng("r"),
+    });
+    expect(afterPackZero.seats.map((seat) => seat.faceUp.length)).toEqual([2, 2, 2]);
+    // Pack 1 (opened by seat 1) is now active in the center.
+    expect(afterPackZero.rochesterPack?.packNumber).toBe(1);
+    expect(afterPackZero.rochesterPack?.activeSeat).toBe(1);
   });
 });

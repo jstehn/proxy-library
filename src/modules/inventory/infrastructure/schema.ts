@@ -30,7 +30,8 @@ export const sealedItems = pgTable(
     deckName: text("deck_name"),
     name: text("name").notNull(),
     parentId: bigint("parent_id", { mode: "number" }).references((): AnyPgColumn => sealedItems.id),
-    status: text("status").notNull(), // "unopened" | "opened"
+    status: text("status").notNull(), // "unopened" | "reserved" | "opened"
+    reservedRef: text("reserved_ref"),
     origin: text("origin").notNull(), // "purchase" | "unpacked"
     acquiredAt: timestamptz("acquired_at").notNull(),
     openedAt: timestamptz("opened_at"),
@@ -43,7 +44,11 @@ export const sealedItems = pgTable(
     index("sealed_items_parent_idx")
       .on(table.parentId)
       .where(sql`${table.parentId} is not null`),
-    check("sealed_items_status_known", sql`${table.status} in ('unopened', 'opened')`),
+    check("sealed_items_status_known", sql`${table.status} in ('unopened', 'reserved', 'opened')`),
+    check(
+      "sealed_items_reserved_ref",
+      sql`(${table.status} = 'reserved') = (${table.reservedRef} is not null)`,
+    ),
     check("sealed_items_origin_known", sql`${table.origin} in ('purchase', 'unpacked')`),
     // Exactly the columns each kind needs (design doc 06, section 8).
     check(

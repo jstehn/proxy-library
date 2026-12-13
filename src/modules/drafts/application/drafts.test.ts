@@ -677,3 +677,144 @@ describe("cube drafts (design doc 77)", () => {
     expect(deck?.name).toBe("Garage Cube cube draft, 2 Oct");
   });
 });
+
+describe("bring your own packs (#91)", () => {
+  async function givePacks(player: Actor, count: number, setCode = "TST", boosterType = "play") {
+    return services.items.add({
+      ownerId: player.userId,
+      items: Array.from({ length: count }, (_, index) => ({
+        content: { kind: "pack" as const, setCode: SetCode.of(setCode), boosterType },
+        name: `${setCode} Pack ${index + 1}`,
+        productId: null,
+      })),
+      origin: "purchase",
+      parentId: null,
+      at: START,
+    });
+  }
+
+  it("reserves packs on create/join with zero fee, releases on kick/leave/reset, and opens on start", async () => {
+    const alicePacks = await givePacks(alice, 3);
+    const bobPacks = await givePacks(bob, 3);
+    const carolPacks = await givePacks(carol, 3);
+
+    const created = await drafts.createDraft(alice, {
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 4,
+      secondsPerPick: 90,
+      graceBudgetSeconds: 120,
+      shrinkingTimer: true,
+      packItemIds: alicePacks.map((pack) => pack.id),
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+
+    // Host paid $0 and packs are reserved for this draft.
+    expect(await balance(alice)).toBe(5000);
+    expect(draftOf(draftId).graceBudgetSeconds).toBe(120);
+    expect(draftOf(draftId).shrinkingTimer).toBe(true);
+    for (const pack of alicePacks) {
+      expect(await services.items.lock(pack.id)).toMatchObject({
+        status: "reserved",
+        reservedRef: `draft:${draftId}`,
+      });
+    }
+
+    // Bob and Carol join with their own packs (free).
+    expect(
+      (await drafts.joinDraft(bob, draftId, { packItemIds: bobPacks.map((pack) => pack.id) })).ok,
+    ).toBe(true);
+    expect(
+      (await drafts.joinDraft(carol, draftId, { packItemIds: carolPacks.map((pack) => pack.id) }))
+        .ok,
+    ).toBe(true);
+    expect(await balance(bob)).toBe(5000);
+
+    // Kicking Carol releases her packs back to unopened.
+    const carolSeat = draftOf(draftId).seats.find((seat) => seat.userId === carol.userId);
+    if (carolSeat === undefined) throw new Error("expected carol seat");
+    expect((await drafts.kickPlayer(alice, { draftId, seatNumber: carolSeat.seatNumber })).ok).toBe(
+      true,
+    );
+    for (const pack of carolPacks) {
+      expect(await services.items.lock(pack.id)).toMatchObject({
+        status: "unopened",
+        reservedRef: null,
+      });
+    }
+
+    // Starting the draft opens Alice's and Bob's reserved packs into the draft.
+    expect(await drafts.startDraft(alice, draftId)).toEqual({ ok: true, value: undefined });
+    for (const pack of [...alicePacks, ...bobPacks]) {
+      expect(await services.items.lock(pack.id)).toMatchObject({
+        status: "opened",
+        reservedRef: null,
+      });
+    }
+    expect(draftOf(draftId).status).toBe("drafting");
+  });
+
+  it("releases reserved packs on removeFromLobbies and rejects wrong pack count", async () => {
+    const alicePacks = await givePacks(alice, 3);
+    const created = await drafts.createDraft(alice, {
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 4,
+      secondsPerPick: 90,
+      packItemIds: alicePacks.map((pack) => pack.id),
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+
+    await removeFromLobbies(services, alice.userId, START);
+    for (const pack of alicePacks) {
+      expect(await services.items.lock(pack.id)).toMatchObject({
+        status: "unopened",
+        reservedRef: null,
+      });
+    }
+
+    const wrongCount = await drafts.createDraft(alice, {
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 4,
+      secondsPerPick: 90,
+      packItemIds: alicePacks.slice(0, 2).map((pack) => pack.id),
+    });
+    expect(wrongCount.ok).toBe(false);
+    if (!wrongCount.ok) expect(wrongCount.error.kind).toBe("OwnPacksInvalid");
+  });
+});
+
+describe("Winston draft use cases (#92)", () => {
+  it("runs a full 2-player Winston draft through takeWinstonPile and passWinstonPile", async () => {
+    const created = await drafts.createDraft(alice, {
+      style: "winston",
+      setCode: SetCode.of("TST"),
+      boosterType: "play",
+      maxSeats: 2,
+      secondsPerPick: 90,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+    expect((await drafts.joinDraft(bob, draftId)).ok).toBe(true);
+    expect((await drafts.startDraft(alice, draftId)).ok).toBe(true);
+    expect(draftOf(draftId).winstonState).not.toBeNull();
+
+    // Alice passes Pile 1, then takes Pile 2.
+    expect((await drafts.passWinstonPile(alice, draftId)).ok).toBe(true);
+    expect((await drafts.takeWinstonPile(alice, draftId)).ok).toBe(true);
+    expect(draftOf(draftId).winstonState?.activeSeat).toBe(1);
+
+    // Take piles until finished.
+    let guard = 0;
+    while (draftOf(draftId).status === "drafting" && guard < 200) {
+      guard += 1;
+      const activeSeat = draftOf(draftId).winstonState?.activeSeat ?? 0;
+      const currentActor = activeSeat === 0 ? alice : bob;
+      const taken = await drafts.takeWinstonPile(currentActor, draftId);
+      if (!taken.ok) throw new Error(taken.error.kind);
+    }
+    expect(draftOf(draftId).status).toBe("finished");
+  });
+});

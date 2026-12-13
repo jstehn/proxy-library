@@ -75,6 +75,7 @@ describe("openTransition (rule 5)", () => {
     productId: SAMPLE_PRODUCTS.box.id,
     parentId: null,
     status: "unopened",
+    reservedRef: null,
     origin: "purchase",
     acquiredAt: now,
     openedAt: null,

@@ -27,6 +27,8 @@ export type DraftSummary = Readonly<{
   maxSeats: number;
   entryFee: Cents;
   secondsPerPick: number | null;
+  graceBudgetSeconds: number;
+  shrinkingTimer: boolean;
   createdAt: string;
   finishedAt: string | null;
   youAreSeated: boolean;
@@ -47,6 +49,8 @@ type SummaryRow = {
   max_seats: number;
   entry_fee_cents: number;
   seconds_per_pick: number | null;
+  grace_budget_seconds: number;
+  shrinking_timer: boolean;
   created_at: Date;
   finished_at: Date | null;
   seated: boolean;
@@ -56,7 +60,8 @@ type SummaryRow = {
 const SUMMARY_COLUMNS = (userId: UserId) => sql`
   d.id, d.set_code, coalesce(s.name, d.cube->>'name') as set_name,
   coalesce(s.keyrune_code, '') as keyrune_code, d.booster_type, d.style, d.status,
-  h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick, d.created_at,
+  h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick,
+  d.grace_budget_seconds, d.shrinking_timer, d.created_at,
   d.finished_at,
   (select count(*)::int from draft_seats x where x.draft_id = d.id) as seats,
   exists (select 1 from draft_seats x
@@ -78,6 +83,8 @@ function toSummary(row: SummaryRow): DraftSummary {
     maxSeats: row.max_seats,
     entryFee: Cents.of(Number(row.entry_fee_cents)),
     secondsPerPick: row.seconds_per_pick,
+    graceBudgetSeconds: row.grace_budget_seconds,
+    shrinkingTimer: row.shrinking_timer,
     createdAt: new Date(row.created_at).toISOString(),
     finishedAt: row.finished_at === null ? null : new Date(row.finished_at).toISOString(),
     youAreSeated: row.seated,
@@ -191,6 +198,7 @@ export type SeatView = Readonly<{
   botNumber: number | null;
   isHost: boolean;
   isYou: boolean;
+  packSource: "entryFee" | "ownPacks";
   /** Packs waiting in front of this seat this round. */
   waiting: number;
   picks: number;
@@ -222,6 +230,8 @@ export type DraftView = Readonly<{
   maxSeats: number;
   entryFee: Cents;
   secondsPerPick: number | null;
+  graceBudgetSeconds: number;
+  shrinkingTimer: boolean;
   round: number;
   packsPerPlayer: number;
   passDirection: "left" | "right";
@@ -253,6 +263,8 @@ export async function view(
     max_seats: number;
     entry_fee_cents: number;
     seconds_per_pick: number | null;
+    grace_budget_seconds: number;
+    shrinking_timer: boolean;
     round: number;
     style: string;
     version: number;
@@ -261,7 +273,7 @@ export async function view(
     select d.id, d.set_code, coalesce(s.name, d.cube->>'name') as set_name,
            coalesce(s.keyrune_code, '') as keyrune_code, d.booster_type, d.status,
            d.host_id, h.name as host_name, d.max_seats, d.entry_fee_cents, d.seconds_per_pick,
-           d.round, d.style, d.version,
+           d.grace_budget_seconds, d.shrinking_timer, d.round, d.style, d.version,
            case when d.cube is null
                 then exists (select 1 from limited_ratings r
                               where r.set_code = d.set_code
@@ -285,6 +297,7 @@ export async function view(
     bot_number: number;
     user_id: string;
     name: string;
+    pack_source: string;
     deadline: Date | null;
     last_seen_at: Date | null;
     deck_id: number | null;
@@ -293,7 +306,7 @@ export async function view(
   }>(sql`
     select x.seat_number, x.bot_number, x.user_id,
            case when x.bot_number = 0 then u.name else 'Bot ' || x.bot_number end as name,
-           x.deadline, x.last_seen_at, x.deck_id,
+           x.pack_source, x.deadline, x.last_seen_at, x.deck_id,
            (select count(*)::int
               from draft_packs p
              where p.draft_id = x.draft_id and p.round = ${draft.round}
@@ -325,6 +338,8 @@ export async function view(
     maxSeats: draft.max_seats,
     entryFee: Cents.of(Number(draft.entry_fee_cents)),
     secondsPerPick: draft.seconds_per_pick,
+    graceBudgetSeconds: draft.grace_budget_seconds,
+    shrinkingTimer: draft.shrinking_timer,
     round: draft.round,
     packsPerPlayer: style.packsPerPlayer,
     passDirection: style.passDirection(Math.max(1, draft.round)),
@@ -336,6 +351,7 @@ export async function view(
       botNumber: seat.bot_number === 0 ? null : seat.bot_number,
       isHost: seat.user_id === draft.host_id && seat.bot_number === 0,
       isYou: seat.user_id === userId && seat.bot_number === 0,
+      packSource: seat.pack_source === "ownPacks" ? "ownPacks" : "entryFee",
       waiting: draft.status === "drafting" ? seat.waiting : 0,
       picks: seat.picks,
       deadline: seat.deadline === null ? null : new Date(seat.deadline).toISOString(),

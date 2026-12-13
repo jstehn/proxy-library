@@ -31,6 +31,7 @@ export function inMemoryItemRepository() {
           ownerId: input.ownerId,
           parentId: input.parentId,
           status: "unopened",
+          reservedRef: null,
           origin: input.origin,
           acquiredAt: input.at,
           openedAt: null,
@@ -58,6 +59,26 @@ export function inMemoryItemRepository() {
       for (const { item, opening } of records) {
         items.set(item.id, item);
         openings.set(item.id, opening);
+      }
+    },
+    async markReserved(itemIds, reservedRef) {
+      for (const itemId of itemIds) {
+        const existing = items.get(itemId);
+        if (existing !== undefined) {
+          items.set(itemId, { ...existing, status: "reserved", reservedRef });
+        }
+      }
+    },
+    async releaseReserved(itemIds, reservedRef) {
+      for (const itemId of itemIds) {
+        const existing = items.get(itemId);
+        if (
+          existing !== undefined &&
+          existing.status === "reserved" &&
+          existing.reservedRef === reservedRef
+        ) {
+          items.set(itemId, { ...existing, status: "unopened", reservedRef: null });
+        }
       }
     },
     async removeAllOf(ownerId) {
