@@ -114,14 +114,6 @@ export function SelectedCard(props: {
               <Fact label="Binder/Box" value={props.realLocations.join(", ")} />
             )}
           </dl>
-          {selection.otherDecks > 0 &&
-            Array.isArray(props.otherDecks) &&
-            inDeck + props.otherDecks.reduce((sum, use) => sum + use.quantity, 0) >
-              selection.owned && (
-              <p className="text-warning-text font-medium">
-                Contested: used in {1 + props.otherDecks.length} decks (own {selection.owned})
-              </p>
-            )}
           {selection.otherDecks > 0 && (
             <OtherDecks
               uses={props.otherDecks}

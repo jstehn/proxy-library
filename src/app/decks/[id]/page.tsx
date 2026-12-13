@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { contestedLineSummary, EXPORTERS, FORMATS, listAndFingerprint } from "@/modules/decks";
+import { EXPORTERS, FORMATS, listAndFingerprint } from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
 import { Alert } from "@/ui/form";
 import { ManaStylesheet } from "@/ui/mtg/mana";
@@ -120,7 +120,6 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
     realLocations: Object.fromEntries(realLocationsMap),
   };
   const hasMaybeboard = view.lines.some((line) => line.board === "maybe");
-  const contestedCards = view.lines.filter((line) => contestedLineSummary(line) !== null);
   // The builder keeps the deck in its own state; a pasted list or new settings start it afresh.
   const builderKey = `${deck.format}|${deck.usesRealCards}|${deck.strictOwnership}|${deck.entries
     .map((entry) => `${entry.board}:${entry.oracleId}:${entry.quantity}:${entry.heading ?? ""}`)
@@ -223,18 +222,6 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
             {deck.strictOwnership ? "Allow shared copies" : "Reserve copies (strict mode)"}
           </Button>
         </form>
-        {contestedCards.length > 0 && (
-          <p className="text-warning-text text-xs">
-            Contested cards: {contestedCards.length}{" "}
-            {contestedCards.length === 1 ? "card is" : "cards are"} requested across multiple active
-            decks beyond what you own (
-            {contestedCards
-              .slice(0, 5)
-              .map((line) => line.name)
-              .join(", ")}
-            {contestedCards.length > 5 ? `, +${contestedCards.length - 5} more` : ""}).
-          </p>
-        )}
       </div>
       {typeof searchParams.error === "string" && <Alert tone="error">{searchParams.error}</Alert>}
       {typeof searchParams.imported === "string" && (
