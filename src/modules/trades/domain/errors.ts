@@ -9,6 +9,7 @@ export type AlreadyDecided = Readonly<{ kind: "AlreadyDecided"; status: TradeSta
 export type CannotTradeWithYourself = Readonly<{ kind: "CannotTradeWithYourself" }>;
 export type PlayerNotFound = Readonly<{ kind: "PlayerNotFound" }>;
 export type OfferInvalid = Readonly<{ kind: "OfferInvalid"; reason: string }>;
+export type TooManyOpenTrades = Readonly<{ kind: "TooManyOpenTrades"; max: number }>;
 
 /** What makes a trade impossible right now: someone no longer has the cards or the money. */
 export type Shortfall =

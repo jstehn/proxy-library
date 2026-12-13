@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 export const ACCOUNT_PATH = "/account";
 export const TOKENS_PATH = "/account/tokens";
 export const PROFILE_PATH = "/account/profile";
+export const NOTIFICATIONS_PATH = "/account/notifications";
 
 export function playerPath(usernameOrId: string): string {
   return `/players/${usernameOrId}`;
@@ -16,6 +17,10 @@ export function revalidateAccount(): void {
 
 export function revalidateTokens(): void {
   revalidatePath(TOKENS_PATH);
+}
+
+export function revalidateNotifications(): void {
+  revalidatePath(NOTIFICATIONS_PATH);
 }
 
 /** After a profile change: the player's page under both addresses, the form and the friends list. */

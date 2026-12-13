@@ -3,6 +3,9 @@ import { realSleep } from "@/shared/runtime";
 import type { WorkerContainer } from "../container";
 import { print } from "../print";
 import type { Command } from "./command";
+import { isTransientDatabaseError } from "./transient-db";
+
+export { isTransientDatabaseError };
 
 const logger = createLogger("worker.schedule");
 
@@ -13,53 +16,6 @@ const DEFAULT_DB_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000]
 const DEFAULT_NIGHTLY_RETRY_BACKOFF_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
 // Low-priority background batch size so newly enabled sets warm steadily without blocking syncs.
 const WARM_IMAGES_BATCH_LIMIT = 50;
-
-const TRANSIENT_NODE_CODES = new Set([
-  "ENOTFOUND",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "EPIPE",
-  "EAI_AGAIN",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-]);
-
-const TRANSIENT_PG_CODES = new Set([
-  "57P01", // admin_shutdown
-  "57P02", // crash_shutdown
-  "57P03", // cannot_connect_now (starting up / shutting down)
-  "08000", // connection_exception
-  "08003", // connection_does_not_exist
-  "08006", // connection_failure
-]);
-
-/**
- * True when an error (or its `.cause` chain, e.g. Drizzle wrapping `pg`) looks like Postgres
- * restarting or briefly unreachable during a host reboot rather than an application defect.
- */
-export function isTransientDatabaseError(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 6 && current !== null && current !== undefined; depth += 1) {
-    if (typeof current === "object") {
-      const code = "code" in current ? current.code : undefined;
-      if (
-        typeof code === "string" &&
-        (TRANSIENT_NODE_CODES.has(code) || TRANSIENT_PG_CODES.has(code))
-      ) {
-        return true;
-      }
-      const message = "message" in current ? current.message : undefined;
-      if (typeof message === "string" && message.includes("Connection terminated unexpectedly")) {
-        return true;
-      }
-      current = "cause" in current ? current.cause : undefined;
-    } else {
-      break;
-    }
-  }
-  return false;
-}
 
 type ScheduleTiming = Readonly<{
   sleep?: (milliseconds: number) => Promise<void>;
@@ -233,7 +189,7 @@ async function syncLoop(
   isStopping: () => boolean,
   timing: ScheduleTiming,
 ) {
-  const { catalog, store, manageErrors, clock } = container;
+  const { catalog, store, trades, notifications, manageErrors, clock } = container;
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
   const nightlyRetry = makeNightlyRetryTracker(timing);
@@ -329,6 +285,32 @@ async function syncLoop(
       { onFailure: "continue", isStopping, patience, sleep },
     );
     if (valueOutcome === "deferred") continue;
+    // Expire open trade proposals past their 7-day window.
+    const expireTradesOutcome = await runJob(
+      container,
+      "expire-trades",
+      async () => {
+        const expired = await trades.expireStaleTrades();
+        if (expired > 0) logger.info("expired stale trades", { expired });
+        return expired > 0;
+      },
+      { onFailure: "continue", isStopping, patience, sleep },
+    );
+    if (expireTradesOutcome === "deferred") continue;
+    // Send deduplicated outbound alerts for wishlist cards that dropped to or below target price.
+    const wishlistAlertsOutcome = await runJob(
+      container,
+      "wishlist-alerts",
+      async () => {
+        const report = await notifications.sendWishlistPriceAlerts();
+        if (report.alerted > 0 || report.failed > 0) {
+          logger.info("processed wishlist price alerts", report);
+        }
+        return report.alerted > 0;
+      },
+      { onFailure: "continue", isStopping, patience, sleep },
+    );
+    if (wishlistAlertsOutcome === "deferred") continue;
     // Error occurrences older than 30 days (design doc 78, invariant 7), at start and daily.
     if (clock.now().getTime() - lastPrunedAt >= DAY_MS) {
       const pruneOutcome = await runJob(

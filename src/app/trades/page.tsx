@@ -41,6 +41,12 @@ function TradeLine(props: {
       <span className="text-muted text-xs">
         {STATUS_LABELS[trade.status]} ·{" "}
         <LocalTime iso={trade.decidedAt ?? trade.createdAt} withTime />
+        {trade.status === "proposed" && trade.expiresAt !== null && (
+          <>
+            {" "}
+            · expires <LocalTime iso={trade.expiresAt} />
+          </>
+        )}
       </span>
     </li>
   );

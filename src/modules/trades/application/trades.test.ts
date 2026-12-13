@@ -5,13 +5,15 @@ import { inMemoryEventRecorder } from "@/modules/activity/testing/fakes";
 import { inMemoryCollectionRepository, sampleGain } from "@/modules/collection/game/testing/fakes";
 import { inMemoryWalletServices } from "@/modules/wallet/testing/fakes";
 import { Cents, err, UserId } from "@/shared/kernel";
-import { fixedClock, inMemoryUnitOfWork } from "@/shared/kernel/testing";
+import { inMemoryUnitOfWork } from "@/shared/kernel/testing";
 import {
   holdingsFrom,
   inMemoryTradePlayers,
   inMemoryTradeRepository,
   tradeCard,
 } from "../testing/fakes";
+import { MAX_OPEN_PROPOSALS, TRADE_EXPIRY_MS } from "../domain/trade";
+import type { TradeNotification } from "./ports";
 import { makeTrades } from "./trades";
 
 function actor(id: string): Actor {
@@ -33,6 +35,9 @@ let repository: ReturnType<typeof inMemoryTradeRepository>;
 let trades: ReturnType<typeof makeTrades>;
 let events: ReturnType<typeof inMemoryEventRecorder>;
 let tradePlayers: ReturnType<typeof inMemoryTradePlayers>;
+let currentTime: Date;
+let sentNotifications: TradeNotification[];
+let notifierShouldThrow: boolean;
 
 beforeEach(async () => {
   wallet = inMemoryWalletServices(["alice", "bob"]);
@@ -40,6 +45,9 @@ beforeEach(async () => {
   repository = inMemoryTradeRepository();
   events = inMemoryEventRecorder();
   tradePlayers = inMemoryTradePlayers(["alice", "bob"]);
+  currentTime = now;
+  sentNotifications = [];
+  notifierShouldThrow = false;
   const services = {
     events,
     ...wallet.services,
@@ -48,7 +56,16 @@ beforeEach(async () => {
     tradePlayers,
     holdings: holdingsFrom(collection.quantity),
   };
-  trades = makeTrades({ unitOfWork: inMemoryUnitOfWork(services), clock: fixedClock(now) });
+  trades = makeTrades({
+    unitOfWork: inMemoryUnitOfWork(services),
+    clock: { now: () => currentTime },
+    notifier: {
+      async notify(notification) {
+        if (notifierShouldThrow) throw new Error("webhook down");
+        sentNotifications.push(notification);
+      },
+    },
+  });
   // Alice has 2 Bolts, Bob has a Sol Ring; both wallets open with $50.
   await collection.receive(alice.userId, [sampleGain("bolt", 2)], {
     source: "store",
@@ -272,5 +289,72 @@ describe("decline, cancel and counter", () => {
     });
     expect((await trades.acceptTrade(alice, counter.value)).ok).toBe(true);
     expect(collection.quantity(bob.userId, "bolt")).toBe(1);
+  });
+});
+
+describe("expiry, open-proposal cap and trade notifications", () => {
+  it("sets expiresAt 7 days out and expires stale proposals", async () => {
+    const id = await propose([tradeCard("proposer", "bolt")]);
+    expect(repository.get(id)?.expiresAt).toEqual(new Date(now.getTime() + TRADE_EXPIRY_MS));
+
+    // Before expiry: nothing expires.
+    currentTime = new Date(now.getTime() + TRADE_EXPIRY_MS - 1_000);
+    expect(await trades.expireStaleTrades()).toBe(0);
+    expect(repository.get(id)?.status).toBe("proposed");
+
+    // At expiry: accept is rejected as expired and the sweep marks it expired.
+    currentTime = new Date(now.getTime() + TRADE_EXPIRY_MS);
+    expect(await trades.acceptTrade(bob, id)).toEqual(
+      err({ kind: "AlreadyDecided", status: "expired" }),
+    );
+    expect(await trades.expireStaleTrades()).toBe(1);
+    expect(repository.get(id)?.status).toBe("expired");
+    expect(repository.get(id)?.decidedAt).toEqual(currentTime);
+  });
+
+  it("caps open proposals per proposer at MAX_OPEN_PROPOSALS", async () => {
+    for (let index = 0; index < MAX_OPEN_PROPOSALS; index += 1) {
+      await propose([tradeCard("proposer", "bolt")]);
+    }
+    expect(
+      await trades.proposeTrade(alice, {
+        recipientId: bob.userId,
+        items: [tradeCard("proposer", "bolt")],
+        message: "one too many",
+      }),
+    ).toEqual(err({ kind: "TooManyOpenTrades", max: MAX_OPEN_PROPOSALS }));
+  });
+
+  it("notifies the other player on propose, counter, accept, and decline without failing on errors", async () => {
+    const id = await propose([tradeCard("proposer", "bolt")]);
+    expect(sentNotifications).toEqual([
+      { tradeId: id, recipientUserId: bob.userId, kind: "proposed", actorName: alice.displayName },
+    ]);
+
+    const counter = await trades.counterTrade(bob, id, {
+      items: [tradeCard("proposer", "ring"), tradeCard("recipient", "bolt")],
+      message: "how about this?",
+    });
+    if (!counter.ok) throw new Error(counter.error.kind);
+    expect(sentNotifications[1]).toEqual({
+      tradeId: counter.value,
+      recipientUserId: alice.userId,
+      kind: "countered",
+      actorName: bob.displayName,
+    });
+
+    await trades.acceptTrade(alice, counter.value);
+    expect(sentNotifications[2]).toEqual({
+      tradeId: counter.value,
+      recipientUserId: bob.userId,
+      kind: "accepted",
+      actorName: alice.displayName,
+    });
+
+    // Delivery errors are swallowed so the trade still succeeds.
+    notifierShouldThrow = true;
+    const third = await propose([tradeCard("proposer", "ring")]);
+    expect((await trades.declineTrade(bob, third)).ok).toBe(true);
+    expect(repository.get(third)?.status).toBe("declined");
   });
 });

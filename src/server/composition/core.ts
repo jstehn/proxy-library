@@ -80,6 +80,12 @@ import {
 } from "@/modules/drafts/infrastructure";
 import { makeInventory } from "@/modules/inventory";
 import { drizzleItemRepository, drizzleProductCatalog } from "@/modules/inventory/infrastructure";
+import { makeNotifications } from "@/modules/notifications";
+import {
+  drizzleNotificationSettingsRepository,
+  drizzleWishlistAlertRepository,
+  httpWebhookNotifier,
+} from "@/modules/notifications/infrastructure";
 import { makePacks } from "@/modules/packs";
 import { makeRealCollection, realPrintingIds } from "@/modules/collection/real";
 import {
@@ -128,24 +134,13 @@ import {
   makeSystemService,
   type DbExecutor,
 } from "@/shared/db";
-import {
-  platformFetch,
-  withRateLimit,
-  withRetry,
-  withTimeout,
-  withUserAgent,
-  type Fetch,
-} from "@/shared/http";
+import { withTimeout } from "@/shared/http";
 import { configureLogging, createLogger } from "@/shared/logger";
 import { randomSeed, realSleep, systemClock } from "@/shared/runtime";
 import { registerErrorRecorder } from "../error-capture";
-import {
-  recordHttpEvent,
-  recordQueryEvent,
-  registerOperationSink,
-  setMetricsLogging,
-} from "../observability";
+import { recordQueryEvent, registerOperationSink, setMetricsLogging } from "../observability";
 import { makeCheckHealth } from "./health";
+import { BULK_DOWNLOAD_TIMEOUT_MS, createHttpClients } from "./http";
 
 type CoreOptions = Readonly<{
   /** Set to false in the worker, which never handles interactive OIDC sign-ins. */
@@ -254,6 +249,8 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
       friendships: drizzleFriendshipRepository(transaction),
       socialPlayers: drizzleSocialPlayerLookup(transaction),
       showcaseValidator: drizzleShowcaseValidator(transaction),
+      notificationSettings: drizzleNotificationSettingsRepository(transaction),
+      wishlistAlerts: drizzleWishlistAlertRepository(transaction),
     };
   }
 
@@ -270,39 +267,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
 
   const wallet = makeWallet({ unitOfWork, clock });
 
-  // A polite fetch for outside services (design doc 04, rule 10): identifies us, spaces
-  // requests out, and retries temporary failures. Each service gets its own speed limit.
-  const timedFetch: Fetch = async (url, init) => {
-    const startMs = performance.now();
-    let status: number | null = null;
-    try {
-      const response = await platformFetch(url, init);
-      status = response.status;
-      return response;
-    } finally {
-      let host = "unknown";
-      try {
-        host = new URL(url).host || "unknown";
-      } catch {
-        // Leave host as "unknown" when URL parsing fails.
-      }
-      recordHttpEvent({ host, durationMs: performance.now() - startMs, status });
-    }
-  };
-  const userAgent = `ProxyLibrary/1.0 (self-hosted playgroup app; ${config.appUrl})`;
-  const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-  const BULK_DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
-  const MAX_RETRY_AFTER_MS = 30_000;
-  function politeFetch(perSecond: number, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Fetch {
-    const timedOut = withTimeout(timeoutMs)(timedFetch);
-    const withRetries = withRetry({
-      attempts: 3,
-      sleep: realSleep,
-      maxRetryAfterMs: MAX_RETRY_AFTER_MS,
-    })(timedOut);
-    const limited = withRateLimit({ perSecond, clock, sleep: realSleep })(withRetries);
-    return withUserAgent(userAgent)(limited);
-  }
+  const { timedFetch, politeFetch } = createHttpClients(config.appUrl, clock);
 
   const textEmbedder = huggingFaceTextEmbedder();
   const catalogReads = drizzleCatalogRepository(db);
@@ -366,7 +331,20 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     },
     renderer: pdfLibRenderer(),
   });
-  const trades = makeTrades({ unitOfWork, clock });
+  const notifications = makeNotifications({
+    unitOfWork,
+    notifier: httpWebhookNotifier(withTimeout(10_000)(timedFetch)),
+    clock,
+    appUrl: config.appUrl,
+    logger: createLogger("notifications"),
+  });
+  const trades = makeTrades({
+    unitOfWork,
+    clock,
+    notifier: {
+      notify: (notification) => notifications.notifyTrade(notification),
+    },
+  });
   const drafts = makeDrafts({ unitOfWork, clock, seeds });
   const resetPlayer = makeResetPlayer({ unitOfWork, clock });
   const realCollection = makeRealCollection({ unitOfWork, clock });
@@ -415,6 +393,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     deckSnapshots,
     chooseToken,
     proxySheet,
+    notifications,
     trades,
     drafts,
     resetPlayer,
@@ -453,6 +432,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
       manaSvgGlyphs: readManaSvgGlyphs,
       drafts,
       inventory,
+      notifications,
       packs,
       realCollection,
       reddit,

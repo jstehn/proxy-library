@@ -6,6 +6,7 @@ import { diagnosticsQueries } from "@/modules/diagnostics";
 import { deckPublicQueries, deckQueries } from "@/modules/decks";
 import { draftQueries } from "@/modules/drafts";
 import { inventoryQueries } from "@/modules/inventory";
+import { notificationQueries } from "@/modules/notifications";
 import { packsQueries } from "@/modules/packs";
 import { realCollectionQueries } from "@/modules/collection/real";
 import { tradeQueries } from "@/modules/trades";
@@ -33,6 +34,7 @@ export function buildReads(db: DbExecutor) {
     diagnostics: bindDb(db, diagnosticsQueries),
     drafts: bindDb(db, draftQueries),
     inventory: bindDb(db, inventoryQueries),
+    notifications: bindDb(db, notificationQueries),
     packs: bindDb(db, packsQueries),
     realCollection: bindDb(db, realCollectionQueries),
     social: bindDb(db, socialQueries),

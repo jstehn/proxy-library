@@ -31,4 +31,5 @@ export const STATUS_LABELS: Record<TradeView["status"], string> = {
   declined: "declined",
   cancelled: "cancelled",
   countered: "countered",
+  expired: "expired",
 };

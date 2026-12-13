@@ -22,6 +22,8 @@ import type { Drafts } from "@/modules/drafts";
 import { wireDraftCapabilities } from "@/modules/drafts/wiring";
 import type { Inventory } from "@/modules/inventory";
 import { wireInventoryCapabilities } from "@/modules/inventory/wiring";
+import type { Notifications } from "@/modules/notifications";
+import { wireNotificationCapabilities } from "@/modules/notifications/wiring";
 import type { Packs } from "@/modules/packs";
 import { wirePackCapabilities } from "@/modules/packs/wiring";
 import type { RealCollection } from "@/modules/collection/real";
@@ -78,6 +80,7 @@ type CapabilityDependencies = Readonly<{
   manaSvgGlyphs: () => Promise<ReadonlyMap<string, ManaGlyphPath>>;
   drafts: Drafts;
   inventory: Inventory;
+  notifications: Notifications;
   packs: Packs;
   realCollection: RealCollection;
   reddit: RedditService;
@@ -101,6 +104,7 @@ export function buildCapabilities(dependencies: CapabilityDependencies) {
     ...wireDeckCapabilities(dependencies),
     ...wireDraftCapabilities(dependencies),
     ...wireInventoryCapabilities(dependencies),
+    ...wireNotificationCapabilities(dependencies),
     ...wirePackCapabilities(dependencies),
     ...wireRealCollectionCapabilities(dependencies),
     ...wireRedditCapabilities(dependencies),

@@ -11,9 +11,12 @@ import type {
   OfferNotPossible,
   PlayerNotFound,
   Shortfall,
+  TooManyOpenTrades,
   TradeNotFound,
 } from "../domain/errors";
 import {
+  MAX_OPEN_PROPOSALS,
+  TRADE_EXPIRY_MS,
   checkMessage,
   checkOffer,
   decide,
@@ -22,7 +25,7 @@ import {
   type TradeItem,
   type TradeSide,
 } from "../domain/trade";
-import type { TradesDependencies, TradesServices } from "./ports";
+import type { TradeNotification, TradesDependencies, TradesServices } from "./ports";
 
 // Trade use cases (design doc 10, section 6).
 
@@ -33,7 +36,7 @@ export type ProposeInput = Readonly<{
 }>;
 
 export type ProposeTradeError =
-  CannotTradeWithYourself | PlayerNotFound | OfferInvalid | OfferNotPossible;
+  CannotTradeWithYourself | PlayerNotFound | OfferInvalid | OfferNotPossible | TooManyOpenTrades;
 export type DecideError = TradeNotFound | AlreadyDecided;
 export type AcceptTradeError = DecideError | NoLongerPossible | PlayerNotFound;
 export type CounterTradeError = DecideError | ProposeTradeError;
@@ -89,10 +92,16 @@ async function propose(
   if (!(await services.tradePlayers.isActive(input.recipientId)))
     return err({ kind: "PlayerNotFound" });
 
+  const openCount = await services.trades.countOpenProposedBy(actor.userId);
+  if (openCount >= MAX_OPEN_PROPOSALS) {
+    return err({ kind: "TooManyOpenTrades", max: MAX_OPEN_PROPOSALS });
+  }
+
   const trade = { proposerId: actor.userId, recipientId: input.recipientId };
   const shortfall = await firstShortfall(services, trade, items.value);
   if (shortfall !== null) return err({ kind: "OfferNotPossible", shortfall });
 
+  const expiresAt = new Date(now.getTime() + TRADE_EXPIRY_MS);
   return ok(
     await services.trades.create({
       ...trade,
@@ -100,6 +109,7 @@ async function propose(
       message: message.value,
       replacesId,
       createdAt: now,
+      expiresAt,
     }),
   );
 }
@@ -170,22 +180,41 @@ async function carryOut(
 }
 
 export function makeTrades(dependencies: TradesDependencies) {
-  const { unitOfWork, clock } = dependencies;
+  const { unitOfWork, clock, notifier } = dependencies;
+
+  async function notifyBestEffort(notification: TradeNotification): Promise<void> {
+    if (notifier === undefined) return;
+    try {
+      await notifier.notify(notification);
+    } catch {
+      // Outbound notifications are best-effort and must never fail a committed trade.
+    }
+  }
 
   async function proposeTrade(
     actor: Actor,
     input: ProposeInput,
   ): Promise<Result<TradeId, ProposeTradeError>> {
-    return unitOfWork.run<TradeId, ProposeTradeError>((services) =>
+    const result = await unitOfWork.run<TradeId, ProposeTradeError>((services) =>
       propose(services, actor, input, clock.now(), null),
     );
+    if (result.ok) {
+      await notifyBestEffort({
+        tradeId: result.value,
+        recipientUserId: input.recipientId,
+        kind: "proposed",
+        actorName: actor.displayName,
+      });
+    }
+    return result;
   }
 
   async function acceptTrade(
     actor: Actor,
     tradeId: TradeId,
   ): Promise<Result<void, AcceptTradeError>> {
-    return unitOfWork.run<void, AcceptTradeError>(async (services) => {
+    let proposerId: UserId | null = null;
+    const result = await unitOfWork.run<void, AcceptTradeError>(async (services) => {
       const now = clock.now();
       const decided = decide(await services.trades.lock(tradeId), actor.userId, "accept", now);
       if (!decided.ok) return decided;
@@ -211,19 +240,40 @@ export function makeTrades(dependencies: TradesDependencies) {
         },
         now,
       );
+      proposerId = decided.value.proposerId;
       return ok();
     });
+    if (result.ok && proposerId !== null) {
+      await notifyBestEffort({
+        tradeId,
+        recipientUserId: proposerId,
+        kind: "accepted",
+        actorName: actor.displayName,
+      });
+    }
+    return result;
   }
 
   /** Decline (the recipient) or cancel (the proposer): nothing moves. */
   function makeEnding(event: "decline" | "cancel") {
     async function end(actor: Actor, tradeId: TradeId): Promise<Result<void, DecideError>> {
-      return unitOfWork.run<void, DecideError>(async ({ trades }) => {
+      let proposerId: UserId | null = null;
+      const result = await unitOfWork.run<void, DecideError>(async ({ trades }) => {
         const decided = decide(await trades.lock(tradeId), actor.userId, event, clock.now());
         if (!decided.ok) return decided;
         await trades.decide(decided.value);
+        proposerId = decided.value.proposerId;
         return ok();
       });
+      if (result.ok && event === "decline" && proposerId !== null) {
+        await notifyBestEffort({
+          tradeId,
+          recipientUserId: proposerId,
+          kind: "declined",
+          actorName: actor.displayName,
+        });
+      }
+      return result;
     }
     return end;
   }
@@ -234,11 +284,13 @@ export function makeTrades(dependencies: TradesDependencies) {
     tradeId: TradeId,
     input: Omit<ProposeInput, "recipientId">,
   ): Promise<Result<TradeId, CounterTradeError>> {
-    return unitOfWork.run<TradeId, CounterTradeError>(async (services) => {
+    let originalProposerId: UserId | null = null;
+    const result = await unitOfWork.run<TradeId, CounterTradeError>(async (services) => {
       const now = clock.now();
       const decided = decide(await services.trades.lock(tradeId), actor.userId, "counter", now);
       if (!decided.ok) return decided;
       await services.trades.decide(decided.value);
+      originalProposerId = decided.value.proposerId;
       return propose(
         services,
         actor,
@@ -247,6 +299,23 @@ export function makeTrades(dependencies: TradesDependencies) {
         tradeId,
       );
     });
+    if (result.ok && originalProposerId !== null) {
+      await notifyBestEffort({
+        tradeId: result.value,
+        recipientUserId: originalProposerId,
+        kind: "countered",
+        actorName: actor.displayName,
+      });
+    }
+    return result;
+  }
+
+  /** Marks open proposals past their expiry timestamp as expired. */
+  async function expireStaleTrades(): Promise<number> {
+    const result = await unitOfWork.run<number, never>(async ({ trades }) =>
+      ok(await trades.expireStale(clock.now())),
+    );
+    return result.ok ? result.value : 0;
   }
 
   return {
@@ -255,6 +324,7 @@ export function makeTrades(dependencies: TradesDependencies) {
     declineTrade: makeEnding("decline"),
     cancelTrade: makeEnding("cancel"),
     counterTrade,
+    expireStaleTrades,
   };
 }
 

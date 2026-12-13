@@ -113,6 +113,12 @@ export default async function TradePage(props: PageProps<"/trades/[id]">) {
         </h1>
         <p className="text-muted text-sm">
           {STATUS_LABELS[trade.status]} · proposed <LocalTime iso={trade.createdAt} withTime />
+          {isOpen && trade.expiresAt !== null && (
+            <>
+              {" "}
+              · expires <LocalTime iso={trade.expiresAt} withTime />
+            </>
+          )}
           {trade.replacesId !== null && (
             <>
               {" "}
