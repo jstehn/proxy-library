@@ -8,6 +8,7 @@ import type {
   ProductContents,
   RealCollectionRepository,
   RealProduct,
+  SerializedCopy,
 } from "../application/ports";
 import { applyPlan } from "../domain/import-plan";
 import type { RealCopy } from "../domain/copies";
@@ -58,13 +59,16 @@ export function candidate(
   };
 }
 
-/** The real collection in memory. `rows`, `products` and `settings` are for assertions. */
+/** The real collection in memory. `rows`, `products`, `pulls`, `serialized` and `settings` are for assertions. */
 export function inMemoryRealCollectionRepository() {
   const rows = new Map<UserId, RealCopy[]>();
   const updatedAt = new Map<UserId, string>();
   const products: RealProduct[] = [];
+  const pulls = new Map<number, RealCopy[]>();
+  const serialized: SerializedCopy[] = [];
   const settings = new Map<UserId, boolean>();
   let nextProductId = 1;
+  let nextSerializedId = 1;
 
   const copiesOf = (userId: UserId) => rows.get(userId) ?? [];
   const touch = (userId: UserId, at: Date) => updatedAt.set(userId, at.toISOString());
@@ -99,6 +103,9 @@ export function inMemoryRealCollectionRepository() {
     async clear(userId) {
       const count = copiesOf(userId).length;
       rows.delete(userId);
+      for (let index = serialized.length - 1; index >= 0; index--) {
+        if (serialized[index].userId === userId) serialized.splice(index, 1);
+      }
       return count;
     },
     async setShared(userId, isShared) {
@@ -115,9 +122,42 @@ export function inMemoryRealCollectionRepository() {
     async removeProduct(realProductId) {
       const index = products.findIndex((each) => each.id === realProductId);
       if (index >= 0) products.splice(index, 1);
+      pulls.delete(realProductId);
+    },
+    async recordProductPulls(realProductId, copies) {
+      pulls.set(realProductId, [...(pulls.get(realProductId) ?? []), ...copies]);
+    },
+    async productPulls(realProductId) {
+      return pulls.get(realProductId) ?? [];
+    },
+    async serializedCopies(userId, key) {
+      return serialized
+        .filter(
+          (copy) =>
+            copy.userId === userId &&
+            copy.printingId === key.printingId &&
+            copy.finish === key.finish,
+        )
+        .sort((left, right) => left.serialNumber - right.serialNumber || left.id - right.id);
+    },
+    async findSerializedCopy(copyId, userId) {
+      return serialized.find((copy) => copy.id === copyId && copy.userId === userId) ?? null;
+    },
+    async addSerializedCopy(copy) {
+      const created: SerializedCopy = { id: nextSerializedId++, ...copy };
+      serialized.push(created);
+      return created;
+    },
+    async removeSerializedCopy(copyId) {
+      const index = serialized.findIndex((copy) => copy.id === copyId);
+      if (index >= 0) serialized.splice(index, 1);
+    },
+    async setSerializedCopyLocation(copyId, location) {
+      const index = serialized.findIndex((copy) => copy.id === copyId);
+      if (index >= 0) serialized[index] = { ...serialized[index], location };
     },
   };
-  return { ...repository, rows, products, settings };
+  return { ...repository, rows, products, pulls, serialized, settings };
 }
 
 /** A matcher over a fixed list of printings. */
@@ -141,6 +181,7 @@ export function fakePrintingMatcher(
           facts.set(printing.printingId, {
             oracleId: printing.oracleId,
             finishes: printing.finishes,
+            isSerialized: printing.promoTypes.includes("serialized"),
           });
         }
       }

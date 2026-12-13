@@ -33,12 +33,21 @@ export type ProductDeck = Readonly<{
   cards: readonly ProductDeckCard[];
 }>;
 
-/** The product's known cards, its precons, and what wasn't added (rule 12). */
+/** Boosters inside a real product, aggregated by set and booster type (Task #90). */
+export type ProductBooster = Readonly<{
+  setCode: SetCode;
+  boosterType: string;
+  count: number;
+}>;
+
+/** The product's known cards, its precons, its boosters, and non-card extras (rule 12). */
 export type ProductCards = Readonly<{
   /** Summed by printing and finish, across every deck and loose card. */
   copies: readonly RealCopy[];
   decks: readonly ProductDeck[];
-  /** "Bloomburrow Play Booster", "Spindown": not known, or not cards. */
+  /** Boosters inside the product, grouped by set and type in first-seen order. */
+  boosters: readonly ProductBooster[];
+  /** Non-card extras ("Spindown", tokens): neither cards nor boosters. */
   notAdded: readonly string[];
 }>;
 
@@ -116,6 +125,7 @@ export function realProductCards(
 ): Result<ProductCards, ProductUnavailable | ChoiceNeeded> {
   const copies: RealCopy[] = [];
   const foundDecks: ProductDeck[] = [];
+  const boostersByKey = new Map<string, ProductBooster>();
   const notAdded: string[] = [];
   let choicesUsed = 0;
   let problem: ProductUnavailable | ChoiceNeeded | null = null;
@@ -145,9 +155,16 @@ export function realProductCards(
         for (let copy = 0; copy < content.count; copy++) product.contents.forEach(visit);
         return;
       }
-      case "pack":
-        notAdded.push(`${content.setCode} ${content.boosterType} booster`);
+      case "pack": {
+        const key = `${content.setCode}/${content.boosterType}`;
+        const existing = boostersByKey.get(key);
+        boostersByKey.set(key, {
+          setCode: content.setCode,
+          boosterType: content.boosterType,
+          count: (existing?.count ?? 0) + 1,
+        });
         return;
+      }
       case "other":
         notAdded.push(content.name);
         return;
@@ -175,7 +192,16 @@ export function realProductCards(
       copies.map(({ printingId, finish, quantity }) => ({ printingId, finish, quantity })),
     ),
     decks: foundDecks,
+    boosters: [...boostersByKey.values()],
     notAdded,
   };
   return ok(result);
+}
+
+/** Formats a booster group for display, e.g. `9× BLB play boosters` or `1× SOS collector booster`. */
+export function formatProductBooster(
+  booster: Readonly<{ setCode: string; boosterType: string; count: number }>,
+): string {
+  const unit = booster.count === 1 ? "booster" : "boosters";
+  return `${booster.count}× ${booster.setCode.toUpperCase()} ${booster.boosterType} ${unit}`;
 }

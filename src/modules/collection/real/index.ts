@@ -9,10 +9,12 @@ export {
 } from "./application/import";
 
 export { MAX_REAL_LOCATION_LENGTH, MAX_REAL_QUANTITY } from "./domain/copies";
+export { formatProductBooster, type ProductDeck } from "./domain/product-cards";
+export { formatSerial, MAX_SERIAL_NUMBER } from "./domain/serialized";
 
 export type { MatchedLine, UnmatchedReason } from "./domain/match";
-export type { ProductDeck } from "./domain/product-cards";
 
 export type { PrintingChoice } from "./queries/real-collection";
+export type { SerializedCopyRow } from "./queries/serialized";
 export { realPrintingIds } from "./queries/printing-ids";
 export * as realCollectionQueries from "./queries";

@@ -37,6 +37,14 @@ const boltFoilOnly = candidate({
   finishes: ["foil"],
 });
 const sol = candidate({ printingId: "sol", name: "Sol Ring", finishes: ["nonfoil"] });
+const serializedRing = candidate({
+  printingId: "one-ring-serialized",
+  name: "The One Ring",
+  setCode: "LTR",
+  collectorNumber: "001",
+  finishes: ["foil"],
+  promoTypes: ["serialized"],
+});
 
 const precon: SealedProduct = {
   id: SealedProductId.of("precon"),
@@ -76,7 +84,7 @@ beforeEach(() => {
   realCollection = makeRealCollection({
     unitOfWork: inMemoryUnitOfWork({
       realCollection: repository,
-      printingMatcher: fakePrintingMatcher([bolt, boltPromo, boltFoilOnly, sol]),
+      printingMatcher: fakePrintingMatcher([bolt, boltPromo, boltFoilOnly, sol, serializedRing]),
       productContents: fakeProductContents([precon], { "SOC/Silverquill Influence": preconList }),
     }),
     clock: fixedClock("2026-10-29T12:00:00Z"),
@@ -244,7 +252,10 @@ describe("real products (section 15)", () => {
     if (!added.ok) throw new Error(added.error.kind);
     expect(rowsOf(jack)).toEqual([realCopy("bolt", 1), realCopy("sol", 2)]);
     expect(added.value.cards.decks.map((deck) => deck.name)).toEqual(["Silverquill Influence"]);
-    expect(added.value.cards.notAdded).toEqual(["SOS collector booster"]);
+    expect(added.value.cards.boosters).toEqual([
+      { setCode: "SOS", boosterType: "collector", count: 1 },
+    ]);
+    expect(added.value.cards.notAdded).toEqual([]);
     expect(repository.products).toHaveLength(1);
   });
 
@@ -340,5 +351,176 @@ describe("physical binder/box locations (design doc 81)", () => {
         "x".repeat(101),
       ),
     ).toEqual({ ok: false, error: { kind: "LocationInvalid", maximum: 100 } });
+  });
+});
+
+describe("real booster pulls (Task #90)", () => {
+  it("records pulls onto real_cards and backs them out when removing the product with its cards", async () => {
+    await realCollection.setRealCopies(jack, realCopy("bolt-promo", 1));
+    const added = await realCollection.addRealProduct(jack, { productId: precon.id, choices: [] });
+    if (!added.ok) throw new Error(added.error.kind);
+    const productId = added.value.realProductId;
+
+    const firstPulls = await realCollection.recordRealProductPulls(jack, {
+      realProductId: productId,
+      copies: [realCopy("bolt-promo", 2), realCopy("bolt", 1, "foil")],
+    });
+    expect(firstPulls.ok).toBe(true);
+    expect(rowsOf(jack)).toEqual(
+      expect.arrayContaining([
+        realCopy("bolt", 1),
+        realCopy("sol", 2),
+        realCopy("bolt-promo", 3),
+        realCopy("bolt", 1, "foil"),
+      ]),
+    );
+    expect(repository.pulls.get(productId)).toEqual([
+      realCopy("bolt-promo", 2),
+      realCopy("bolt", 1, "foil"),
+    ]);
+
+    const removed = await realCollection.removeRealProduct(jack, {
+      realProductId: productId,
+      removeCards: true,
+    });
+    expect(removed.ok).toBe(true);
+    // Known cards (bolt x1, sol x2) and pulled cards (bolt-promo x2, bolt foil x1) are backed out;
+    // the pre-existing bolt-promo x1 stays.
+    expect(rowsOf(jack)).toEqual([realCopy("bolt-promo", 1)]);
+    expect(repository.pulls.get(productId)).toBeUndefined();
+  });
+
+  it("refuses pulls for unowned products, empty lists, bad quantities, or unknown printings", async () => {
+    const added = await realCollection.addRealProduct(jack, { productId: precon.id, choices: [] });
+    if (!added.ok) throw new Error(added.error.kind);
+    const productId = added.value.realProductId;
+
+    expect(
+      await realCollection.recordRealProductPulls(mallory, {
+        realProductId: productId,
+        copies: [realCopy("bolt", 1)],
+      }),
+    ).toEqual({ ok: false, error: { kind: "NotOwned" } });
+
+    expect(
+      await realCollection.recordRealProductPulls(jack, {
+        realProductId: productId,
+        copies: [],
+      }),
+    ).toEqual({ ok: false, error: { kind: "ImportEmpty" } });
+
+    expect(
+      await realCollection.recordRealProductPulls(jack, {
+        realProductId: productId,
+        copies: [realCopy("bolt", 0)],
+      }),
+    ).toEqual({ ok: false, error: { kind: "QuantityInvalid" } });
+
+    expect(
+      await realCollection.recordRealProductPulls(jack, {
+        realProductId: productId,
+        copies: [realCopy("sol", 1, "foil")],
+      }),
+    ).toEqual({ ok: false, error: { kind: "FinishNotAvailable", finishes: ["nonfoil"] } });
+  });
+});
+
+describe("serialized card copies (Task #68)", () => {
+  it("adds and removes individual serialized copies while keeping real_cards.quantity synced", async () => {
+    const first = await realCollection.addSerializedCopy(jack, {
+      printingId: serializedRing.printingId,
+      finish: "foil",
+      serialNumber: 127,
+      maxSerial: 500,
+      location: "  Vault  ",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.value.serialNumber).toBe(127);
+    expect(first.value.maxSerial).toBe(500);
+    expect(first.value.location).toBe("Vault");
+    expect(rowsOf(jack)).toEqual([realCopy("one-ring-serialized", 1, "foil")]);
+
+    const second = await realCollection.addSerializedCopy(jack, {
+      printingId: serializedRing.printingId,
+      finish: "foil",
+      serialNumber: 42,
+      maxSerial: 500,
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(rowsOf(jack)).toEqual([realCopy("one-ring-serialized", 2, "foil")]);
+
+    const relocated = await realCollection.setSerializedCopyLocation(jack, {
+      copyId: second.value.id,
+      location: "Binder S",
+    });
+    expect(relocated.ok && relocated.value.location).toBe("Binder S");
+
+    const removedFirst = await realCollection.removeSerializedCopy(jack, {
+      copyId: first.value.id,
+    });
+    expect(removedFirst.ok).toBe(true);
+    expect(rowsOf(jack)).toEqual([realCopy("one-ring-serialized", 1, "foil")]);
+
+    const removedSecond = await realCollection.removeSerializedCopy(jack, {
+      copyId: second.value.id,
+    });
+    expect(removedSecond.ok).toBe(true);
+    expect(rowsOf(jack)).toEqual([]);
+  });
+
+  it("refuses non-serialized printings, duplicate serials, invalid ranges, and other players' copies", async () => {
+    expect(
+      await realCollection.addSerializedCopy(jack, {
+        printingId: bolt.printingId,
+        finish: "nonfoil",
+        serialNumber: 1,
+        maxSerial: 500,
+      }),
+    ).toEqual({ ok: false, error: { kind: "NotSerializedPrinting" } });
+
+    expect(
+      await realCollection.addSerializedCopy(jack, {
+        printingId: serializedRing.printingId,
+        finish: "foil",
+        serialNumber: 501,
+        maxSerial: 500,
+      }),
+    ).toEqual({ ok: false, error: { kind: "SerialInvalid" } });
+
+    expect(
+      await realCollection.addSerializedCopy(jack, {
+        printingId: serializedRing.printingId,
+        finish: "nonfoil",
+        serialNumber: 1,
+        maxSerial: 500,
+      }),
+    ).toEqual({ ok: false, error: { kind: "FinishNotAvailable", finishes: ["foil"] } });
+
+    const added = await realCollection.addSerializedCopy(jack, {
+      printingId: serializedRing.printingId,
+      finish: "foil",
+      serialNumber: 127,
+      maxSerial: 500,
+    });
+    if (!added.ok) throw new Error(added.error.kind);
+
+    expect(
+      await realCollection.addSerializedCopy(jack, {
+        printingId: serializedRing.printingId,
+        finish: "foil",
+        serialNumber: 127,
+        maxSerial: 500,
+      }),
+    ).toEqual({ ok: false, error: { kind: "DuplicateSerial", serialNumber: 127 } });
+
+    expect(await realCollection.removeSerializedCopy(mallory, { copyId: added.value.id })).toEqual({
+      ok: false,
+      error: { kind: "SerializedCopyNotFound" },
+    });
+
+    await realCollection.clearRealCollection(jack);
+    expect(repository.serialized).toEqual([]);
   });
 });

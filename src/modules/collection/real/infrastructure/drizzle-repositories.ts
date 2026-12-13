@@ -1,14 +1,24 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PrintingId, SealedProductId } from "@/modules/catalog";
 import type { DbExecutor } from "@/shared/db";
 import { UserId } from "@/shared/kernel";
 import { type Finish, FinishSchema } from "@/shared/mtg";
-import type { PrintingMatcher, RealCollectionRepository } from "../application/ports";
+import type {
+  PrintingMatcher,
+  RealCollectionRepository,
+  SerializedCopy,
+} from "../application/ports";
 import type { RealCopy } from "../domain/copies";
 import { normalizedName, type PrintingCandidate } from "../domain/match";
 import { printings } from "../../../catalog/cards/infrastructure/schema";
-import { realCards, realCollectionSettings, realProducts } from "./schema";
+import {
+  realCards,
+  realCollectionSettings,
+  realProductPulls,
+  realProducts,
+  realSerializedCopies,
+} from "./schema";
 
 // Postgres allows at most 65535 parameters per statement; 500 rows keeps well under that.
 const CHUNK = 500;
@@ -121,6 +131,7 @@ export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionR
     },
 
     async clear(userId) {
+      await db.delete(realSerializedCopies).where(eq(realSerializedCopies.userId, userId));
       const removed = await db
         .delete(realCards)
         .where(eq(realCards.userId, userId))
@@ -163,6 +174,100 @@ export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionR
     async removeProduct(realProductId) {
       await db.delete(realProducts).where(eq(realProducts.id, realProductId));
     },
+
+    async recordProductPulls(realProductId, copies, at) {
+      for (let start = 0; start < copies.length; start += CHUNK) {
+        const batch = copies.slice(start, start + CHUNK);
+        await db.insert(realProductPulls).values(
+          batch.map((copy) => ({
+            realProductId,
+            printingId: copy.printingId,
+            finish: copy.finish,
+            quantity: copy.quantity,
+            addedAt: at,
+          })),
+        );
+      }
+    },
+
+    async productPulls(realProductId) {
+      const rows = await db
+        .select({
+          printingId: realProductPulls.printingId,
+          finish: realProductPulls.finish,
+          quantity: realProductPulls.quantity,
+        })
+        .from(realProductPulls)
+        .where(eq(realProductPulls.realProductId, realProductId));
+      return rows.map((row) => ({
+        printingId: PrintingId.of(row.printingId),
+        finish: row.finish as Finish,
+        quantity: row.quantity,
+      }));
+    },
+
+    async serializedCopies(userId, key) {
+      const rows = await db
+        .select()
+        .from(realSerializedCopies)
+        .where(
+          and(
+            eq(realSerializedCopies.userId, userId),
+            eq(realSerializedCopies.printingId, key.printingId),
+            eq(realSerializedCopies.finish, key.finish),
+          ),
+        )
+        .orderBy(asc(realSerializedCopies.serialNumber), asc(realSerializedCopies.id));
+      return rows.map(toSerializedCopy);
+    },
+
+    async findSerializedCopy(copyId, userId) {
+      const [row] = await db
+        .select()
+        .from(realSerializedCopies)
+        .where(and(eq(realSerializedCopies.id, copyId), eq(realSerializedCopies.userId, userId)));
+      return row === undefined ? null : toSerializedCopy(row);
+    },
+
+    async addSerializedCopy(copy) {
+      const [row] = await db
+        .insert(realSerializedCopies)
+        .values({
+          userId: copy.userId,
+          printingId: copy.printingId,
+          finish: copy.finish,
+          serialNumber: copy.serialNumber,
+          maxSerial: copy.maxSerial,
+          location: copy.location,
+          addedAt: copy.addedAt,
+        })
+        .returning();
+      return toSerializedCopy(row);
+    },
+
+    async removeSerializedCopy(copyId) {
+      await db.delete(realSerializedCopies).where(eq(realSerializedCopies.id, copyId));
+    },
+
+    async setSerializedCopyLocation(copyId, location) {
+      await db
+        .update(realSerializedCopies)
+        .set({ location })
+        .where(eq(realSerializedCopies.id, copyId));
+    },
+  };
+}
+
+function toSerializedCopy(row: typeof realSerializedCopies.$inferSelect): SerializedCopy {
+  return {
+    id: row.id,
+    userId: UserId.of(row.userId),
+    printingId: PrintingId.of(row.printingId),
+    finish: row.finish as Finish,
+    serialNumber: row.serialNumber,
+    maxSerial: row.maxSerial,
+    location: row.location,
+    addedAt: row.addedAt,
   };
 }
 
@@ -238,13 +343,22 @@ export function sqlPrintingMatcher(db: DbExecutor): PrintingMatcher {
     async facts(printingIds) {
       if (printingIds.length === 0) return new Map();
       const rows = await db
-        .select({ id: printings.id, oracleId: printings.oracleId, finishes: printings.finishes })
+        .select({
+          id: printings.id,
+          oracleId: printings.oracleId,
+          finishes: printings.finishes,
+          promoTypes: printings.promoTypes,
+        })
         .from(printings)
         .where(inArray(printings.id, [...printingIds]));
       return new Map(
         rows.map((row) => [
           PrintingId.of(row.id),
-          { oracleId: row.oracleId, finishes: FinishesSchema.parse(row.finishes) },
+          {
+            oracleId: row.oracleId,
+            finishes: FinishesSchema.parse(row.finishes),
+            isSerialized: row.promoTypes.includes("serialized"),
+          },
         ]),
       );
     },

@@ -35,3 +35,11 @@ export type ProductUnavailable = Readonly<{ kind: "ProductUnavailable" }>;
  * got. `index` is which choice this is (in the order they're met), `options` names each one.
  */
 export type ChoiceNeeded = Readonly<{ kind: "ChoiceNeeded"; index: number; options: string[] }>;
+/** Serial number must be a whole number from 1 to maxSerial (at most 999,999). */
+export type SerialInvalid = Readonly<{ kind: "SerialInvalid" }>;
+/** That serial number is already recorded for this printing and finish. */
+export type DuplicateSerial = Readonly<{ kind: "DuplicateSerial"; serialNumber: number }>;
+/** Only printings with the "serialized" promo type can track serial numbers. */
+export type NotSerializedPrinting = Readonly<{ kind: "NotSerializedPrinting" }>;
+/** The serialized copy does not exist or does not belong to this player. */
+export type SerializedCopyNotFound = Readonly<{ kind: "SerializedCopyNotFound" }>;

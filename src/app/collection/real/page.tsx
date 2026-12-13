@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CardFilters, Pagination } from "@/app/_components/card-filters";
+import { formatProductBooster, formatSerial } from "@/modules/collection/real";
 import { readPage } from "@/server/page-instance";
 import { Cents } from "@/shared/kernel";
 import { Alert } from "@/ui/form";
@@ -14,6 +15,7 @@ import {
   removeRealProductAction,
   setRealSharingAction,
 } from "./actions";
+import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Page } from "@/ui/page";
 import { ConfirmButton } from "@/ui/confirm-button";
@@ -42,9 +44,10 @@ export default async function RealCollectionPage(props: PageProps<"/collection/r
       ),
     ),
   ];
-  const [cards, locations] = await Promise.all([
+  const [cards, locations, serialized] = await Promise.all([
     capabilities.printingDetails(printingIds),
     reads.realCollection.locationsByPrinting(actor, printingIds),
+    reads.realCollection.serializedByPrinting(actor, printingIds),
   ]);
 
   return (
@@ -108,6 +111,19 @@ export default async function RealCollectionPage(props: PageProps<"/collection/r
             const places = locations.get(printingId);
             return places && places.length > 0 ? places.join(", ") : undefined;
           }}
+          footerFor={(row) => {
+            const copies = serialized.get(row.printingId);
+            if (!copies || copies.length === 0) return null;
+            return (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {copies.map((copy) => (
+                  <Badge key={copy.id} tone="amber" size="sm" className="font-mono">
+                    {formatSerial(copy.serialNumber, copy.maxSerial)}
+                  </Badge>
+                ))}
+              </div>
+            );
+          }}
         />
       )}
       <Pagination
@@ -140,6 +156,20 @@ export default async function RealCollectionPage(props: PageProps<"/collection/r
                       added <LocalTime iso={product.addedAt} />
                     </span>
                   </span>
+                  {product.boosters.length > 0 && (
+                    <span className="text-muted text-xs">
+                      Boosters: {product.boosters.map(formatProductBooster).join(", ")}
+                      {product.recordedPullCount > 0 &&
+                        ` · ${product.recordedPullCount} ${product.recordedPullCount === 1 ? "pull" : "pulls"} recorded`}{" "}
+                      ·{" "}
+                      <Link
+                        href={`/collection/real/import?productId=${product.id}`}
+                        className="underline"
+                      >
+                        Record booster pulls
+                      </Link>
+                    </span>
+                  )}
                   <details>
                     <summary className="text-muted cursor-pointer">Remove…</summary>
                     <form

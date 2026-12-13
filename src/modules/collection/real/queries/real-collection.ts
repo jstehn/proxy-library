@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
 import type { Actor } from "@/modules/accounts";
 import { type DbExecutor, latestPricesByFinish } from "@/shared/db";
 import {
@@ -15,9 +16,9 @@ import {
   readOwnedByOracle,
   readOwnedByOracles,
 } from "@/modules/collection/copies";
-import { type UserId } from "@/shared/kernel";
+import { assertNever, type UserId } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
-import { realCollectionSettings, realProducts } from "../infrastructure/schema";
+import { realCollectionSettings, realProductPulls, realProducts } from "../infrastructure/schema";
 import { authUsers } from "../../../accounts/infrastructure/schema";
 import { sealedProducts } from "../../../catalog/cards/infrastructure/schema";
 
@@ -161,6 +162,13 @@ export async function shared(db: DbExecutor): Promise<SharedRealCollection[]> {
   return rows;
 }
 
+/** Aggregated booster count inside a real product, for display in product lists. */
+export type RealProductBooster = Readonly<{
+  setCode: string;
+  boosterType: string;
+  count: number;
+}>;
+
 /** A product the player owns for real, as the Real tab lists it. */
 export type RealProductRow = Readonly<{
   id: number;
@@ -168,7 +176,118 @@ export type RealProductRow = Readonly<{
   name: string;
   setCode: string;
   addedAt: string;
+  /** Boosters inside this product, aggregated by set and type. */
+  boosters: readonly RealProductBooster[];
+  /** Total copies recorded as pulled from this product's boosters. */
+  recordedPullCount: number;
 }>;
+
+type RawProductContent =
+  | Readonly<{ kind: "pack"; setCode: string; boosterType: string }>
+  | Readonly<{ kind: "sealed"; productId: string; count: number }>
+  | Readonly<{ kind: "variable"; options: ReadonlyArray<readonly RawProductContent[]> }>
+  | Readonly<{ kind: "card" | "deck" | "other" }>;
+
+const RawProductContentSchema: z.ZodType<RawProductContent> = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("pack"), setCode: z.string(), boosterType: z.string() }),
+    z.object({
+      kind: z.literal("sealed"),
+      productId: z.string(),
+      count: z.number().int().positive(),
+    }),
+    z.object({
+      kind: z.literal("variable"),
+      options: z.array(z.array(RawProductContentSchema)),
+    }),
+    z.object({ kind: z.literal("card") }),
+    z.object({ kind: z.literal("deck") }),
+    z.object({ kind: z.literal("other") }),
+  ]),
+);
+
+const ChoicesSchema = z.array(z.number().int().nonnegative());
+
+function nestedSealedIds(contents: readonly RawProductContent[]): string[] {
+  const ids: string[] = [];
+  function visit(node: RawProductContent): void {
+    if (node.kind === "sealed") ids.push(node.productId);
+    else if (node.kind === "variable") node.options.forEach((option) => option.forEach(visit));
+  }
+  contents.forEach(visit);
+  return ids;
+}
+
+function summarizeBoosters(
+  contents: readonly RawProductContent[],
+  nestedById: ReadonlyMap<string, readonly RawProductContent[]>,
+  choices: readonly number[],
+): RealProductBooster[] {
+  const byKey = new Map<string, RealProductBooster>();
+  let choicesUsed = 0;
+
+  function visit(node: RawProductContent): void {
+    switch (node.kind) {
+      case "pack": {
+        const key = `${node.setCode}/${node.boosterType}`;
+        const existing = byKey.get(key);
+        byKey.set(key, {
+          setCode: node.setCode,
+          boosterType: node.boosterType,
+          count: (existing?.count ?? 0) + 1,
+        });
+        return;
+      }
+      case "sealed": {
+        const nested = nestedById.get(node.productId);
+        if (nested === undefined) return;
+        for (let copy = 0; copy < node.count; copy++) nested.forEach(visit);
+        return;
+      }
+      case "variable": {
+        const chosen = choices[choicesUsed++];
+        const option = chosen === undefined ? undefined : node.options[chosen];
+        if (option !== undefined) option.forEach(visit);
+        return;
+      }
+      case "card":
+      case "deck":
+      case "other":
+        return;
+      default:
+        return assertNever(node);
+    }
+  }
+
+  contents.forEach(visit);
+  return [...byKey.values()];
+}
+
+async function loadNestedContents(
+  db: DbExecutor,
+  initialContents: ReadonlyArray<readonly RawProductContent[]>,
+): Promise<Map<string, readonly RawProductContent[]>> {
+  const byId = new Map<string, readonly RawProductContent[]>();
+  let frontier = initialContents;
+  for (let depth = 0; depth < 8 && frontier.length > 0; depth++) {
+    const missingIds = [
+      ...new Set(frontier.flatMap(nestedSealedIds).filter((id) => !byId.has(id))),
+    ];
+    if (missingIds.length === 0) break;
+    const rows = await db
+      .select({ id: sealedProducts.id, contents: sealedProducts.contents })
+      .from(sealedProducts)
+      .where(inArray(sealedProducts.id, missingIds));
+    const nextFrontier: Array<readonly RawProductContent[]> = [];
+    for (const row of rows) {
+      const parsed = z.array(RawProductContentSchema).parse(row.contents);
+      byId.set(row.id, parsed);
+      nextFrontier.push(parsed);
+    }
+    frontier = nextFrontier;
+  }
+  return byId;
+}
 
 /** `ownerId`'s real products, newest first (kind S: the owner, or anyone while they share). */
 export async function productsOf(
@@ -182,13 +301,61 @@ export async function productsOf(
       productId: realProducts.productId,
       name: sealedProducts.name,
       setCode: sealedProducts.setCode,
+      contents: sealedProducts.contents,
+      choices: realProducts.choices,
       addedAt: realProducts.addedAt,
     })
     .from(realProducts)
     .innerJoin(sealedProducts, eq(sealedProducts.id, realProducts.productId))
     .where(and(eq(realProducts.userId, ownerId), visibleTo(actor, ownerId)))
     .orderBy(desc(realProducts.addedAt), desc(realProducts.id));
-  return rows.map((row) => ({ ...row, addedAt: row.addedAt.toISOString() }));
+  if (rows.length === 0) return [];
+
+  const parsedRows = rows.map((row) => ({
+    ...row,
+    parsedContents: z.array(RawProductContentSchema).parse(row.contents),
+    parsedChoices: ChoicesSchema.parse(row.choices),
+  }));
+  const [nestedContents, pullCounts] = await Promise.all([
+    loadNestedContents(
+      db,
+      parsedRows.map((row) => row.parsedContents),
+    ),
+    db
+      .select({
+        realProductId: realProductPulls.realProductId,
+        total: sql<number>`coalesce(sum(${realProductPulls.quantity}), 0)::int`,
+      })
+      .from(realProductPulls)
+      .where(
+        inArray(
+          realProductPulls.realProductId,
+          parsedRows.map((row) => row.id),
+        ),
+      )
+      .groupBy(realProductPulls.realProductId),
+  ]);
+  const pullsByProduct = new Map(pullCounts.map((row) => [row.realProductId, row.total]));
+
+  return parsedRows.map((row) => ({
+    id: row.id,
+    productId: row.productId,
+    name: row.name,
+    setCode: row.setCode,
+    addedAt: row.addedAt.toISOString(),
+    boosters: summarizeBoosters(row.parsedContents, nestedContents, row.parsedChoices),
+    recordedPullCount: pullsByProduct.get(row.id) ?? 0,
+  }));
+}
+
+/** One real product owned by the actor, or null if not found / not owned. */
+export async function productOf(
+  db: DbExecutor,
+  actor: Actor,
+  realProductId: number,
+): Promise<RealProductRow | null> {
+  const products = await productsOf(db, actor, actor.userId);
+  return products.find((product) => product.id === realProductId) ?? null;
 }
 
 /** How many copies of each product the actor owns for real (the store page's "You own 1"). */

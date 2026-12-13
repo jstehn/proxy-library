@@ -1,7 +1,26 @@
 import type { Actor } from "@/modules/accounts";
-import type { SealedProduct, SealedProductId } from "@/modules/catalog";
+import type { PrintingId, SealedProduct, SealedProductId } from "@/modules/catalog";
 import { err, ok, type Result } from "@/shared/kernel";
-import type { ChoiceNeeded, NotOwned, ProductNotFound, ProductUnavailable } from "../domain/errors";
+import {
+  isValidLocation,
+  isValidQuantity,
+  MAX_REAL_LOCATION_LENGTH,
+  normalizeLocation,
+  sumCopies,
+  type RealCopy,
+} from "../domain/copies";
+import type {
+  ChoiceNeeded,
+  FinishNotAvailable,
+  ImportEmpty,
+  ImportTooLarge,
+  LocationInvalid,
+  NotOwned,
+  PrintingNotFound,
+  ProductNotFound,
+  ProductUnavailable,
+  QuantityInvalid,
+} from "../domain/errors";
 import { planImport, planRemoval, type ImportPlan } from "../domain/import-plan";
 import {
   contentReferences,
@@ -10,6 +29,7 @@ import {
   type ProductDeckList,
   type VariableChoices,
 } from "../domain/product-cards";
+import { MAX_IMPORT_BYTES, MAX_IMPORT_LINES } from "./import";
 import type { ProductContents, RealCollectionDependencies } from "./ports";
 
 // Products owned for real (design doc 16, section 15): recording one adds its known cards.
@@ -30,6 +50,20 @@ export type AddedRealProduct = Readonly<{
 export type AddRealProductError = ProductNotFound | ProductUnavailable | ChoiceNeeded;
 
 export type RemoveRealProductInput = Readonly<{ realProductId: number; removeCards: boolean }>;
+
+export type RecordRealProductPullsInput = Readonly<{
+  realProductId: number;
+  copies: readonly RealCopy[];
+}>;
+
+export type RecordRealProductPullsError =
+  | NotOwned
+  | ImportEmpty
+  | ImportTooLarge
+  | PrintingNotFound
+  | FinishNotAvailable
+  | QuantityInvalid
+  | LocationInvalid;
 
 /** Nested products can be several levels deep, but never this deep (a loop in bad data). */
 const MAX_DEPTH = 8;
@@ -115,8 +149,62 @@ export function makeRealProducts(dependencies: RealCollectionDependencies) {
   }
 
   /**
-   * Deletes a real product's record (rule 13). With `removeCards`, its known cards are taken out
-   * of the real collection too, never below 0. Decks made from it are left alone.
+   * Records cards pulled from boosters inside a real product (Task #90): verifies ownership,
+   * adds the copies to `real_cards` via `planImport(..., "add")`, and records the pulls so
+   * removing the product later with "Also remove its cards" backs them out cleanly too.
+   */
+  async function recordRealProductPulls(
+    actor: Actor,
+    input: RecordRealProductPullsInput,
+  ): Promise<Result<ImportPlan, RecordRealProductPullsError>> {
+    if (input.copies.length === 0) return err({ kind: "ImportEmpty" });
+    if (input.copies.length > MAX_IMPORT_LINES) {
+      return err({
+        kind: "ImportTooLarge",
+        maxLines: MAX_IMPORT_LINES,
+        maxBytes: MAX_IMPORT_BYTES,
+      });
+    }
+    if (input.copies.some((copy) => !isValidQuantity(copy.quantity) || copy.quantity === 0)) {
+      return err({ kind: "QuantityInvalid" });
+    }
+    if (input.copies.some((copy) => !isValidLocation(copy.location))) {
+      return err({ kind: "LocationInvalid", maximum: MAX_REAL_LOCATION_LENGTH });
+    }
+    const normalizedCopies = input.copies.map((copy) =>
+      copy.location !== undefined ? { ...copy, location: normalizeLocation(copy.location) } : copy,
+    );
+
+    return unitOfWork.run<ImportPlan, RecordRealProductPullsError>(
+      async ({ realCollection, printingMatcher }) => {
+        await realCollection.lock(actor.userId);
+        const owned = await realCollection.findProduct(input.realProductId, actor.userId);
+        if (owned === null) return err({ kind: "NotOwned" });
+
+        const ids: PrintingId[] = [...new Set(normalizedCopies.map((copy) => copy.printingId))];
+        const facts = await printingMatcher.facts(ids);
+        for (const copy of normalizedCopies) {
+          const printing = facts.get(copy.printingId);
+          if (printing === undefined) return err({ kind: "PrintingNotFound" });
+          if (!printing.finishes.includes(copy.finish)) {
+            return err({ kind: "FinishNotAvailable", finishes: [...printing.finishes] });
+          }
+        }
+
+        const now = clock.now();
+        const current = await realCollection.copies(actor.userId);
+        const plan = planImport(current, normalizedCopies, "add");
+        await realCollection.apply(actor.userId, plan, now);
+        await realCollection.recordProductPulls(owned.id, sumCopies(normalizedCopies), now);
+        return ok(plan);
+      },
+    );
+  }
+
+  /**
+   * Deletes a real product's record (rule 13). With `removeCards`, its known cards and any
+   * recorded booster pulls are taken out of the real collection too, never below 0. Decks made
+   * from it are left alone.
    */
   async function removeRealProduct(
     actor: Actor,
@@ -133,7 +221,9 @@ export function makeRealProducts(dependencies: RealCollectionDependencies) {
           const loaded = await loadProductCards(productContents, owned.productId, owned.choices);
           if (loaded === null) return err({ kind: "ProductUnavailable" });
           if (!loaded.cards.ok) return loaded.cards;
-          plan = planRemoval(await realCollection.copies(actor.userId), loaded.cards.value.copies);
+          const pulls = await realCollection.productPulls(owned.id);
+          const allCards = sumCopies([...loaded.cards.value.copies, ...pulls]);
+          plan = planRemoval(await realCollection.copies(actor.userId), allCards);
           await realCollection.apply(actor.userId, plan, clock.now());
         }
         await realCollection.removeProduct(owned.id);
@@ -142,5 +232,5 @@ export function makeRealProducts(dependencies: RealCollectionDependencies) {
     );
   }
 
-  return { addRealProduct, removeRealProduct };
+  return { addRealProduct, recordRealProductPulls, removeRealProduct };
 }

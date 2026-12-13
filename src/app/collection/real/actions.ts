@@ -4,10 +4,12 @@ import { z } from "zod";
 import { PrintingId, SealedProductId } from "@/modules/catalog";
 import { becomesADeck } from "@/modules/decks";
 import {
+  formatProductBooster,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_LINES,
   MAX_REAL_LOCATION_LENGTH,
   MAX_REAL_QUANTITY,
+  MAX_SERIAL_NUMBER,
   type ImportPreview,
   type PrintingChoice,
   type ProductDeck,
@@ -84,6 +86,61 @@ export const setRealLocationAction = formRedirect(
   },
 );
 
+/** Records an individual serialized copy (e.g. #127/500) on a serialized printing (Task #68). */
+export const addSerializedCopyAction = formRedirect(
+  z.object({
+    printingId: z.string().default(""),
+    finish: FinishSchema,
+    serialNumber: z.coerce.number().int().min(1).max(MAX_SERIAL_NUMBER).catch(-1),
+    maxSerial: z.coerce.number().int().min(1).max(MAX_SERIAL_NUMBER).catch(-1),
+    location: z.string().default(""),
+  }),
+  async ({ actor, capabilities }, { printingId, finish, serialNumber, maxSerial, location }) => {
+    const result = await capabilities.realCollection.addSerializedCopy(actor, {
+      printingId: PrintingId.of(printingId),
+      finish,
+      serialNumber,
+      maxSerial,
+      location,
+    });
+    revalidateRealCollection();
+    revalidateCard(printingId);
+    return cardPath(printingId, result.ok ? undefined : result.error.kind);
+  },
+);
+
+/** Removes an owned serialized copy and syncs the printing's real quantity (Task #68). */
+export const removeSerializedCopyAction = formRedirect(
+  z.object({
+    printingId: z.string().default(""),
+    copyId: z.coerce.number().int().positive().catch(-1),
+  }),
+  async ({ actor, capabilities }, { printingId, copyId }) => {
+    const result = await capabilities.realCollection.removeSerializedCopy(actor, { copyId });
+    revalidateRealCollection();
+    revalidateCard(printingId);
+    return cardPath(printingId, result.ok ? undefined : result.error.kind);
+  },
+);
+
+/** Updates or clears the physical storage location of a serialized copy (Task #68). */
+export const setSerializedCopyLocationAction = formRedirect(
+  z.object({
+    printingId: z.string().default(""),
+    copyId: z.coerce.number().int().positive().catch(-1),
+    location: z.string().default(""),
+  }),
+  async ({ actor, capabilities }, { printingId, copyId, location }) => {
+    const result = await capabilities.realCollection.setSerializedCopyLocation(actor, {
+      copyId,
+      location,
+    });
+    revalidateRealCollection();
+    revalidateCard(printingId);
+    return cardPath(printingId, result.ok ? undefined : result.error.kind);
+  },
+);
+
 /** Moves your real copies of this printing to another printing of the same card. */
 export const changeRealPrintingAction = formRedirect(
   z.object({
@@ -148,9 +205,11 @@ export type RealProductState =
   | Readonly<{ kind: "Choose"; choices: number[]; index: number; options: string[] }>
   | Readonly<{
       kind: "Added";
+      realProductId: number;
       cards: number;
       decks: Array<{ id: number; name: string }>;
       decksNotMade: string[];
+      boosters: string[];
       notAdded: string[];
     }>;
 
@@ -192,15 +251,17 @@ export async function addRealProductAction(
         };
     }
   }
-  const { cards } = result.value;
+  const { realProductId, cards } = result.value;
   const decks = await makeDecks({ actor, capabilities }, cards.decks);
   revalidateRealCollection();
   revalidateStoreSetPages();
   return {
     kind: "Added",
+    realProductId,
     cards: cards.copies.reduce((total, copy) => total + copy.quantity, 0),
     decks: decks.made,
     decksNotMade: decks.failed,
+    boosters: cards.boosters.map(formatProductBooster),
     notAdded: [...cards.notAdded],
   };
 }
@@ -256,19 +317,21 @@ const ApplyInput = z.object({
   version: z.object({ updatedAt: z.string().nullable(), rows: z.number().int().min(0) }),
   /** "Also make a deck from this list" (section 15.2): the deck's name, or null. */
   deckName: z.string().max(60).nullable(),
+  /** When set, records the imported cards as booster pulls linked to this real product (Task #90). */
+  realProductId: z.number().int().positive().nullable().optional(),
 });
 
 export type ApplyAnswer =
   | Readonly<{ ok: true; message: string; deck: { id: number; name: string } | null }>
   | Readonly<{ ok: false; message: string; changed: boolean }>;
 
-/** Imports exactly the confirmed lines (rule 6), then makes the deck if asked. */
+/** Imports exactly the confirmed lines (rule 6), or records them as booster pulls, then makes the deck if asked. */
 export async function applyImportAction(input: z.input<typeof ApplyInput>): Promise<ApplyAnswer> {
   const { actor, capabilities } = await readPage();
   const parsed = ApplyInput.safeParse(input);
   if (!parsed.success)
     return { ok: false, message: "Something in the import wasn't readable.", changed: false };
-  const { lines, mode, version, deckName } = parsed.data;
+  const { lines, mode, version, deckName, realProductId } = parsed.data;
   const copies = lines.map((line) => ({
     printingId: PrintingId.of(line.printingId),
     finish: line.finish,
@@ -276,9 +339,16 @@ export async function applyImportAction(input: z.input<typeof ApplyInput>): Prom
     ...(line.location !== undefined ? { location: line.location } : {}),
   }));
 
-  const result = await capabilities.realCollection.applyImport(actor, { copies, mode, version });
+  const result =
+    realProductId != null
+      ? await capabilities.realCollection.recordRealProductPulls(actor, {
+          realProductId,
+          copies,
+        })
+      : await capabilities.realCollection.applyImport(actor, { copies, mode, version });
   if (!result.ok) {
     const message = {
+      NotOwned: "That product isn't in your real collection.",
       ImportEmpty: "No line matched a card, so there's nothing to import.",
       ImportTooLarge: "That's too much to import at once.",
       CollectionChanged:
@@ -292,7 +362,10 @@ export async function applyImportAction(input: z.input<typeof ApplyInput>): Prom
   }
   revalidateRealCollection();
   const plan = result.value;
-  const summary = `Imported: ${plan.added.length} new, ${plan.changed.length} changed, ${plan.removed.length} removed.`;
+  const summary =
+    realProductId != null
+      ? `Recorded booster pulls: ${plan.added.length} new, ${plan.changed.length} updated.`
+      : `Imported: ${plan.added.length} new, ${plan.changed.length} changed, ${plan.removed.length} removed.`;
   if (deckName === null || deckName.trim() === "")
     return { ok: true, message: summary, deck: null };
 

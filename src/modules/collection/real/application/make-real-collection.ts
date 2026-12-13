@@ -1,5 +1,6 @@
 import { makeImport } from "./import";
 import { makeManageCopies } from "./manage-copies";
+import { makeManageSerialized } from "./manage-serialized";
 import type { RealCollectionDependencies } from "./ports";
 import { makeRealProducts } from "./real-products";
 
@@ -7,6 +8,7 @@ import { makeRealProducts } from "./real-products";
 export function makeRealCollection(dependencies: RealCollectionDependencies) {
   return {
     ...makeManageCopies(dependencies),
+    ...makeManageSerialized(dependencies),
     ...makeImport(dependencies),
     ...makeRealProducts(dependencies),
   };

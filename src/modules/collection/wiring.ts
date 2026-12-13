@@ -10,9 +10,13 @@ export function wireRealCollectionCapabilities({
     realCollection: pick(
       realCollection,
       "addRealProduct",
+      "recordRealProductPulls",
       "removeRealProduct",
       "setRealCopies",
       "setRealLocation",
+      "addSerializedCopy",
+      "removeSerializedCopy",
+      "setSerializedCopyLocation",
       "changeRealPrinting",
       "clearRealCollection",
       "previewImport",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SealedContent, SealedProduct } from "@/modules/catalog";
 import { samplePrintingId, sampleProductId, sampleSetCode } from "../testing/fakes";
-import { realProductCards, type ProductDeckList } from "./product-cards";
+import { formatProductBooster, realProductCards, type ProductDeckList } from "./product-cards";
 
 const card = (id: string, quantity: number, board: "commander" | "main" | "side" = "main") => ({
   printingId: samplePrintingId(id),
@@ -66,22 +66,42 @@ describe("realProductCards (section 15)", () => {
         { printingId: "plains", finish: "nonfoil", quantity: 10 },
       ],
       decks: [{ name: "Silverquill Influence", type: "Commander Deck", cards: precon.cards }],
+      boosters: [],
       notAdded: ["10 Double-sided tokens"],
     });
   });
 
-  it("nested products count as many times as they're in the box; packs aren't added", () => {
+  it("nested products count as many times as they're in the box; boosters aggregate separately from non-card extras", () => {
     const result = cardsOf([{ kind: "sealed", productId: sampleProductId("bundle"), count: 2 }]);
     if (!result.ok) throw new Error(result.error.kind);
     expect(result.value.copies).toEqual([
       { printingId: "plains", finish: "nonfoil", quantity: 10 },
       { printingId: "promo", finish: "foil", quantity: 2 },
     ]);
-    expect(result.value.notAdded).toEqual([
-      "BLB play booster",
-      "Spindown",
-      "BLB play booster",
-      "Spindown",
+    expect(result.value.boosters).toEqual([{ setCode: "BLB", boosterType: "play", count: 2 }]);
+    expect(result.value.notAdded).toEqual(["Spindown", "Spindown"]);
+  });
+
+  it("aggregates identical (setCode, boosterType) boosters in first-seen order", () => {
+    const contents: SealedContent[] = [
+      { kind: "pack", setCode: sampleSetCode("BLB"), boosterType: "play" },
+      { kind: "pack", setCode: sampleSetCode("BLB"), boosterType: "collector" },
+      { kind: "pack", setCode: sampleSetCode("BLB"), boosterType: "play" },
+      { kind: "pack", setCode: sampleSetCode("SOS"), boosterType: "play" },
+      { kind: "pack", setCode: sampleSetCode("BLB"), boosterType: "play" },
+    ];
+    const result = cardsOf(contents);
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(result.value.boosters).toEqual([
+      { setCode: "BLB", boosterType: "play", count: 3 },
+      { setCode: "BLB", boosterType: "collector", count: 1 },
+      { setCode: "SOS", boosterType: "play", count: 1 },
+    ]);
+    expect(result.value.notAdded).toEqual([]);
+    expect(result.value.boosters.map(formatProductBooster)).toEqual([
+      "3× BLB play boosters",
+      "1× BLB collector booster",
+      "1× SOS play booster",
     ]);
   });
 

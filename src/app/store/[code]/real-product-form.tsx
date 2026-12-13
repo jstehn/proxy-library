@@ -72,16 +72,20 @@ export function RealProductForm(props: {
           ))}
           {state.decksNotMade.length > 0 &&
             ` No deck was made for ${state.decksNotMade.join(", ")} (you have the most decks allowed).`}
-          {state.notAdded.length > 0 && (
+          {state.boosters.length > 0 && (
             <>
               {" "}
-              Not added: {state.notAdded.join(", ")}.{" "}
-              <Link href="/collection/real/import" className="underline">
+              Boosters included: {state.boosters.join(", ")}.{" "}
+              <Link
+                href={`/collection/real/import?productId=${state.realProductId}`}
+                className="underline"
+              >
                 Import what you pulled
               </Link>
               .
             </>
           )}
+          {state.notAdded.length > 0 && ` Not added: ${state.notAdded.join(", ")}.`}
         </Alert>
       )}
     </div>

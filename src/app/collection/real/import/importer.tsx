@@ -49,7 +49,8 @@ function choiceLabel(choice: PrintingChoice, finish: Finish): string {
   return `${choice.setName} #${choice.collectorNumber}${variant}${priceText}`;
 }
 
-export function RealImporter() {
+export function RealImporter(props: { product?: Readonly<{ id: number; name: string }> | null }) {
+  const linkedProduct = props.product ?? null;
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [mode, setMode] = useState<"add" | "replace">("add");
@@ -104,9 +105,10 @@ export function RealImporter() {
     startWork(async () => {
       const applied = await applyImportAction({
         lines: confirmed,
-        mode: answer.preview.mode,
+        mode: linkedProduct !== null ? "add" : answer.preview.mode,
         version: answer.preview.version,
         deckName: isList && makeDeck ? deckName : null,
+        realProductId: linkedProduct?.id ?? null,
       });
       setResult(applied);
       // Rule 6: the collection changed in another tab, so show the new preview.
@@ -146,33 +148,35 @@ export function RealImporter() {
           </label>
           {fileName !== null && <span className="text-muted">{fileName}</span>}
         </div>
-        <fieldset className="flex flex-wrap gap-4 text-sm">
-          <legend className="sr-only">How to import</legend>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="mode"
-              checked={mode === "add"}
-              onChange={() => {
-                setMode("add");
-                if (answer !== null) preview(text, "add");
-              }}
-            />
-            Add to my real collection
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="mode"
-              checked={mode === "replace"}
-              onChange={() => {
-                setMode("replace");
-                if (answer !== null) preview(text, "replace");
-              }}
-            />
-            Replace it with exactly this
-          </label>
-        </fieldset>
+        {linkedProduct === null && (
+          <fieldset className="flex flex-wrap gap-4 text-sm">
+            <legend className="sr-only">How to import</legend>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === "add"}
+                onChange={() => {
+                  setMode("add");
+                  if (answer !== null) preview(text, "add");
+                }}
+              />
+              Add to my real collection
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="mode"
+                checked={mode === "replace"}
+                onChange={() => {
+                  setMode("replace");
+                  if (answer !== null) preview(text, "replace");
+                }}
+              />
+              Replace it with exactly this
+            </label>
+          </fieldset>
+        )}
         <div>
           <Button
             type="button"
@@ -327,9 +331,17 @@ export function RealImporter() {
               onClick={importIt}
               size="lg"
             >
-              {isWorking ? "Importing…" : "Import"}
+              {isWorking
+                ? linkedProduct !== null
+                  ? "Recording…"
+                  : "Importing…"
+                : linkedProduct !== null
+                  ? "Record pulls"
+                  : "Import"}
             </Button>
-            <span className="text-muted text-xs">Nothing is saved until you press Import.</span>
+            <span className="text-muted text-xs">
+              Nothing is saved until you press {linkedProduct !== null ? "Record pulls" : "Import"}.
+            </span>
           </div>
         </section>
       )}

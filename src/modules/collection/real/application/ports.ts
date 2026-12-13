@@ -23,6 +23,29 @@ export type RealProduct = Readonly<{
   choices: VariableChoices;
 }>;
 
+/** An individual serialized card copy owned for real, e.g. #127/500 (Task #68). */
+export type SerializedCopy = Readonly<{
+  id: number;
+  userId: UserId;
+  printingId: PrintingId;
+  finish: Finish;
+  serialNumber: number;
+  maxSerial: number;
+  location: string | null;
+  addedAt: Date;
+}>;
+
+/** Input for creating a new serialized copy row. */
+export type NewSerializedCopy = Readonly<{
+  userId: UserId;
+  printingId: PrintingId;
+  finish: Finish;
+  serialNumber: number;
+  maxSerial: number;
+  location: string | null;
+  addedAt: Date;
+}>;
+
 export interface RealCollectionRepository {
   /**
    * Holds this player's real collection until the transaction ends, so two tabs can't change it
@@ -34,7 +57,7 @@ export interface RealCollectionRepository {
   /** Sets one row's quantity; 0 deletes it. */
   set(userId: UserId, copy: RealCopy, at: Date): Promise<void>;
   apply(userId: UserId, plan: ImportPlan, at: Date): Promise<void>;
-  /** Deletes every row. Returns how many. */
+  /** Deletes every row (including serialized copies). Returns how many `real_cards` rows. */
   clear(userId: UserId): Promise<number>;
   setShared(userId: UserId, isShared: boolean, at: Date): Promise<void>;
   addProduct(
@@ -46,10 +69,28 @@ export interface RealCollectionRepository {
   /** The real product, if it exists and belongs to this player. */
   findProduct(realProductId: number, userId: UserId): Promise<RealProduct | null>;
   removeProduct(realProductId: number): Promise<void>;
+  /** Records cards pulled from boosters inside a real product (Task #90). */
+  recordProductPulls(realProductId: number, copies: readonly RealCopy[], at: Date): Promise<void>;
+  /** All cards previously recorded as pulled from this real product. */
+  productPulls(realProductId: number): Promise<RealCopy[]>;
+  /** All serialized copies this player owns for one printing and finish. */
+  serializedCopies(userId: UserId, key: RealCopyKey): Promise<SerializedCopy[]>;
+  /** One serialized copy, if it exists and belongs to this player. */
+  findSerializedCopy(copyId: number, userId: UserId): Promise<SerializedCopy | null>;
+  /** Inserts a serialized copy and returns the stored record. */
+  addSerializedCopy(copy: NewSerializedCopy): Promise<SerializedCopy>;
+  /** Deletes a serialized copy by id. */
+  removeSerializedCopy(copyId: number): Promise<void>;
+  /** Updates the physical location of a serialized copy. */
+  setSerializedCopyLocation(copyId: number, location: string | null): Promise<void>;
 }
 
-/** What a printing is, for checking a row: its card and the finishes it comes in. */
-export type PrintingFacts = Readonly<{ oracleId: string; finishes: readonly Finish[] }>;
+/** What a printing is, for checking a row: its card, finishes, and whether it is serialized. */
+export type PrintingFacts = Readonly<{
+  oracleId: string;
+  finishes: readonly Finish[];
+  isSerialized: boolean;
+}>;
 
 /** Reads the catalog's printings (CQRS-lite: its tables, not its code). */
 export interface PrintingMatcher {

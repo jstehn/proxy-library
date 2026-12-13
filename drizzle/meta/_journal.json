@@ -526,6 +526,13 @@
       "when": 1797192110380,
       "tag": "0074_trade_expiry_and_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797192926545,
+      "tag": "0075_real_boosters_and_serialized",
+      "breakpoints": true
     }
   ]
 }

@@ -45,6 +45,7 @@ export default async function CardPage(props: PageProps<"/cards/[id]">) {
     inDecks,
     realCopies,
     realLocations,
+    serializedCopies,
     samePrintings,
     wishes,
   ] = await Promise.all([
@@ -55,6 +56,7 @@ export default async function CardPage(props: PageProps<"/cards/[id]">) {
     reads.decks.decksUsing(actor, [id]),
     reads.realCollection.copiesOf(actor, id),
     reads.realCollection.locationsOf(actor, id),
+    reads.realCollection.serializedOf(actor, id),
     reads.realCollection.printingsOfSameCard(id),
     reads.wishlist.forCard(actor, id),
   ]);
@@ -197,6 +199,8 @@ export default async function CardPage(props: PageProps<"/cards/[id]">) {
           finishes={finishes}
           copies={realCopies}
           locations={realLocations}
+          isSerialized={card.promoTypes.includes("serialized")}
+          serializedCopies={serializedCopies}
           printings={samePrintings}
           error={realError}
         />
