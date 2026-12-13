@@ -6,6 +6,9 @@ export function inMemoryImageStore() {
   const files = new Map<string, Uint8Array>();
   const keyOf = (key: ImageKey) => `${key.size}/${key.scryfallId}-${key.face}`;
   const store: ImageStore = {
+    async has(key) {
+      return files.has(keyOf(key));
+    },
     async get(key) {
       return files.get(keyOf(key)) ?? null;
     },

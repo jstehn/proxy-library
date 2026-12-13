@@ -1,5 +1,11 @@
 import type { UnitOfWork } from "@/shared/kernel";
-import { makeCatalogAdmin, makeSync, type CardsDependencies, type CardsServices } from "./cards";
+import {
+  makeCatalogAdmin,
+  makeSync,
+  makeWarmCardImages,
+  type CardsDependencies,
+  type CardsServices,
+} from "./cards";
 import {
   makeEdhrecSync,
   makeEmbedCards,
@@ -22,6 +28,7 @@ export function makeCatalog(dependencies: CatalogDependencies) {
   return {
     ...makeSync(dependencies),
     ...makeCatalogAdmin(dependencies),
+    ...makeWarmCardImages(dependencies),
     ...makeEdhrecSync(dependencies),
     ...makeEmbedCards(dependencies),
     ...makeSpellbookSync(dependencies),

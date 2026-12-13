@@ -12,6 +12,7 @@ import {
   syncRules,
   syncSpellbook,
   valueProducts,
+  warmImages,
 } from "./commands/sync";
 import { createLogger } from "@/shared/logger";
 import { createWorkerContainer, type WorkerContainer } from "./container";
@@ -34,6 +35,7 @@ const COMMANDS: Record<string, Command> = {
   "sync-rules": syncRules,
   "sync-spellbook": syncSpellbook,
   "sync-limited-ratings": syncLimitedRatings,
+  "warm-images": warmImages,
   "check-packs": checkPacks,
   "check-products": checkProducts,
   "check-commanders": checkCommanders,

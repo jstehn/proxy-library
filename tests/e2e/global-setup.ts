@@ -55,6 +55,7 @@ export default async function globalSetup() {
       mtgjson: fixtureMtgjsonGateway(),
       scryfall: fixtureScryfallGateway(),
       images: {
+        has: async () => false,
         get: async () => null,
         put: async () => {},
       },

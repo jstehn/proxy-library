@@ -1,4 +1,4 @@
-import { count, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
 import type { CatalogRepository, PricingPrinting, SetState } from "../application/ports";
 import { PrintingId, SetCode, type Finish, type ImageUris } from "../domain/types";
@@ -399,6 +399,19 @@ export function drizzleCatalogRepository(db: DbExecutor): CatalogRepository {
         .where(eq(tokenPrintings.id, printingId));
       if (token === undefined) return null;
       return { scryfallId: token.id, images: token.imageUris as ImageUris | null };
+    },
+
+    async enabledImageSources() {
+      const rows = await db
+        .select({ scryfallId: printings.scryfallId, imageUris: printings.imageUris })
+        .from(printings)
+        .innerJoin(cardSets, eq(cardSets.code, printings.setCode))
+        .where(and(eq(cardSets.isEnabled, true), isNotNull(printings.imageUris)))
+        .orderBy(desc(cardSets.releaseDate), asc(printings.id));
+      return rows.map((row) => ({
+        scryfallId: row.scryfallId,
+        images: row.imageUris as ImageUris,
+      }));
     },
   };
 }

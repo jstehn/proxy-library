@@ -330,6 +330,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     comprehensiveRules: httpComprehensiveRulesGateway(politeFetch(1)),
     textEmbedder,
     clock,
+    sleep: realSleep,
     logger: createLogger("catalog.sync"),
     syncTime: config.syncTime,
   });

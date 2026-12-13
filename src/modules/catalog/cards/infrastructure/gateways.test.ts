@@ -69,8 +69,10 @@ describe("diskImageStore", () => {
   it("returns null for a missing image, and the bytes once saved", async () => {
     const store = diskImageStore(directory);
     const key = { size: "small" as const, scryfallId: "abc", face: "front" as const };
+    expect(await store.has(key)).toBe(false);
     expect(await store.get(key)).toBeNull();
     await store.put(key, new Uint8Array([1, 2, 3]));
+    expect(await store.has(key)).toBe(true);
     const loaded = await store.get(key);
     expect(loaded).toBeInstanceOf(Uint8Array);
     expect(loaded).toEqual(Buffer.from([1, 2, 3]));

@@ -11,6 +11,8 @@ const DEFAULT_DB_PATIENCE_MS = 3 * 60 * 1000;
 const DEFAULT_DB_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
 // Bounded retries when a nightly prices sync fails (5m, 15m, 1h), instead of waiting 24 hours.
 const DEFAULT_NIGHTLY_RETRY_BACKOFF_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
+// Low-priority background batch size so newly enabled sets warm steadily without blocking syncs.
+const WARM_IMAGES_BATCH_LIMIT = 50;
 
 const TRANSIENT_NODE_CODES = new Set([
   "ENOTFOUND",
@@ -341,6 +343,29 @@ async function syncLoop(
       );
       if (pruneOutcome === "deferred") continue;
       lastPrunedAt = clock.now().getTime();
+    }
+    if (!isStopping()) {
+      const warmOutcome = await runJob(
+        container,
+        "warm-images",
+        async () => {
+          const warmed = await catalog.warmCardImages({
+            limit: WARM_IMAGES_BATCH_LIMIT,
+            isStopping,
+          });
+          if (warmed.downloaded > 0) {
+            logger.info("warmed card images", {
+              checked: warmed.checked,
+              downloaded: warmed.downloaded,
+              skipped: warmed.skipped,
+              failed: warmed.failed,
+            });
+          }
+          return warmed.downloaded > 0;
+        },
+        { onFailure: "continue", isStopping, patience, sleep },
+      );
+      if (warmOutcome === "deferred") continue;
     }
     await sleepUnlessStopping(30_000, isStopping, sleep);
   }
