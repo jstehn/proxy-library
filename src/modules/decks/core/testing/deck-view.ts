@@ -121,6 +121,7 @@ export function aDeckView(
       name: "Elves",
       format: "casual",
       usesRealCards: false,
+      strictOwnership: false,
       targetBracket: null,
       grouping: "type",
       headings: [],

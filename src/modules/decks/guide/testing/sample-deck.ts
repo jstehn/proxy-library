@@ -53,6 +53,7 @@ export function testDeckView(
       name: "Burn",
       format: "modern",
       usesRealCards: false,
+      strictOwnership: false,
       targetBracket: null,
       grouping: "custom",
       headings: ["Burn Spells"],

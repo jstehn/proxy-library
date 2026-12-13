@@ -83,6 +83,7 @@ export function SelectionSheet(props: {
           onSelectSimilar={(card: SuggestionCard) => props.selecting.selectSuggestion(card)}
           otherDecks={selected.otherDecks}
           onTake={changes.takeFrom}
+          realLocations={deck.realLocations?.[selection.oracleId]}
           stepping={props.stepping}
         />
         {ownLines

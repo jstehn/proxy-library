@@ -46,8 +46,19 @@ export function planImport(
       mode === "add"
         ? Math.min(MAX_REAL_QUANTITY, existing.quantity + copy.quantity)
         : copy.quantity;
-    if (quantity !== existing.quantity)
-      changed.push({ ...copy, quantity, from: existing.quantity });
+    const existingLocation = existing.location ?? null;
+    const nextLocation =
+      mode === "add" ? (copy.location ?? existingLocation) : (copy.location ?? null);
+    if (quantity !== existing.quantity || nextLocation !== existingLocation) {
+      changed.push({
+        ...copy,
+        quantity,
+        ...(nextLocation !== null || existing.location !== undefined
+          ? { location: nextLocation }
+          : {}),
+        from: existing.quantity,
+      });
+    }
   }
 
   const mentioned = new Set(wanted.map(copyKey));
@@ -83,6 +94,7 @@ export function applyPlan(current: readonly RealCopy[], plan: ImportPlan): RealC
       printingId: copy.printingId,
       finish: copy.finish,
       quantity: copy.quantity,
+      ...(copy.location !== undefined ? { location: copy.location } : {}),
     });
   }
   return [...after.values()];

@@ -13,6 +13,8 @@ export type ExportRow = Readonly<{
   priceCents: number | null;
   firstAcquired: string; // ISO date
   lastAcquired: string;
+  /** Physical binder/box location (real collection only, design doc 81). */
+  location?: string | null;
 }>;
 
 export type CollectionExporter = (rows: readonly ExportRow[]) => string;
@@ -85,8 +87,9 @@ export const COLLECTION_EXPORTERS: Readonly<
       .join("\n") + "\n",
 
   /** Everything we know, for spreadsheets. */
-  full: (rows) =>
-    csv(
+  full: (rows) => {
+    const includeLocation = rows.some((row) => row.location !== undefined);
+    return csv(
       [
         "Set",
         "Number",
@@ -98,6 +101,7 @@ export const COLLECTION_EXPORTERS: Readonly<
         "Total value (USD)",
         "First acquired",
         "Last acquired",
+        ...(includeLocation ? ["Location"] : []),
       ],
       rows.map((row) => [
         row.setCode,
@@ -110,6 +114,8 @@ export const COLLECTION_EXPORTERS: Readonly<
         dollars(row.priceCents === null ? null : row.priceCents * row.quantity),
         row.firstAcquired.slice(0, 10),
         row.lastAcquired.slice(0, 10),
+        ...(includeLocation ? [row.location ?? null] : []),
       ]),
-    ),
+    );
+  },
 };

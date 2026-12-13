@@ -1,13 +1,20 @@
 import type { Actor } from "@/modules/accounts";
 import type { PrintingId } from "@/modules/catalog";
 import { err, ok, type Result } from "@/shared/kernel";
-import { isValidQuantity, type RealCopy } from "../domain/copies";
+import {
+  isValidLocation,
+  isValidQuantity,
+  MAX_REAL_LOCATION_LENGTH,
+  normalizeLocation,
+  type RealCopy,
+} from "../domain/copies";
 import type {
   CollectionChanged,
   FinishNotAvailable,
   FormatNotRecognized,
   ImportEmpty,
   ImportTooLarge,
+  LocationInvalid,
   PrintingNotFound,
   QuantityInvalid,
 } from "../domain/errors";
@@ -57,13 +64,21 @@ export type ApplyImportError =
   | CollectionChanged
   | PrintingNotFound
   | FinishNotAvailable
-  | QuantityInvalid;
+  | QuantityInvalid
+  | LocationInvalid;
 
 /** Copies from the lines that matched, with the printing each one matched. */
 export function matchedCopies(lines: readonly MatchedLine[]): RealCopy[] {
   return lines.flatMap((line) =>
     line.kind === "Matched"
-      ? [{ printingId: line.printingId, finish: line.line.finish, quantity: line.line.quantity }]
+      ? [
+          {
+            printingId: line.printingId,
+            finish: line.line.finish,
+            quantity: line.line.quantity,
+            ...(line.line.location !== null ? { location: line.line.location } : {}),
+          },
+        ]
       : [],
   );
 }
@@ -117,6 +132,12 @@ export function makeImport(dependencies: RealCollectionDependencies) {
     if (input.copies.some((copy) => !isValidQuantity(copy.quantity) || copy.quantity === 0)) {
       return err({ kind: "QuantityInvalid" });
     }
+    if (input.copies.some((copy) => !isValidLocation(copy.location))) {
+      return err({ kind: "LocationInvalid", maximum: MAX_REAL_LOCATION_LENGTH });
+    }
+    const normalizedCopies = input.copies.map((copy) =>
+      copy.location !== undefined ? { ...copy, location: normalizeLocation(copy.location) } : copy,
+    );
 
     return unitOfWork.run<ImportPlan, ApplyImportError>(
       async ({ realCollection, printingMatcher }) => {
@@ -124,9 +145,9 @@ export function makeImport(dependencies: RealCollectionDependencies) {
         if (!sameVersion(await realCollection.version(actor.userId), input.version)) {
           return err({ kind: "CollectionChanged" });
         }
-        const ids: PrintingId[] = [...new Set(input.copies.map((copy) => copy.printingId))];
+        const ids: PrintingId[] = [...new Set(normalizedCopies.map((copy) => copy.printingId))];
         const facts = await printingMatcher.facts(ids);
-        for (const copy of input.copies) {
+        for (const copy of normalizedCopies) {
           const printing = facts.get(copy.printingId);
           if (printing === undefined) return err({ kind: "PrintingNotFound" });
           if (!printing.finishes.includes(copy.finish)) {
@@ -135,7 +156,7 @@ export function makeImport(dependencies: RealCollectionDependencies) {
         }
         const plan = planImport(
           await realCollection.copies(actor.userId),
-          input.copies,
+          normalizedCopies,
           input.mode,
         );
         await realCollection.apply(actor.userId, plan, clock.now());

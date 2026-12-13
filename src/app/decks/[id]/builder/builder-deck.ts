@@ -13,6 +13,10 @@ export type BuilderDeck = Readonly<{
   /** By type or by the deck's own headings, and those headings in order (design doc 34). */
   grouping: Grouping;
   headings: string[];
+  /** Strict ownership mode (design doc 81): copies used by other active decks don't count. */
+  strictOwnership?: boolean;
+  /** Physical binder/box locations of real copies, keyed by oracleId (design doc 81). */
+  realLocations?: Readonly<Record<string, readonly string[]>>;
   /** Two-card combos detected in the deck (design doc 52), or undefined if not synced. */
   combos?: readonly DeckCombo[];
 }>;
@@ -37,6 +41,7 @@ export async function builderDeckFor(
     cards: Object.fromEntries(printings ?? []),
     grouping: view.deck.grouping,
     headings: [...view.deck.headings],
+    strictOwnership: view.deck.strictOwnership,
     combos,
   };
 }

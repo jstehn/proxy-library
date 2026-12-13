@@ -253,6 +253,24 @@ describe("decks (design doc 09)", () => {
     });
   });
 
+  it("toggles strictOwnership via updateDeck (design doc 81)", async () => {
+    const id = await newDeck("commander");
+    expect(repository.get(id)?.strictOwnership).toBe(false);
+
+    expect(await decks.updateDeck(jack, { deckId: id, strictOwnership: true })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(repository.get(id)?.strictOwnership).toBe(true);
+
+    // Updating another field preserves strictOwnership.
+    await decks.updateDeck(jack, { deckId: id, name: "Strict Elves" });
+    expect(repository.get(id)?.strictOwnership).toBe(true);
+
+    await decks.updateDeck(jack, { deckId: id, strictOwnership: false });
+    expect(repository.get(id)?.strictOwnership).toBe(false);
+  });
+
   it("imports a pasted list, adding to what's there and reporting what it couldn't use", async () => {
     const id = await newDeck();
     await decks.setEntry(jack, { deckId: id, oracleId: "bolt", board: "main", quantity: 1 });

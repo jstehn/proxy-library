@@ -148,6 +148,7 @@ function deck(format: Format, entries: Array<[string, number, Board?]>): Deck {
       name: "Test",
       format,
       usesRealCards: false,
+      strictOwnership: false,
       targetBracket: null,
       grouping: "type",
       headings: [],

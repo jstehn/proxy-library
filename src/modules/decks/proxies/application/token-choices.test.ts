@@ -42,6 +42,7 @@ beforeEach(async () => {
       name: "Goblins",
       format: "casual",
       usesRealCards: false,
+      strictOwnership: false,
       targetBracket: null,
       grouping: "type",
       headings: [],

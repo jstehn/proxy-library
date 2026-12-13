@@ -1,9 +1,18 @@
-import { MAX_REAL_QUANTITY, type PrintingChoice } from "@/modules/collection/real";
-import { changeRealPrintingAction, setRealCopiesAction } from "@/app/collection/real/actions";
+import {
+  MAX_REAL_LOCATION_LENGTH,
+  MAX_REAL_QUANTITY,
+  type PrintingChoice,
+} from "@/modules/collection/real";
+import {
+  changeRealPrintingAction,
+  setRealCopiesAction,
+  setRealLocationAction,
+} from "@/app/collection/real/actions";
 import type { Finish } from "@/shared/mtg";
 
-// The card page's "Real copies" box (design doc 16, section 7): how many of this printing you
-// own for real, per finish, with − and + and a number, and moving them to another printing.
+// The card page's "Real copies" box (design doc 16, section 7; design doc 81): how many of this
+// printing you own for real, per finish, with − and + and a number, optional binder/box location,
+// and moving them to another printing.
 
 const FINISH_LABELS: Record<Finish, string> = {
   nonfoil: "Nonfoil",
@@ -12,9 +21,10 @@ const FINISH_LABELS: Record<Finish, string> = {
 };
 const ERRORS: Record<string, string> = {
   QuantityInvalid: `Choose a whole number from 0 to ${MAX_REAL_QUANTITY.toLocaleString("en-US")}.`,
+  LocationInvalid: `Location can be at most ${MAX_REAL_LOCATION_LENGTH} characters.`,
   FinishNotAvailable: "That printing doesn't come in that finish.",
   PrintingNotFound: "That printing isn't in the catalog.",
-  NotOwned: "You don't have real copies of that printing to move.",
+  NotOwned: "You don't have real copies of that printing to update.",
   NotTheSameCard: "Copies can only move to another printing of the same card.",
   CapExceeded: `Moving those copies would exceed the ${MAX_REAL_QUANTITY.toLocaleString("en-US")}-copy limit on the target printing.`,
 };
@@ -50,6 +60,8 @@ export function RealCopiesBox(props: {
   printingId: string;
   finishes: readonly Finish[];
   copies: Partial<Record<Finish, number>>;
+  /** Physical binder/box location per finish, or null if unset (design doc 81). */
+  locations: Partial<Record<Finish, string | null>>;
   /** Other printings of the card, to move copies to. */
   printings: readonly PrintingChoice[];
   error: string | null;
@@ -72,41 +84,66 @@ export function RealCopiesBox(props: {
       )}
       {props.finishes.map((finish) => {
         const quantity = props.copies[finish] ?? 0;
+        const location = props.locations[finish] ?? "";
         const label = FINISH_LABELS[finish];
         return (
-          <div key={finish} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="w-16">{label}</span>
-            <Stepper
-              printingId={props.printingId}
-              finish={finish}
-              quantity={quantity}
-              change={-1}
-              label={`One fewer real ${label.toLowerCase()} copy`}
-            />
-            <form action={setRealCopiesAction} className="flex items-center gap-2">
-              <input type="hidden" name="printingId" value={props.printingId} />
-              <input type="hidden" name="finish" value={finish} />
-              <input
-                type="number"
-                name="quantity"
-                min={0}
-                max={MAX_REAL_QUANTITY}
-                defaultValue={quantity}
-                key={quantity}
-                aria-label={`Real ${label.toLowerCase()} copies`}
-                className={`${small} w-20 bg-transparent`}
+          <div key={finish} className="flex flex-col gap-1.5 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-16">{label}</span>
+              <Stepper
+                printingId={props.printingId}
+                finish={finish}
+                quantity={quantity}
+                change={-1}
+                label={`One fewer real ${label.toLowerCase()} copy`}
               />
-              <button type="submit" className={small}>
-                Save
-              </button>
-            </form>
-            <Stepper
-              printingId={props.printingId}
-              finish={finish}
-              quantity={quantity}
-              change={1}
-              label={`One more real ${label.toLowerCase()} copy`}
-            />
+              <form action={setRealCopiesAction} className="flex items-center gap-2">
+                <input type="hidden" name="printingId" value={props.printingId} />
+                <input type="hidden" name="finish" value={finish} />
+                <input
+                  type="number"
+                  name="quantity"
+                  min={0}
+                  max={MAX_REAL_QUANTITY}
+                  defaultValue={quantity}
+                  key={quantity}
+                  aria-label={`Real ${label.toLowerCase()} copies`}
+                  className={`${small} w-20 bg-transparent`}
+                />
+                <button type="submit" className={small}>
+                  Save
+                </button>
+              </form>
+              <Stepper
+                printingId={props.printingId}
+                finish={finish}
+                quantity={quantity}
+                change={1}
+                label={`One more real ${label.toLowerCase()} copy`}
+              />
+            </div>
+            {quantity > 0 && (
+              <form
+                action={setRealLocationAction}
+                className="flex flex-wrap items-center gap-2 pl-18"
+              >
+                <input type="hidden" name="printingId" value={props.printingId} />
+                <input type="hidden" name="finish" value={finish} />
+                <input
+                  type="text"
+                  name="location"
+                  maxLength={MAX_REAL_LOCATION_LENGTH}
+                  defaultValue={location}
+                  key={location}
+                  placeholder="Binder A, Bulk Box 2…"
+                  aria-label={`Binder or box location for ${label.toLowerCase()} copies`}
+                  className={`${small} w-48 bg-transparent text-xs`}
+                />
+                <button type="submit" className={`${small} text-xs`}>
+                  Set location
+                </button>
+              </form>
+            )}
           </div>
         );
       })}

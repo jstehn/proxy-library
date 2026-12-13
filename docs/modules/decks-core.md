@@ -8,10 +8,14 @@ where there is one. A rule is a product rule: changing it is a decision, not a r
 
 ## Ownership and problems
 
-1. **Ownership counts every copy, in every deck.** For each card, the copies across a deck's boards
-   may not exceed the copies the player owns in any printing and finish. Basic lands are exempt.
-   Another deck using the same card changes nothing; a deck shows which others use it. (doc 09 §4
-   rule 1, doc 14; `ownedCardCheck`, `free-copies.test.ts`)
+1. **Ownership counts every copy, in every deck (unless strict mode is on).** For each card, the
+   copies across a deck's boards may not exceed the copies the player owns in any printing and
+   finish. Basic lands are exempt. By default (`strictOwnership = false`), another deck using the
+   same card does not mark it short; contested cards (combined demand across 2+ active decks >
+   owned) are highlighted with `"Used in N decks (own M)"`. When a deck enables **strict ownership**
+   (`strictOwnership = true`), copies used by other non-archived decks are excluded (`available =
+free`), so contested copies show up as `Short`. (doc 09 §4 rule 1, doc 14, doc 81 §4;
+   `ownedCardCheck`, `free-copies.test.ts`, `contested.test.ts`)
 2. **Problems are reported, never enforced.** A short or illegal deck still saves. The same
    `deckProblems` runs in the browser and on the server; the server's answer replaces the browser's.
    (doc 09 §4 rule 5, doc 19 §4 rule 8; `rules.ts`)

@@ -14,6 +14,7 @@ function line(
     scryfallId: null,
     finish: "nonfoil",
     board: "main",
+    location: null,
     ...fields,
   };
 }
@@ -128,5 +129,25 @@ describe("readImport", () => {
 
   it("treats a list of names with commas as a list, not a CSV", () => {
     expect(read("Beza, the Bounding Spring\n1 Ajani, Caller of the Pride").format).toBe("list");
+  });
+
+  it("reads ManaBox Binder Name and our Location columns into location (design doc 81)", () => {
+    const manaboxCsv = [
+      "Name,Set code,Collector number,Foil,Quantity,ManaBox ID,Scryfall ID,Binder Name",
+      "Sol Ring,C21,263,normal,1,123,scry-1,  Binder A  ",
+      "Lightning Bolt,M11,149,foil,2,124,scry-2,   ",
+    ].join("\n");
+    const manabox = read(manaboxCsv);
+    expect(manabox.format).toBe("manabox");
+    expect(manabox.lines.map((each) => each.location)).toEqual(["Binder A", null]);
+
+    const oursCsv = [
+      "Set,Number,Name,Finish,Rarity,Quantity,Location",
+      "BLB,1,Banishing Light,nonfoil,uncommon,2,Bulk Box 2",
+      "BLB,6,Caretaker's Talent,foil,rare,1,",
+    ].join("\n");
+    const ours = read(oursCsv);
+    expect(ours.format).toBe("ours");
+    expect(ours.lines.map((each) => each.location)).toEqual(["Bulk Box 2", null]);
   });
 });

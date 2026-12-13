@@ -21,8 +21,14 @@ export function realCopy(
   printingId: string,
   quantity: number,
   finish: Finish = "nonfoil",
+  location?: string | null,
 ): RealCopy {
-  return { printingId: PrintingId.of(printingId), finish, quantity };
+  return {
+    printingId: PrintingId.of(printingId),
+    finish,
+    quantity,
+    ...(location !== undefined ? { location } : {}),
+  };
 }
 
 /** Ids for tests, so domain tests needn't import the catalog's constructors. */
@@ -72,10 +78,18 @@ export function inMemoryRealCollectionRepository() {
       return { updatedAt: updatedAt.get(userId) ?? null, rows: copiesOf(userId).length };
     },
     async set(userId, copy, at) {
-      const others = copiesOf(userId).filter(
+      const current = copiesOf(userId);
+      const existing = current.find(
+        (each) => each.printingId === copy.printingId && each.finish === copy.finish,
+      );
+      const others = current.filter(
         (each) => each.printingId !== copy.printingId || each.finish !== copy.finish,
       );
-      rows.set(userId, copy.quantity === 0 ? others : [...others, copy]);
+      const nextCopy: RealCopy =
+        copy.location === undefined && existing?.location !== undefined
+          ? { ...copy, location: existing.location }
+          : copy;
+      rows.set(userId, copy.quantity === 0 ? others : [...others, nextCopy]);
       touch(userId, at);
     },
     async apply(userId, plan, at) {

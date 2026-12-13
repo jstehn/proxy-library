@@ -12,6 +12,7 @@ export function wireRealCollectionCapabilities({
       "addRealProduct",
       "removeRealProduct",
       "setRealCopies",
+      "setRealLocation",
       "changeRealPrinting",
       "clearRealCollection",
       "previewImport",

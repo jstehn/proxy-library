@@ -291,3 +291,54 @@ describe("real products (section 15)", () => {
     ).toEqual({ ok: false, error: { kind: "ProductNotFound" } });
   });
 });
+
+describe("physical binder/box locations (design doc 81)", () => {
+  it("sets, trims, clears, preserves on quantity change, and carries across printing moves", async () => {
+    await realCollection.setRealCopies(jack, realCopy("bolt", 2));
+    const set = await realCollection.setRealLocation(
+      jack,
+      { printingId: PrintingId.of("bolt"), finish: "nonfoil" },
+      "  Binder A  ",
+    );
+    expect(set).toEqual({ ok: true, value: realCopy("bolt", 2, "nonfoil", "Binder A") });
+
+    // Changing quantity without specifying location preserves Binder A.
+    await realCollection.setRealCopies(jack, realCopy("bolt", 3));
+    expect(rowsOf(jack)).toEqual([realCopy("bolt", 3, "nonfoil", "Binder A")]);
+
+    // Moving to another printing carries the location.
+    const moved = await realCollection.changeRealPrinting(
+      jack,
+      { printingId: PrintingId.of("bolt"), finish: "nonfoil" },
+      { printingId: PrintingId.of("bolt-promo"), finish: "nonfoil" },
+    );
+    expect(moved).toEqual({ ok: true, value: realCopy("bolt-promo", 3, "nonfoil", "Binder A") });
+
+    // Whitespace clears the location to null.
+    const cleared = await realCollection.setRealLocation(
+      jack,
+      { printingId: PrintingId.of("bolt-promo"), finish: "nonfoil" },
+      "   ",
+    );
+    expect(cleared).toEqual({ ok: true, value: realCopy("bolt-promo", 3, "nonfoil", null) });
+  });
+
+  it("refuses setRealLocation when unowned or over 100 characters", async () => {
+    expect(
+      await realCollection.setRealLocation(
+        jack,
+        { printingId: PrintingId.of("bolt"), finish: "nonfoil" },
+        "Binder A",
+      ),
+    ).toEqual({ ok: false, error: { kind: "NotOwned" } });
+
+    await realCollection.setRealCopies(jack, realCopy("bolt", 1));
+    expect(
+      await realCollection.setRealLocation(
+        jack,
+        { printingId: PrintingId.of("bolt"), finish: "nonfoil" },
+        "x".repeat(101),
+      ),
+    ).toEqual({ ok: false, error: { kind: "LocationInvalid", maximum: 100 } });
+  });
+});

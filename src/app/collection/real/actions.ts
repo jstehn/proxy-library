@@ -6,6 +6,7 @@ import { becomesADeck } from "@/modules/decks";
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_LINES,
+  MAX_REAL_LOCATION_LENGTH,
   MAX_REAL_QUANTITY,
   type ImportPreview,
   type PrintingChoice,
@@ -58,6 +59,25 @@ export const setRealCopiesAction = formRedirect(
       finish,
       quantity,
     });
+    revalidateRealCollection();
+    revalidateCard(printingId);
+    return cardPath(printingId, result.ok ? undefined : result.error.kind);
+  },
+);
+
+/** Sets or clears the physical binder/box location of an existing real copy (design doc 81). */
+export const setRealLocationAction = formRedirect(
+  z.object({
+    printingId: z.string().default(""),
+    finish: FinishSchema,
+    location: z.string().default(""),
+  }),
+  async ({ actor, capabilities }, { printingId, finish, location }) => {
+    const result = await capabilities.realCollection.setRealLocation(
+      actor,
+      { printingId: PrintingId.of(printingId), finish },
+      location,
+    );
     revalidateRealCollection();
     revalidateCard(printingId);
     return cardPath(printingId, result.ok ? undefined : result.error.kind);
@@ -228,6 +248,7 @@ const ApplyInput = z.object({
         finish: FinishSchema,
         quantity: z.number().int().min(1).max(MAX_REAL_QUANTITY),
         board: z.enum(["commander", "main", "side"]),
+        location: z.string().max(MAX_REAL_LOCATION_LENGTH).nullable().optional(),
       }),
     )
     .max(MAX_IMPORT_LINES),
@@ -252,6 +273,7 @@ export async function applyImportAction(input: z.input<typeof ApplyInput>): Prom
     printingId: PrintingId.of(line.printingId),
     finish: line.finish,
     quantity: line.quantity,
+    ...(line.location !== undefined ? { location: line.location } : {}),
   }));
 
   const result = await capabilities.realCollection.applyImport(actor, { copies, mode, version });
@@ -264,6 +286,7 @@ export async function applyImportAction(input: z.input<typeof ApplyInput>): Prom
       PrintingNotFound: "A printing in the import isn't in the catalog any more.",
       FinishNotAvailable: "A card in the import doesn't come in the finish chosen.",
       QuantityInvalid: "Each line needs between 1 and 9,999 copies.",
+      LocationInvalid: `Each location can be at most ${MAX_REAL_LOCATION_LENGTH} characters.`,
     }[result.error.kind];
     return { ok: false, message, changed: result.error.kind === "CollectionChanged" };
   }

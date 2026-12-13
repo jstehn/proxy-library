@@ -42,7 +42,10 @@ export default async function RealCollectionPage(props: PageProps<"/collection/r
       ),
     ),
   ];
-  const cards = await capabilities.printingDetails(printingIds);
+  const [cards, locations] = await Promise.all([
+    capabilities.printingDetails(printingIds),
+    reads.realCollection.locationsByPrinting(actor, printingIds),
+  ]);
 
   return (
     <Page width="6xl">
@@ -101,6 +104,10 @@ export default async function RealCollectionPage(props: PageProps<"/collection/r
           rows={result.rows}
           cards={cards}
           showSetCode={filter.sections !== "set"}
+          noteFor={(printingId) => {
+            const places = locations.get(printingId);
+            return places && places.length > 0 ? places.join(", ") : undefined;
+          }}
         />
       )}
       <Pagination

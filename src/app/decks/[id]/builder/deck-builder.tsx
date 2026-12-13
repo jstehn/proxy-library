@@ -82,7 +82,9 @@ export function DeckBuilder(props: {
 
   // Worked out from the deck in hand, so they change the moment a card goes in (design doc 19).
   const commanderColors = commanderColorsOf(format, deck.lines, deck.rules);
-  const problems = problemsOf(format, deck.lines, deck.rules);
+  const problems = problemsOf(format, deck.lines, deck.rules, {
+    strictOwnership: deck.strictOwnership,
+  });
   // The bracket, live like the problems (design doc 31). Null outside Commander.
   const estimate = estimateBracket(format, deck.lines.map(bracketLine), { combos: deck.combos });
   const warning = bracketWarning(estimate, targetBracket);

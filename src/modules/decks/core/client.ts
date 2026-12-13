@@ -112,11 +112,17 @@ export {
 export { colorsOfCost, costSymbols, splitSymbols, symbolArt, type SymbolArt } from "./domain/mana";
 export { MAX_NOTE_LENGTH, checkNote } from "./domain/headings";
 export {
+  contestedLineSummary,
+  formatContestedBadge,
+  formatContestedTooltip,
+} from "./domain/contested";
+export {
   canBeCommander,
   copyLimitFor,
   deckProblems,
   invalidCommanders,
   legalFormatsForCards,
+  maybeboardNeeds,
   pairProblem,
   shortCount,
   type CardRules,

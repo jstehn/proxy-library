@@ -27,6 +27,7 @@ const deck = (entries: DeckEntry[], headings: string[] = []): Deck => ({
   name: "Test",
   format: "commander",
   usesRealCards: false,
+  strictOwnership: false,
   targetBracket: null,
   grouping: "custom",
   headings,

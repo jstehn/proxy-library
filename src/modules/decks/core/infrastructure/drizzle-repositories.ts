@@ -72,6 +72,7 @@ export function drizzleDeckRepository(db: DbExecutor): DeckRepository {
       name: row.name,
       format: z.enum(FORMATS).parse(row.format),
       usesRealCards: row.usesRealCards,
+      strictOwnership: row.strictOwnership,
       targetBracket:
         row.targetBracket !== null && isBracket(row.targetBracket) ? row.targetBracket : null,
       grouping: z.enum(GROUPINGS).parse(row.grouping),
@@ -126,6 +127,7 @@ export function drizzleDeckRepository(db: DbExecutor): DeckRepository {
         name: deck.name,
         format: deck.format,
         usesRealCards: deck.usesRealCards,
+        strictOwnership: deck.strictOwnership,
         targetBracket: deck.targetBracket,
         grouping: deck.grouping,
         headingOrder: [...deck.headings],

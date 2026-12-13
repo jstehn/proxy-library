@@ -56,6 +56,7 @@ function line(fields: Partial<ImportLine>): ImportLine {
     scryfallId: null,
     finish: "nonfoil",
     board: "main",
+    location: null,
     ...fields,
   };
 }

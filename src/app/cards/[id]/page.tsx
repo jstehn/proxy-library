@@ -37,17 +37,27 @@ export default async function CardPage(props: PageProps<"/cards/[id]">) {
   const detail = await reads.catalog.printingDetail(id);
   if (detail === null) notFound();
 
-  const [history, owned, trades, rateBps, inDecks, realCopies, samePrintings, wishes] =
-    await Promise.all([
-      reads.catalog.priceHistory(id),
-      reads.collection.ownedCopies(actor, id),
-      reads.store.singleHistory(actor, id),
-      reads.store.buylistRate(),
-      reads.decks.decksUsing(actor, [id]),
-      reads.realCollection.copiesOf(actor, id),
-      reads.realCollection.printingsOfSameCard(id),
-      reads.wishlist.forCard(actor, id),
-    ]);
+  const [
+    history,
+    owned,
+    trades,
+    rateBps,
+    inDecks,
+    realCopies,
+    realLocations,
+    samePrintings,
+    wishes,
+  ] = await Promise.all([
+    reads.catalog.priceHistory(id),
+    reads.collection.ownedCopies(actor, id),
+    reads.store.singleHistory(actor, id),
+    reads.store.buylistRate(),
+    reads.decks.decksUsing(actor, [id]),
+    reads.realCollection.copiesOf(actor, id),
+    reads.realCollection.locationsOf(actor, id),
+    reads.realCollection.printingsOfSameCard(id),
+    reads.wishlist.forCard(actor, id),
+  ]);
   const searchParams = await props.searchParams;
   const realError = typeof searchParams.realError === "string" ? searchParams.realError : null;
   const decks = inDecks.get(id) ?? [];
@@ -186,6 +196,7 @@ export default async function CardPage(props: PageProps<"/cards/[id]">) {
           printingId={card.id}
           finishes={finishes}
           copies={realCopies}
+          locations={realLocations}
           printings={samePrintings}
           error={realError}
         />

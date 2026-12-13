@@ -29,6 +29,8 @@ export type CopiesSource = Readonly<{
   firstArrival: SQL;
   /** The export's "last acquired" column. */
   lastArrival: SQL;
+  /** Optional physical storage location column (real collection only). */
+  location?: SQL;
 }>;
 
 /** How a collection page can be filtered and sorted. Empty fields don't filter. */
@@ -113,6 +115,7 @@ export type CollectionExportRow = Readonly<{
   priceCents: number | null;
   firstAcquired: string; // ISO date
   lastAcquired: string;
+  location?: string | null;
 }>;
 
 /** One printing a player owns, as the card page lists it. */
@@ -443,6 +446,7 @@ export async function readCollectionExport(
   userId: UserId,
   source: CopiesSource,
 ): Promise<CollectionExportRow[]> {
+  const locationSelect = source.location ? sql`, ${source.location} as location` : sql``;
   const rows = await db.execute<{
     name: string;
     set_code: string;
@@ -453,11 +457,13 @@ export async function readCollectionExport(
     price: number | null;
     first_acquired: Date | null;
     last_acquired: Date | null;
+    location?: string | null;
   }>(sql`
     select p.name, p.set_code, p.collector_number, c.finish, p.rarity, c.quantity,
            lp.usd_cents as price,
            ${source.firstArrival} as first_acquired,
            ${source.lastArrival} as last_acquired
+           ${locationSelect}
       from ${source.table} c
       join printings p on p.id = c.printing_id
       ${latestPriceJoin("c.printing_id", "c.finish")}
@@ -475,5 +481,6 @@ export async function readCollectionExport(
     priceCents: row.price === null ? null : Number(row.price),
     firstAcquired: new Date(row.first_acquired ?? 0).toISOString(),
     lastAcquired: new Date(row.last_acquired ?? 0).toISOString(),
+    ...(source.location ? { location: row.location ?? null } : {}),
   }));
 }

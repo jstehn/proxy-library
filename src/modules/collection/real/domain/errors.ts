@@ -7,6 +7,8 @@ export type PrintingNotFound = Readonly<{ kind: "PrintingNotFound" }>;
 export type FinishNotAvailable = Readonly<{ kind: "FinishNotAvailable"; finishes: Finish[] }>;
 /** Rule 3: not a whole number from 0 to 9,999. */
 export type QuantityInvalid = Readonly<{ kind: "QuantityInvalid" }>;
+/** Design doc 81: binder/box location is longer than the maximum allowed. */
+export type LocationInvalid = Readonly<{ kind: "LocationInvalid"; maximum: number }>;
 /** The player has no copies in the row they tried to change. */
 export type NotOwned = Readonly<{ kind: "NotOwned" }>;
 /** A row can only move to another printing of the same card. */

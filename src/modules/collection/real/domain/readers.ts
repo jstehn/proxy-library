@@ -2,7 +2,7 @@ import Papa from "papaparse";
 import { parseList, type ListSection } from "@/shared/card-search";
 import { type Result, err, ok } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
-import { MAX_REAL_QUANTITY } from "./copies";
+import { MAX_REAL_LOCATION_LENGTH, MAX_REAL_QUANTITY } from "./copies";
 import type { FormatNotRecognized } from "./errors";
 
 // Reading what a player imports (design doc 16, section 4): a pasted list, or a collection
@@ -24,6 +24,8 @@ export type ImportLine = Readonly<{
   finish: Finish;
   /** A pasted deck list's section ("Commander", "Sideboard"); "main" for collection files. */
   board: ImportBoard;
+  /** Physical binder/box location from ManaBox ("Binder Name") or our CSV ("Location"), or null. */
+  location: string | null;
 }>;
 
 /** The sections a real import keeps: a maybeboard isn't cards you have. */
@@ -70,6 +72,12 @@ function textOf(text: string | undefined): string | null {
   return value === "" ? null : value;
 }
 
+/** A physical location column: trimmed, truncated to the maximum length, or null when empty. */
+function locationOf(text: string | undefined): string | null {
+  const value = textOf(text);
+  return value === null ? null : value.slice(0, MAX_REAL_LOCATION_LENGTH);
+}
+
 /** Builds a line from the fields every format has, or null without a name or quantity. */
 function lineFrom(fields: {
   quantity: string | undefined;
@@ -78,6 +86,7 @@ function lineFrom(fields: {
   collectorNumber: string | undefined;
   scryfallId?: string;
   finish: string | undefined;
+  location?: string;
 }): Omit<ImportLine, "index"> | null {
   const quantity = quantityOf(fields.quantity);
   const name = textOf(fields.name);
@@ -90,6 +99,7 @@ function lineFrom(fields: {
     scryfallId: textOf(fields.scryfallId)?.toLowerCase() ?? null,
     finish: finishOf(fields.finish),
     board: "main",
+    location: locationOf(fields.location),
   };
 }
 
@@ -105,6 +115,7 @@ const CSV_FORMATS: Readonly<Record<Exclude<ImportFormat, "list">, CsvFormat>> = 
         collectorNumber: row["Collector number"],
         scryfallId: row["Scryfall ID"],
         finish: row["Foil"],
+        location: row["Binder Name"],
       }),
   },
   /** Moxfield's collection CSV (also what our "Moxfield" export writes). */
@@ -130,6 +141,7 @@ const CSV_FORMATS: Readonly<Record<Exclude<ImportFormat, "list">, CsvFormat>> = 
         setCode: row["Set"],
         collectorNumber: row["Number"],
         finish: row["Finish"],
+        location: row["Location"] ?? row["location"],
       }),
   },
 };
@@ -175,6 +187,7 @@ function readList(text: string): ReadImport {
             scryfallId: null,
             finish: line.finish ?? "nonfoil",
             board: line.board,
+            location: null,
           },
         ],
   );

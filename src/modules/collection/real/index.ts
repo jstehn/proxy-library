@@ -8,7 +8,7 @@ export {
   type ImportPreview,
 } from "./application/import";
 
-export { MAX_REAL_QUANTITY } from "./domain/copies";
+export { MAX_REAL_LOCATION_LENGTH, MAX_REAL_QUANTITY } from "./domain/copies";
 
 export type { MatchedLine, UnmatchedReason } from "./domain/match";
 export type { ProductDeck } from "./domain/product-cards";

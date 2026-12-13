@@ -10,6 +10,7 @@ const sampleDeck = (): Deck => ({
   name: "Test",
   format: "commander",
   usesRealCards: true,
+  strictOwnership: false,
   targetBracket: null,
   grouping: "type",
   headings: [],

@@ -28,6 +28,7 @@ function partnerDeck(): CastDeckView {
       format: "commander",
       targetBracket: 3,
       usesRealCards: false,
+      strictOwnership: false,
       grouping: "type",
       headings: [],
       entries: [],

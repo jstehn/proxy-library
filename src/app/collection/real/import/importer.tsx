@@ -99,6 +99,7 @@ export function RealImporter() {
       finish: line.line.finish,
       quantity: line.line.quantity,
       board: line.line.board,
+      location: line.line.location,
     }));
     startWork(async () => {
       const applied = await applyImportAction({
@@ -115,6 +116,7 @@ export function RealImporter() {
 
   const plan = answer?.ok ? answer.preview.plan : null;
   const copies = matched.reduce((total, line) => total + line.line.quantity, 0);
+  const hasLocations = matched.some((line) => line.line.location !== null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -211,6 +213,7 @@ export function RealImporter() {
                   <tr>
                     <th className="py-1 pr-2 font-normal">Copies</th>
                     <th className="py-1 pr-2 font-normal">Card</th>
+                    {hasLocations && <th className="py-1 pr-2 font-normal">Location</th>}
                     <th className="py-1 font-normal">Printing</th>
                   </tr>
                 </thead>
@@ -228,6 +231,11 @@ export function RealImporter() {
                             <span className="text-muted text-xs"> ({line.line.finish})</span>
                           )}
                         </td>
+                        {hasLocations && (
+                          <td className="text-muted py-1 pr-2 text-xs">
+                            {line.line.location ?? "—"}
+                          </td>
+                        )}
                         <td className="py-1">
                           <Select
                             value={chosen[line.line.index] ?? line.printingId}
