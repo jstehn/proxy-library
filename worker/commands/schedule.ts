@@ -9,6 +9,8 @@ const logger = createLogger("worker.schedule");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DB_PATIENCE_MS = 3 * 60 * 1000;
 const DEFAULT_DB_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
+// Bounded retries when a nightly prices sync fails (5m, 15m, 1h), instead of waiting 24 hours.
+const DEFAULT_NIGHTLY_RETRY_BACKOFF_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
 
 const TRANSIENT_NODE_CODES = new Set([
   "ENOTFOUND",
@@ -61,6 +63,7 @@ type ScheduleTiming = Readonly<{
   sleep?: (milliseconds: number) => Promise<void>;
   dbPatienceMs?: number;
   dbBackoffMs?: readonly number[];
+  nightlyRetryBackoffMs?: readonly number[];
 }>;
 
 type JobOptions = Readonly<{
@@ -93,6 +96,45 @@ function makePatienceTracker(timing: ScheduleTiming): PatienceTracker {
 function resetPatience(patience: PatienceTracker): void {
   patience.unavailableSince = null;
   patience.attempts = 0;
+}
+
+type NightlyRetryTracker = {
+  attempts: number;
+  retryAtMs: number | null;
+  readonly backoffMs: readonly number[];
+};
+
+type ScheduledRetry =
+  | Readonly<{ scheduled: true; attempt: number; maxAttempts: number; delayMs: number }>
+  | Readonly<{ scheduled: false; attempts: number }>;
+
+function makeNightlyRetryTracker(timing: ScheduleTiming): NightlyRetryTracker {
+  return {
+    attempts: 0,
+    retryAtMs: null,
+    backoffMs: timing.nightlyRetryBackoffMs ?? DEFAULT_NIGHTLY_RETRY_BACKOFF_MS,
+  };
+}
+
+function resetNightlyRetry(tracker: NightlyRetryTracker): void {
+  tracker.attempts = 0;
+  tracker.retryAtMs = null;
+}
+
+function scheduleNightlyRetry(tracker: NightlyRetryTracker, nowMs: number): ScheduledRetry {
+  const delayMs = tracker.backoffMs[tracker.attempts];
+  if (delayMs === undefined) {
+    tracker.retryAtMs = null;
+    return { scheduled: false, attempts: tracker.attempts };
+  }
+  tracker.attempts += 1;
+  tracker.retryAtMs = nowMs + delayMs;
+  return {
+    scheduled: true,
+    attempt: tracker.attempts,
+    maxAttempts: tracker.backoffMs.length,
+    delayMs,
+  };
 }
 
 /**
@@ -192,6 +234,7 @@ async function syncLoop(
   const { catalog, store, manageErrors, clock } = container;
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
+  const nightlyRetry = makeNightlyRetryTracker(timing);
   let lastPrunedAt = 0;
   while (!isStopping()) {
     // A failed sync ends the loop: the worker exits and Docker restarts it, rather than running on
@@ -200,15 +243,51 @@ async function syncLoop(
       container,
       "sync",
       async () => {
-        const queued = await catalog.queueNightlyIfDue();
-        if (queued) logger.info("queued the nightly prices sync");
+        const queuedNightly = await catalog.queueNightlyIfDue();
+        if (queuedNightly) {
+          resetNightlyRetry(nightlyRetry);
+          logger.info("queued the nightly prices sync");
+        }
+        let queuedRetry = false;
+        if (
+          !queuedNightly &&
+          nightlyRetry.retryAtMs !== null &&
+          clock.now().getTime() >= nightlyRetry.retryAtMs
+        ) {
+          nightlyRetry.retryAtMs = null;
+          queuedRetry = await catalog.queueSync("prices");
+          if (queuedRetry) {
+            logger.info("queued nightly sync retry", {
+              attempt: nightlyRetry.attempts,
+              maxAttempts: nightlyRetry.backoffMs.length,
+            });
+          }
+        }
         const result = await catalog.runNextQueuedSync();
-        if (result === null) return queued;
+        if (result === null) return queuedNightly || queuedRetry;
         logger.info("sync run finished", {
           runId: result.run.id,
           kind: result.run.kind,
           status: result.status,
         });
+        if (result.status === "succeeded") {
+          resetNightlyRetry(nightlyRetry);
+        } else if (result.run.kind === "prices") {
+          const nextRetry = scheduleNightlyRetry(nightlyRetry, clock.now().getTime());
+          if (nextRetry.scheduled) {
+            logger.warn("nightly sync failed; scheduling retry", {
+              runId: result.run.id,
+              attempt: nextRetry.attempt,
+              maxAttempts: nextRetry.maxAttempts,
+              delayMs: nextRetry.delayMs,
+            });
+          } else {
+            logger.error("nightly sync failed; retry limit reached", {
+              runId: result.run.id,
+              attempts: nextRetry.attempts,
+            });
+          }
+        }
         await runJob(
           container,
           "sync-rules",

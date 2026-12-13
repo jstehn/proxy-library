@@ -14,10 +14,8 @@ export {
   httpEdhrecSaltGateway,
   httpScryfallRulingsGateway,
 } from "../outside/infrastructure/salt-gateway";
-export {
-  drizzleCatalogRepository,
-  drizzleSyncRunRepository,
-} from "../cards/infrastructure/drizzle-repositories";
+export { drizzleCatalogRepository } from "../cards/infrastructure/drizzle-repositories";
+export { drizzleSyncRunRepository } from "../cards/infrastructure/drizzle-sync-runs";
 export { huggingFaceTextEmbedder } from "../outside/infrastructure/embedder";
 export { httpEdhrecGateway } from "../outside/infrastructure/edhrec-gateway";
 export { httpComprehensiveRulesGateway } from "../rules/infrastructure/rules-gateway";

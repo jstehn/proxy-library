@@ -336,6 +336,32 @@ export function snapshotDay(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
+/** How long a running sync may go without a heartbeat before another claim treats it as stuck. */
+export const SYNC_RUN_STALE_MS = 15 * 60_000;
+
+/** How often an active sync refreshes its heartbeat while running. */
+export const SYNC_HEARTBEAT_INTERVAL_MS = 60_000;
+
+/** Extracts the heartbeat timestamp stored in a running sync's summary payload, if present. */
+export function parseSyncHeartbeat(summary: unknown): Date | null {
+  if (typeof summary !== "object" || summary === null || !("heartbeatAt" in summary)) return null;
+  const raw = summary.heartbeatAt;
+  if (typeof raw !== "string") return null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? new Date(timestamp) : null;
+}
+
+/** True when a running sync has not recorded activity within `staleAfterMs` of `now`. */
+export function isSyncRunStale(input: {
+  lastActivityAt: Date | null;
+  now: Date;
+  staleAfterMs?: number;
+}): boolean {
+  if (input.lastActivityAt === null) return true;
+  const thresholdMs = input.staleAfterMs ?? SYNC_RUN_STALE_MS;
+  return input.now.getTime() - input.lastActivityAt.getTime() >= thresholdMs;
+}
+
 /**
  * Is it time for the nightly sync? True once `now` has passed today's sync time (in the
  * server's local time zone) and no run has started since then.

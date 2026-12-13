@@ -219,8 +219,14 @@ export interface SyncRunRepository {
   queue(run: { kind: SyncKind; requestedBy: UserId | null; requestedAt: Date }): Promise<void>;
   /** Is a run queued or running? */
   hasPending(): Promise<boolean>;
-  /** Takes the oldest queued run and marks it running, unless one is already running (rule 6). */
-  claimNext(now: Date): Promise<SyncRun | null>;
+  /**
+   * Takes the oldest queued run and marks it running, unless a fresh run is already running
+   * (rule 6). When `staleBefore` is given, any running row with no activity after it is failed
+   * first so a dead worker cannot wedge the queue.
+   */
+  claimNext(now: Date, options?: { staleBefore?: Date }): Promise<SyncRun | null>;
+  /** Records that the given running sync is still making progress. */
+  heartbeat(id: number, now: Date): Promise<void>;
   finish(
     id: number,
     result: {
@@ -281,4 +287,8 @@ export type CardsDependencies = {
   logger: Logger;
   /** When the nightly sync runs, in the server's time zone. */
   syncTime: Readonly<{ hour: number; minute: number }>;
+  /** Override how often a running sync records a heartbeat (default 60s; 0 disables the timer). */
+  syncHeartbeatIntervalMs?: number;
+  /** Override how long a running sync may go without a heartbeat before being treated as stuck. */
+  syncStaleAfterMs?: number;
 };

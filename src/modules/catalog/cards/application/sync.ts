@@ -5,6 +5,8 @@ import {
   snapshotDay,
   standardSetsFromTally,
   supportingSetCodes,
+  SYNC_HEARTBEAT_INTERVAL_MS,
+  SYNC_RUN_STALE_MS,
   tallyStandard,
   withoutBrokenReferences,
   type StandardTally,
@@ -90,7 +92,7 @@ export function makeSync(dependencies: CardsDependencies) {
   const { syncSpellbookCombos } = makeSpellbookSync(dependencies);
   const { featuresPass } = makeFeaturesPass(dependencies);
 
-  async function runSync(kind: SyncKind): Promise<SyncSummary> {
+  async function runSync(kind: SyncKind, onHeartbeat?: () => Promise<void>): Promise<SyncSummary> {
     const startedAt = clock.now().getTime();
     const summary: SyncSummary = {
       kind,
@@ -133,6 +135,7 @@ export function makeSync(dependencies: CardsDependencies) {
     const bulkFile = await scryfall.latestBulkFile();
     summary.bulkFileUpdatedAt = bulkFile.updatedAt.toISOString();
     summary.bulkFileDownloaded = bulkFile.downloaded;
+    await onHeartbeat?.();
 
     let states = await inTransaction(({ catalog }) => catalog.setStates());
 
@@ -158,6 +161,7 @@ export function makeSync(dependencies: CardsDependencies) {
       } catch (error) {
         summary.failedSets.push({ code: state.code, error: describeError(error) });
       }
+      await onHeartbeat?.();
     }
 
     // 4b. Every other paper set's printings, once, for real collections (design doc 16). After
@@ -176,14 +180,17 @@ export function makeSync(dependencies: CardsDependencies) {
       } catch (error) {
         summary.failedSets.push({ code, error: describeError(error) });
       }
+      await onHeartbeat?.();
     }
 
     // 5. Today's prices for sold sets and real copies; images and legalities for every printing.
     await pricePass(bulkFile.path, summary);
+    await onHeartbeat?.();
 
     // 5c. Card features for oracle cards that are new or worked out by older recognizers. After
     // the Scryfall pass, because the recognizers read the mana a card produces (design doc 66).
     summary.featuresComputed = await featuresPass();
+    await onHeartbeat?.();
 
     // 6. Official product photos, key art, MSRPs and details from WPN. Never fails the sync.
     try {
@@ -350,11 +357,38 @@ export function makeSync(dependencies: CardsDependencies) {
     status: "succeeded" | "failed";
     summary: SyncSummary | null;
   } | null> {
-    const run = await inTransaction(({ syncRuns }) => syncRuns.claimNext(clock.now()));
+    const staleAfterMs = dependencies.syncStaleAfterMs ?? SYNC_RUN_STALE_MS;
+    const heartbeatIntervalMs = dependencies.syncHeartbeatIntervalMs ?? SYNC_HEARTBEAT_INTERVAL_MS;
+    const claimNow = clock.now();
+    const staleBefore = new Date(claimNow.getTime() - staleAfterMs);
+    const run = await inTransaction(({ syncRuns }) =>
+      syncRuns.claimNext(claimNow, { staleBefore }),
+    );
     if (run === null) return null;
 
+    const recordHeartbeat = async () => {
+      try {
+        await inTransaction(({ syncRuns }) => syncRuns.heartbeat(run.id, clock.now()));
+      } catch (error) {
+        logger.warn("sync heartbeat failed", { runId: run.id, error });
+      }
+    };
+
+    let heartbeatInFlight = false;
+    const heartbeatTimer =
+      heartbeatIntervalMs > 0
+        ? setInterval(() => {
+            if (heartbeatInFlight) return;
+            heartbeatInFlight = true;
+            void recordHeartbeat().finally(() => {
+              heartbeatInFlight = false;
+            });
+          }, heartbeatIntervalMs)
+        : null;
+    heartbeatTimer?.unref?.();
+
     try {
-      const summary = await runSync(run.kind);
+      const summary = await runSync(run.kind, recordHeartbeat);
       const status = summary.failedSets.length > 0 ? "failed" : "succeeded";
       const error =
         status === "failed"
@@ -374,6 +408,8 @@ export function makeSync(dependencies: CardsDependencies) {
         }),
       );
       return { run, status: "failed", summary: null };
+    } finally {
+      if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
     }
   }
 

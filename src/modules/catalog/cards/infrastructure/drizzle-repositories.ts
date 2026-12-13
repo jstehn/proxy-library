@@ -1,12 +1,6 @@
-import { and, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { count, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
-import type {
-  CatalogRepository,
-  PricingPrinting,
-  SetState,
-  SyncKind,
-  SyncRunRepository,
-} from "../application/ports";
+import type { CatalogRepository, PricingPrinting, SetState } from "../application/ports";
 import { PrintingId, SetCode, type Finish, type ImageUris } from "../domain/types";
 import {
   boosterConfigs,
@@ -16,7 +10,6 @@ import {
   printings,
   printingTokens,
   sealedProducts,
-  syncRuns,
   tokenPrintings,
 } from "./schema";
 
@@ -406,89 +399,6 @@ export function drizzleCatalogRepository(db: DbExecutor): CatalogRepository {
         .where(eq(tokenPrintings.id, printingId));
       if (token === undefined) return null;
       return { scryfallId: token.id, images: token.imageUris as ImageUris | null };
-    },
-  };
-}
-
-// An arbitrary fixed number naming the "one sync at a time" lock (design doc 04, rule 6).
-const SYNC_LOCK_ID = 42_004;
-
-export function drizzleSyncRunRepository(db: DbExecutor): SyncRunRepository {
-  return {
-    async queue(run) {
-      await db.insert(syncRuns).values({
-        kind: run.kind,
-        status: "queued",
-        requestedBy: run.requestedBy,
-        requestedAt: run.requestedAt,
-      });
-    },
-
-    async hasPending() {
-      const [row] = await db
-        .select({ total: count() })
-        .from(syncRuns)
-        .where(inArray(syncRuns.status, ["queued", "running"]));
-      return row.total > 0;
-    },
-
-    async claimNext(now) {
-      await db.execute(sql`select pg_advisory_xact_lock(${SYNC_LOCK_ID})`);
-      const [running] = await db
-        .select({ id: syncRuns.id })
-        .from(syncRuns)
-        .where(eq(syncRuns.status, "running"))
-        .limit(1);
-      if (running !== undefined) return null;
-
-      const [next] = await db
-        .select({ id: syncRuns.id, kind: syncRuns.kind })
-        .from(syncRuns)
-        .where(eq(syncRuns.status, "queued"))
-        .orderBy(syncRuns.requestedAt)
-        .limit(1);
-      if (next === undefined) return null;
-
-      await db
-        .update(syncRuns)
-        .set({ status: "running", startedAt: now })
-        .where(eq(syncRuns.id, next.id));
-      return { id: next.id, kind: next.kind as SyncKind };
-    },
-
-    async finish(id, result) {
-      await db
-        .update(syncRuns)
-        .set({
-          status: result.status,
-          summary: result.summary,
-          error: result.error,
-          finishedAt: result.finishedAt,
-        })
-        .where(eq(syncRuns.id, id));
-    },
-
-    async failInterrupted(now) {
-      const updated = await db
-        .update(syncRuns)
-        .set({
-          status: "failed",
-          error: "interrupted (the worker stopped mid-run)",
-          finishedAt: now,
-        })
-        .where(eq(syncRuns.status, "running"))
-        .returning({ id: syncRuns.id });
-      return updated.length;
-    },
-
-    async lastStartedAt() {
-      const [row] = await db
-        .select({ startedAt: syncRuns.startedAt })
-        .from(syncRuns)
-        .where(and(sql`${syncRuns.startedAt} is not null`))
-        .orderBy(desc(syncRuns.startedAt))
-        .limit(1);
-      return row?.startedAt ?? null;
     },
   };
 }

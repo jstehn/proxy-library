@@ -6,6 +6,12 @@ import { isTransientDatabaseError, runSchedule, schedule } from "./schedule";
 function fakeContainer(overrides: {
   recoverInterruptedRuns?: () => Promise<number>;
   queueNightlyIfDue: () => Promise<boolean>;
+  queueSync?: (kind: "full" | "prices") => Promise<boolean>;
+  runNextQueuedSync?: () => Promise<{
+    run: { id: number; kind: "full" | "prices" };
+    status: "succeeded" | "failed";
+    summary: null;
+  } | null>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
   recordOperation?: (event: { label: string; outcome: { kind: string } }) => void;
@@ -22,7 +28,8 @@ function fakeContainer(overrides: {
     catalog: {
       recoverInterruptedRuns: overrides.recoverInterruptedRuns ?? (async () => 0),
       queueNightlyIfDue: overrides.queueNightlyIfDue,
-      runNextQueuedSync: async () => null,
+      queueSync: overrides.queueSync ?? (async () => false),
+      runNextQueuedSync: overrides.runNextQueuedSync ?? (async () => null),
       syncComprehensiveRules: async () => ({ skipped: true }),
     },
     store: { valueProductsIfStale: async () => null },
@@ -172,6 +179,138 @@ describe("schedule", () => {
     expect(draftEvents.length).toBeGreaterThanOrEqual(1);
     expect(draftEvents.every((event) => event.outcome === "ok")).toBe(true);
     expect(draftEvents.length).toBe(draftTicks - 1);
+  });
+
+  it("retries a failed nightly prices sync with bounded backoff and resets on success", async () => {
+    let nowMs = Date.parse("2026-12-10T04:00:00Z");
+    const failedAt: number[] = [];
+    const retryQueuedAt: number[] = [];
+    let tick = 0;
+    let queuedRun = false;
+    let runNumber = 0;
+
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      queueNightlyIfDue: async () => {
+        tick += 1;
+        if (tick === 1) {
+          queuedRun = true;
+          return true;
+        }
+        if (tick > 20) throw new Error("stop test");
+        return false;
+      },
+      queueSync: async (kind) => {
+        expect(kind).toBe("prices");
+        retryQueuedAt.push(nowMs);
+        queuedRun = true;
+        return true;
+      },
+      runNextQueuedSync: async () => {
+        if (!queuedRun) return null;
+        queuedRun = false;
+        runNumber += 1;
+        // Initial nightly fails, first retry fails, second retry succeeds.
+        const status = runNumber < 3 ? "failed" : "succeeded";
+        if (status === "failed") failedAt.push(nowMs);
+        return { run: { id: runNumber, kind: "prices" }, status, summary: null };
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+    });
+
+    await expect(
+      runSchedule(container, {
+        nightlyRetryBackoffMs: [60_000, 180_000],
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(runNumber).toBe(3);
+    expect(retryQueuedAt).toHaveLength(2);
+    expect(retryQueuedAt[0] - failedAt[0]).toBeGreaterThanOrEqual(60_000);
+    expect(retryQueuedAt[1] - failedAt[1]).toBeGreaterThanOrEqual(180_000);
+  });
+
+  it("stops retrying a failed nightly prices sync once the retry limit is reached", async () => {
+    let nowMs = Date.parse("2026-12-10T04:00:00Z");
+    let tick = 0;
+    let queuedRun = false;
+    let runNumber = 0;
+    const queuedRetries: number[] = [];
+
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      queueNightlyIfDue: async () => {
+        tick += 1;
+        if (tick === 1) {
+          queuedRun = true;
+          return true;
+        }
+        if (tick > 15) throw new Error("stop test");
+        return false;
+      },
+      queueSync: async () => {
+        queuedRetries.push(nowMs);
+        queuedRun = true;
+        return true;
+      },
+      runNextQueuedSync: async () => {
+        if (!queuedRun) return null;
+        queuedRun = false;
+        runNumber += 1;
+        return { run: { id: runNumber, kind: "prices" }, status: "failed", summary: null };
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+    });
+
+    await expect(
+      runSchedule(container, {
+        nightlyRetryBackoffMs: [30_000, 60_000],
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("stop test");
+
+    // 1 initial run + 2 retries = 3 total attempts, then no more retries.
+    expect(runNumber).toBe(3);
+    expect(queuedRetries).toHaveLength(2);
+  });
+
+  it("does not schedule a nightly retry when a manual full sync fails", async () => {
+    let nowMs = Date.parse("2026-12-10T04:00:00Z");
+    let tick = 0;
+    let queuedFull = true;
+    const queueSync = vi.fn(async () => true);
+
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      queueNightlyIfDue: async () => {
+        tick += 1;
+        if (tick > 5) throw new Error("stop test");
+        return false;
+      },
+      queueSync,
+      runNextQueuedSync: async () => {
+        if (!queuedFull) return null;
+        queuedFull = false;
+        return { run: { id: 1, kind: "full" }, status: "failed", summary: null };
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+    });
+
+    await expect(
+      runSchedule(container, {
+        nightlyRetryBackoffMs: [30_000],
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(queueSync).not.toHaveBeenCalled();
   });
 });
 

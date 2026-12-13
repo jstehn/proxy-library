@@ -125,8 +125,9 @@ export async function recentSyncRuns(
     requestedAt: row.requestedAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
-    // Written by this module as a SyncSummary object, so this shape is known.
-    summary: row.summary as Record<string, unknown> | null,
+    // Written by this module as a SyncSummary object, so this shape is known. While running,
+    // `summary` holds only internal heartbeat metadata, which isn't a finished SyncSummary.
+    summary: row.status === "running" ? null : (row.summary as Record<string, unknown> | null),
     error: row.error,
   }));
 }

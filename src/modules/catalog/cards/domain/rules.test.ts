@@ -7,7 +7,10 @@ import {
   isDigitalOnlyProduct,
   isNightlySyncDue,
   isPaperPrinting,
+  isSyncRunStale,
+  parseSyncHeartbeat,
   snapshotDay,
+  SYNC_RUN_STALE_MS,
   variantLabel,
 } from "./rules";
 
@@ -124,5 +127,34 @@ describe("isNightlySyncDue (server-local 04:00)", () => {
 describe("snapshotDay", () => {
   it("is the UTC date", () => {
     expect(snapshotDay(new Date("2026-09-27T23:30:00Z"))).toBe("2026-09-27");
+  });
+});
+
+describe("sync run heartbeat and staleness", () => {
+  it("extracts a valid ISO heartbeatAt timestamp and ignores invalid summaries", () => {
+    expect(parseSyncHeartbeat({ heartbeatAt: "2026-12-10T04:05:00.000Z" })).toEqual(
+      new Date("2026-12-10T04:05:00.000Z"),
+    );
+    expect(parseSyncHeartbeat(null)).toBeNull();
+    expect(parseSyncHeartbeat({})).toBeNull();
+    expect(parseSyncHeartbeat({ heartbeatAt: "not-a-date" })).toBeNull();
+    expect(parseSyncHeartbeat({ heartbeatAt: 12345 })).toBeNull();
+  });
+
+  it("treats a run as stale once elapsed time reaches staleAfterMs", () => {
+    const start = new Date("2026-12-10T04:00:00Z");
+    expect(
+      isSyncRunStale({
+        lastActivityAt: start,
+        now: new Date(start.getTime() + SYNC_RUN_STALE_MS - 1),
+      }),
+    ).toBe(false);
+    expect(
+      isSyncRunStale({
+        lastActivityAt: start,
+        now: new Date(start.getTime() + SYNC_RUN_STALE_MS),
+      }),
+    ).toBe(true);
+    expect(isSyncRunStale({ lastActivityAt: null, now: start })).toBe(true);
   });
 });

@@ -128,7 +128,14 @@ import {
   makeSystemService,
   type DbExecutor,
 } from "@/shared/db";
-import { platformFetch, withRateLimit, withRetry, withUserAgent, type Fetch } from "@/shared/http";
+import {
+  platformFetch,
+  withRateLimit,
+  withRetry,
+  withTimeout,
+  withUserAgent,
+  type Fetch,
+} from "@/shared/http";
 import { configureLogging, createLogger } from "@/shared/logger";
 import { randomSeed, realSleep, systemClock } from "@/shared/runtime";
 import { registerErrorRecorder } from "../error-capture";
@@ -283,8 +290,16 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     }
   };
   const userAgent = `ProxyLibrary/1.0 (self-hosted playgroup app; ${config.appUrl})`;
-  function politeFetch(perSecond: number): Fetch {
-    const withRetries = withRetry({ attempts: 3, sleep: realSleep })(timedFetch);
+  const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+  const BULK_DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+  const MAX_RETRY_AFTER_MS = 30_000;
+  function politeFetch(perSecond: number, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Fetch {
+    const timedOut = withTimeout(timeoutMs)(timedFetch);
+    const withRetries = withRetry({
+      attempts: 3,
+      sleep: realSleep,
+      maxRetryAfterMs: MAX_RETRY_AFTER_MS,
+    })(timedOut);
     const limited = withRateLimit({ perSecond, clock, sleep: realSleep })(withRetries);
     return withUserAgent(userAgent)(limited);
   }
@@ -300,7 +315,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     },
     mtgjson: httpMtgjsonGateway(politeFetch(4)),
     contentsOverrides: diskContentsOverrides(config.sealedContentsDir),
-    scryfall: httpScryfallGateway(politeFetch(8), config.syncCacheDir),
+    scryfall: httpScryfallGateway(politeFetch(8, BULK_DOWNLOAD_TIMEOUT_MS), config.syncCacheDir),
     images: diskImageStore(config.imageCacheDir),
     imageFetcher: httpImageFetcher(politeFetch(10)),
     // WPN pages one a second; their images come from a CDN (design doc 13, rule 3).
@@ -311,7 +326,7 @@ export function buildCore(config: Config, options: CoreOptions = {}) {
     edhrec: httpEdhrecGateway(politeFetch(1)),
     spellbook: httpSpellbookGateway(politeFetch(1)),
     // One file per run, by hand (ADR 0032).
-    seventeenLands: httpSeventeenLandsGateway(politeFetch(1)),
+    seventeenLands: httpSeventeenLandsGateway(politeFetch(1, BULK_DOWNLOAD_TIMEOUT_MS)),
     comprehensiveRules: httpComprehensiveRulesGateway(politeFetch(1)),
     textEmbedder,
     clock,

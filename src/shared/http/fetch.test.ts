@@ -212,4 +212,41 @@ describe("withTimeout", () => {
     await expect(promise).rejects.toThrow("aborted");
     expect(seenSignal?.aborted).toBe(true);
   });
+
+  it("retries per-attempt timeouts with a fresh AbortSignal when stacked inside withRetry", async () => {
+    const clock = manualClock("2026-01-01T00:00:00Z");
+    const { sleep, waits } = fakeSleep(clock);
+    const seenSignals: Array<AbortSignal | undefined> = [];
+    let attempt = 0;
+    const flakyFetch: Fetch = (_url, init) => {
+      attempt += 1;
+      seenSignals.push(init?.signal ?? undefined);
+      if (attempt === 1) {
+        // Hang until the per-request timeout aborts it.
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason ?? new Error("timed out"));
+          });
+        });
+      }
+      if (attempt === 2) {
+        return Promise.resolve(
+          new Response("slow down", { status: 429, headers: { "Retry-After": "86400" } }),
+        );
+      }
+      return Promise.resolve(new Response("ok", { status: 200 }));
+    };
+
+    const stacked = withRetry({ attempts: 3, sleep, maxRetryAfterMs: 10_000 })(
+      withTimeout(15)(flakyFetch),
+    );
+    const response = await stacked("https://example.test/data");
+    expect(response.status).toBe(200);
+    expect(attempt).toBe(3);
+    expect(seenSignals[0]?.aborted).toBe(true);
+    expect(seenSignals[1]).not.toBe(seenSignals[0]);
+    expect(seenSignals[2]?.aborted).toBe(false);
+    // First retry used exponential base delay (500ms); second capped 86400s Retry-After to 10_000ms.
+    expect(waits).toEqual([500, 10_000]);
+  });
 });
