@@ -18,8 +18,10 @@ answers 2026-11-19). Checked against `refactor/main` (2026-11-20) by the tests n
 
 3. **Quantities are whole numbers from 1 to 9,999 per row;** setting a row to 0 deletes it; a row can
    move to another printing of the same card, merging with what is there; a different card is refused.
-   The finish must exist for that printing. Condition and language are not tracked. (doc 16 §5 rules
-   3-4, §14.3; `real-collection.test.ts`)
+   The finish must exist for that printing. Each row may also carry an optional physical `location`
+   label (trimmed, 1-100 characters, e.g. "Binder A" or "Bulk Box 2"); quantity updates preserve it
+   and printing moves carry it when the target has none. Condition and language are not tracked.
+   (doc 16 §5 rules 3-4, §14.3, doc 81 §4; `real-collection.test.ts`)
 4. **Only the owner can change a real collection** (every change acts on the actor only). Other
    players see it only while its owner has it **shared** (off by default), read only. (doc 16 §5 rule
    5, §14.4; `real-collection.test.ts`, `isShared`)

@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EXPORTERS, FORMATS, listAndFingerprint } from "@/modules/decks";
+import { contestedLineSummary, EXPORTERS, FORMATS, listAndFingerprint } from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
 import { Alert } from "@/ui/form";
 import { ManaStylesheet } from "@/ui/mtg/mana";
-import { WishForShortForm } from "../../wishlist/wish-forms";
+import { WishForMaybeboardForm, WishForShortForm } from "../../wishlist/wish-forms";
 import {
   copyDeckAction,
   deleteDeckAction,
   importListAction,
+  setStrictOwnershipAction,
   setUsesRealCardsAction,
   setVisibilityAction,
   updateDeckAction,
@@ -106,10 +107,22 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
     );
   }
 
-  const builderDeck = await builderDeckFor(capabilities, actor, deckId, view);
-  if (builderDeck === null) notFound();
+  const [rawBuilderDeck, realLocationsMap] = await Promise.all([
+    builderDeckFor(capabilities, actor, deckId, view),
+    reads.realCollection.locationsByOracle(
+      actor,
+      view.lines.map((line) => line.oracleId),
+    ),
+  ]);
+  if (rawBuilderDeck === null) notFound();
+  const builderDeck = {
+    ...rawBuilderDeck,
+    realLocations: Object.fromEntries(realLocationsMap),
+  };
+  const hasMaybeboard = view.lines.some((line) => line.board === "maybe");
+  const contestedCards = view.lines.filter((line) => contestedLineSummary(line) !== null);
   // The builder keeps the deck in its own state; a pasted list or new settings start it afresh.
-  const builderKey = `${deck.format}|${deck.usesRealCards}|${deck.entries
+  const builderKey = `${deck.format}|${deck.usesRealCards}|${deck.strictOwnership}|${deck.entries
     .map((entry) => `${entry.board}:${entry.oracleId}:${entry.quantity}:${entry.heading ?? ""}`)
     .join(",")}|${deck.grouping}|${deck.headings.join(",")}`;
 
@@ -144,7 +157,19 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
             <Link href={`/singles/list?deck=${deck.id}`} className="underline">
               Buy what it&apos;s short
             </Link>{" "}
-            · <WishForShortForm deckId={deck.id} label="Wish for what it's short" look="link" /> ·{" "}
+            · <WishForShortForm deckId={deck.id} label="Wish for what it's short" look="link" />
+            {hasMaybeboard && (
+              <>
+                {" "}
+                ·{" "}
+                <WishForMaybeboardForm
+                  deckId={deck.id}
+                  label="Wish for the maybeboard"
+                  look="link"
+                />
+              </>
+            )}{" "}
+            ·{" "}
             <Link href="/decks" className="underline">
               All decks
             </Link>
@@ -170,18 +195,47 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
           <PublicLinkControls deckId={deck.id} publicToken={viewed.publicToken} />
         </div>
       </header>
-      <form action={setUsesRealCardsAction} className="flex flex-wrap items-center gap-2 text-sm">
-        <input type="hidden" name="deckId" value={deck.id} />
-        <input type="hidden" name="usesRealCards" value={deck.usesRealCards ? "off" : "on"} />
-        <span className="text-muted">
-          {deck.usesRealCards
-            ? "Using your real cards: cards you own for real count as owned here."
-            : "Game cards only: cards you own for real don't count here."}
-        </span>
-        <Button type="submit" variant="secondary" size="sm">
-          {deck.usesRealCards ? "Stop using my real cards" : "Use my real cards"}
-        </Button>
-      </form>
+      <div className="flex flex-col gap-1.5">
+        <form action={setUsesRealCardsAction} className="flex flex-wrap items-center gap-2 text-sm">
+          <input type="hidden" name="deckId" value={deck.id} />
+          <input type="hidden" name="usesRealCards" value={deck.usesRealCards ? "off" : "on"} />
+          <span className="text-muted">
+            {deck.usesRealCards
+              ? "Using your real cards: cards you own for real count as owned here."
+              : "Game cards only: cards you own for real don't count here."}
+          </span>
+          <Button type="submit" variant="secondary" size="sm">
+            {deck.usesRealCards ? "Stop using my real cards" : "Use my real cards"}
+          </Button>
+        </form>
+        <form
+          action={setStrictOwnershipAction}
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
+          <input type="hidden" name="deckId" value={deck.id} />
+          <input type="hidden" name="strictOwnership" value={deck.strictOwnership ? "off" : "on"} />
+          <span className="text-muted">
+            {deck.strictOwnership
+              ? "Strict ownership on: copies used by other active decks show as short here."
+              : "Shared ownership: copies can be counted in multiple decks at once."}
+          </span>
+          <Button type="submit" variant="secondary" size="sm">
+            {deck.strictOwnership ? "Allow shared copies" : "Reserve copies (strict mode)"}
+          </Button>
+        </form>
+        {contestedCards.length > 0 && (
+          <p className="text-warning-text text-xs">
+            Contested cards: {contestedCards.length}{" "}
+            {contestedCards.length === 1 ? "card is" : "cards are"} requested across multiple active
+            decks beyond what you own (
+            {contestedCards
+              .slice(0, 5)
+              .map((line) => line.name)
+              .join(", ")}
+            {contestedCards.length > 5 ? `, +${contestedCards.length - 5} more` : ""}).
+          </p>
+        )}
+      </div>
       {typeof searchParams.error === "string" && <Alert tone="error">{searchParams.error}</Alert>}
       {typeof searchParams.imported === "string" && (
         <Alert tone="success">{searchParams.imported}</Alert>

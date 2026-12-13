@@ -48,6 +48,8 @@ export function SelectedCard(props: {
   otherDecks: readonly OtherDeckUse[] | "loading";
   /** Take `count` copies out of another deck, so they're free for this one. */
   onTake: (use: OtherDeckUse, count: number) => void;
+  /** Physical binder/box locations of real copies of this card (design doc 81). */
+  realLocations?: readonly string[];
   /** Previous and Next through the deck list: null when the card isn't in the deck. */
   stepping: DeckStepping | null;
 }) {
@@ -108,7 +110,18 @@ export function SelectedCard(props: {
             {selection.owned > 0 && selection.otherDecks > 0 && (
               <Fact label="Free" value={String(selection.free)} />
             )}
+            {props.realLocations && props.realLocations.length > 0 && (
+              <Fact label="Binder/Box" value={props.realLocations.join(", ")} />
+            )}
           </dl>
+          {selection.otherDecks > 0 &&
+            Array.isArray(props.otherDecks) &&
+            inDeck + props.otherDecks.reduce((sum, use) => sum + use.quantity, 0) >
+              selection.owned && (
+              <p className="text-warning-text font-medium">
+                Contested: used in {1 + props.otherDecks.length} decks (own {selection.owned})
+              </p>
+            )}
           {selection.otherDecks > 0 && (
             <OtherDecks
               uses={props.otherDecks}

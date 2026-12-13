@@ -498,6 +498,13 @@
       "when": 1797055622424,
       "tag": "0070_salt_and_rulings_caches",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797164854295,
+      "tag": "0071_real_card_locations_and_strict_ownership",
+      "breakpoints": true
     }
   ]
 }

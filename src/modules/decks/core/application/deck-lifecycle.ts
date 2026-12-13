@@ -66,6 +66,8 @@ export function makeDeckLifecycle(dependencies: DecksDependencies) {
       name?: string;
       format?: Format;
       usesRealCards?: boolean;
+      /** Strict ownership (design doc 81): exclude copies used by other active decks. */
+      strictOwnership?: boolean;
       /** 1–5, null to clear, or left out to keep (design doc 31). */
       targetBracket?: number | null;
       /** By type or by the deck's own headings (design doc 34). */
@@ -96,6 +98,7 @@ export function makeDeckLifecycle(dependencies: DecksDependencies) {
           targetBracket: target.value,
           // "Use my real cards" (design doc 16): only this deck's counting changes.
           usesRealCards: input.usesRealCards ?? deck.usesRealCards,
+          strictOwnership: input.strictOwnership ?? deck.strictOwnership,
           grouping: input.grouping ?? deck.grouping,
           entries,
         }),

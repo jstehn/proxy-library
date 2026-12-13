@@ -2,10 +2,17 @@
 import { NamePreview } from "@/app/_components/card-preview";
 import type { PrintingCard } from "@/modules/catalog";
 import type { Board, DeckLine } from "@/modules/decks";
+import {
+  contestedLineSummary,
+  formatContestedBadge,
+  formatContestedTooltip,
+} from "@/modules/decks/client";
 import { ManaText } from "@/ui/mtg/mana";
 
 const BRACKET_BADGE =
   "shrink-0 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-900 dark:bg-violet-950 dark:text-violet-200";
+const CONTESTED_BADGE =
+  "shrink-0 rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200";
 const SHOWCASE_BADGE =
   "shrink-0 rounded bg-gradient-to-r from-amber-200 via-pink-200 to-sky-200 px-1 text-[10px] font-medium text-black";
 
@@ -25,6 +32,7 @@ export function ListLine(props: {
 }) {
   const { line } = props;
   const problems = props.problemsByName.get(line.name) ?? [];
+  const contested = props.readOnly ? null : contestedLineSummary(line);
   return (
     <li
       title={line.role ? `Role: ${line.role}` : undefined}
@@ -61,6 +69,15 @@ export function ListLine(props: {
             className="text-warning-ink shrink-0 rounded bg-amber-100 px-1 text-[10px] font-medium dark:bg-amber-950"
           >
             pinned
+          </span>
+        )}
+        {contested !== null && (
+          <span
+            title={formatContestedTooltip(contested)}
+            aria-label={formatContestedBadge(contested)}
+            className={CONTESTED_BADGE}
+          >
+            {contested.deckCount} decks (own {contested.owned})
           </span>
         )}
         {problems.length > 0 && (

@@ -14,6 +14,7 @@ import {
 } from "@/modules/decks/building";
 import type { CommanderSearch } from "@/modules/decks/building";
 import {
+  contestedCardsFor as contestedOf,
   decksFor as decksOf,
   decksUsing as decksUsingPrintings,
   deckView as viewOfOwnDeck,
@@ -56,6 +57,15 @@ export function foldersFor(db: DbExecutor, actor: Actor) {
 /** The cards the actor's decks are short of (R27). */
 export function cardsToGet(db: DbExecutor, actor: Actor) {
   return cardsToGetFor(db, actor.userId);
+}
+
+/** Cards whose combined demand across the actor's non-archived decks exceeds owned copies (design doc 81). */
+export function contestedCards(
+  db: DbExecutor,
+  actor: Actor,
+  options?: Readonly<{ oracleIds?: readonly string[] }>,
+) {
+  return contestedOf(db, actor.userId, options);
 }
 
 /** One card's coverage as a commander, from the actor's cards (R28). */

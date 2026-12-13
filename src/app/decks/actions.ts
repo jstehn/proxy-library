@@ -65,6 +65,22 @@ export const setUsesRealCardsAction = formRedirect(
   FORM_UNREADABLE,
 );
 
+/** Strict ownership mode (design doc 81): copies used in other active decks don't count as available here. */
+export const setStrictOwnershipAction = formRedirect(
+  z.object({ deckId: DeckIdField, strictOwnership: checkbox() }),
+  async ({ actor, capabilities }, { deckId, strictOwnership }) => {
+    const result = await capabilities.deckEdits.updateDeck(actor, {
+      deckId: DeckId.of(deckId),
+      strictOwnership,
+    });
+    if (!result.ok) return DECKS_PATH;
+    revalidateDeckList();
+    revalidateDeck(deckId);
+    return deckPath(deckId);
+  },
+  FORM_UNREADABLE,
+);
+
 export const deleteDeckAction = formRedirect(
   DeckForm,
   async ({ actor, capabilities }, { deckId }) => {

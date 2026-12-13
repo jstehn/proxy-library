@@ -166,6 +166,7 @@ export function makeJovenChandlerFixture(): JovenChandlerFixture {
       name: "Joven & Chandler Artifacts",
       format: "commander",
       usesRealCards: true,
+      strictOwnership: false,
       targetBracket: 3,
       grouping: "custom",
       headings: [

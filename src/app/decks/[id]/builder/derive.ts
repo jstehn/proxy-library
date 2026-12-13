@@ -14,8 +14,9 @@ export function problemsOf(
   format: Format,
   lines: readonly DeckLine[],
   rules: Readonly<Record<string, CardRules>>,
+  options: Readonly<{ strictOwnership?: boolean }> = {},
 ): ProblemInWords[] {
-  const problems = problemsOfLines(format, lines, rules);
+  const problems = problemsOfLines(format, lines, rules, options);
   return problems.map((problem) => ({
     text: problemText(problem),
     name: "name" in problem ? problem.name : null,

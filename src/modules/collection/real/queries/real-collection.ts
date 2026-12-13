@@ -35,6 +35,7 @@ const REAL_COPIES: CopiesSource = {
   newestArrival: sql`c.added_at`,
   firstArrival: sql`c.added_at`,
   lastArrival: sql`c.updated_at`,
+  location: sql`c.location`,
 };
 
 /**
@@ -75,6 +76,61 @@ export function copiesOf(
   printingId: string,
 ): Promise<Partial<Record<Finish, number>>> {
   return readCopiesOf(db, actor.userId, REAL_COPIES, printingId);
+}
+
+/** Physical binder/box location of one printing the actor owns for real, per finish (design doc 81). */
+export async function locationsOf(
+  db: DbExecutor,
+  actor: Actor,
+  printingId: string,
+): Promise<Partial<Record<Finish, string | null>>> {
+  const rows = await db.execute<{ finish: Finish; location: string | null }>(sql`
+    select c.finish, c.location
+      from real_cards c
+     where c.user_id = ${actor.userId} and c.printing_id = ${printingId}
+  `);
+  const byFinish: Partial<Record<Finish, string | null>> = {};
+  for (const row of rows.rows) byFinish[row.finish] = row.location;
+  return byFinish;
+}
+
+/** Distinct non-null binder/box locations per printing id for the actor's real copies. */
+export async function locationsByPrinting(
+  db: DbExecutor,
+  actor: Actor,
+  printingIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  if (printingIds.length === 0) return new Map();
+  const rows = await db.execute<{ printing_id: string; locations: string[] }>(sql`
+    select c.printing_id,
+           array_agg(distinct c.location order by c.location) as locations
+      from real_cards c
+     where c.user_id = ${actor.userId}
+       and c.location is not null
+       and c.printing_id = any(${sql.param([...new Set(printingIds)])}::text[])
+     group by c.printing_id
+  `);
+  return new Map(rows.rows.map((row) => [row.printing_id, row.locations]));
+}
+
+/** Distinct non-null binder/box locations per oracle id for the actor's real copies. */
+export async function locationsByOracle(
+  db: DbExecutor,
+  actor: Actor,
+  oracleIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  if (oracleIds.length === 0) return new Map();
+  const rows = await db.execute<{ oracle_id: string; locations: string[] }>(sql`
+    select p.oracle_id,
+           array_agg(distinct c.location order by c.location) as locations
+      from real_cards c
+      join printings p on p.id = c.printing_id
+     where c.user_id = ${actor.userId}
+       and c.location is not null
+       and p.oracle_id = any(${sql.param([...new Set(oracleIds)])}::text[])
+     group by p.oracle_id
+  `);
+  return new Map(rows.rows.map((row) => [row.oracle_id, row.locations]));
 }
 
 /** Every real card the actor has, for exporting, in set and number order. */

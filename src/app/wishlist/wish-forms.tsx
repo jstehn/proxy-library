@@ -7,7 +7,13 @@ import type { FormState } from "@/server/form-action";
 import { Cents } from "@/shared/kernel";
 import { type Finish } from "@/shared/mtg";
 import { Alert, SubmitButton } from "@/ui/form";
-import { addWishAction, buyWishAction, updateWishAction, wishForShortCardsAction } from "./actions";
+import {
+  addWishAction,
+  buyWishAction,
+  updateWishAction,
+  wishForMaybeboardAction,
+  wishForShortCardsAction,
+} from "./actions";
 import { FINISH_NAMES, offerLabel } from "./labels";
 import { Input, Select } from "@/ui/field";
 import { CardImage } from "@/ui/mtg/card-image";
@@ -298,7 +304,39 @@ export function WishForShortForm(props: {
   label: string;
   look: "button" | "link";
 }) {
-  const [state, formAction] = useActionState(wishForShortCardsAction, initialState);
+  return (
+    <WishForBulkForm
+      action={wishForShortCardsAction}
+      deckId={props.deckId}
+      label={props.label}
+      look={props.look}
+    />
+  );
+}
+
+/** "Wish for the maybeboard" (design doc 81, task 151): wishes for unowned maybeboard cards. */
+export function WishForMaybeboardForm(props: {
+  deckId: number;
+  label: string;
+  look: "button" | "link";
+}) {
+  return (
+    <WishForBulkForm
+      action={wishForMaybeboardAction}
+      deckId={props.deckId}
+      label={props.label}
+      look={props.look}
+    />
+  );
+}
+
+function WishForBulkForm(props: {
+  action: (previous: FormState, formData: FormData) => Promise<FormState>;
+  deckId?: number;
+  label: string;
+  look: "button" | "link";
+}) {
+  const [state, formAction] = useActionState(props.action, initialState);
   return (
     <form action={formAction} className="inline">
       {props.deckId !== undefined && <input type="hidden" name="deckId" value={props.deckId} />}

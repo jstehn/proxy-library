@@ -1,7 +1,7 @@
 import { hasTypeWord, isCreature, type CardFacts } from "@/shared/mtg";
 import type { Color } from "@/modules/catalog";
-import { isCounted, isPlayed } from "./boards";
-import { FORMATS, type Deck, type DeckEntry, type Format } from "./deck";
+import { isCounted, isPlayed, type Board } from "./boards";
+import { FORMATS, MAX_QUANTITY, type Deck, type DeckEntry, type Format } from "./deck";
 import { formatRules } from "./format-rules";
 
 // What's wrong with a deck (design doc 09, rules 1–5). Pure: the caller supplies what the rules
@@ -335,4 +335,57 @@ export function shortCount(problems: readonly DeckProblem[]): number {
     (total, problem) => total + (problem.kind === "Short" ? problem.needed - problem.owned : 0),
     0,
   );
+}
+
+/**
+ * Copies available to a deck under its ownership mode (design doc 81). In strict mode, copies
+ * used by other active decks are excluded (`max(0, owned - usedElsewhere)`).
+ */
+export function effectiveOwned(
+  owned: number,
+  usedElsewhere: number,
+  strictOwnership: boolean,
+): number {
+  return strictOwnership ? Math.max(0, owned - usedElsewhere) : owned;
+}
+
+/** One maybeboard line's ownership facts, for wishing for unowned/short maybeboard cards. */
+export type MaybeboardLineInput = Readonly<{
+  oracleId: string;
+  board: Board;
+  quantity: number;
+  owned: number;
+  ownedReal: number;
+  free: number;
+  isBasicLand: boolean;
+}>;
+
+/** One card to add to the wishlist from a deck's maybeboard (design doc 81). */
+export type MaybeboardCardNeed = Readonly<{
+  oracleId: string;
+  quantity: number;
+}>;
+
+/**
+ * Unowned or short cards on a deck's maybeboard, as total game copies wanted for the wishlist
+ * (design doc 81). Basic lands and cards already covered by owned copies are skipped.
+ */
+export function maybeboardNeeds(
+  lines: readonly MaybeboardLineInput[],
+  options: Readonly<{ strictOwnership?: boolean }> = {},
+): MaybeboardCardNeed[] {
+  const isStrict = options.strictOwnership === true;
+  const needs: MaybeboardCardNeed[] = [];
+  for (const line of lines) {
+    if (line.board !== "maybe" || line.isBasicLand) continue;
+    const available = isStrict ? line.free : line.owned;
+    if (available >= line.quantity) continue;
+    const gameOwned = Math.max(0, line.owned - line.ownedReal);
+    const shortfall = line.quantity - available;
+    const desiredGameCopies = Math.min(MAX_QUANTITY, gameOwned + shortfall);
+    if (desiredGameCopies > 0) {
+      needs.push({ oracleId: line.oracleId, quantity: desiredGameCopies });
+    }
+  }
+  return needs;
 }

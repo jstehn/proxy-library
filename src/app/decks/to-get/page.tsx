@@ -11,6 +11,10 @@ import { buttonClass } from "@/ui/button";
 export default async function CardsToGetPage() {
   const { actor, reads } = await readPage();
   const toGet = await reads.decks.cardsToGet(actor);
+  const realLocations = await reads.realCollection.locationsByOracle(
+    actor,
+    toGet.cards.map((card) => card.oracleId),
+  );
   const copies = toGet.cards.reduce((sum, card) => sum + card.missing, 0);
   const unpriced = toGet.cards.filter((card) => card.priceCents === null).length;
   return (
@@ -54,35 +58,43 @@ export default async function CardsToGetPage() {
               </tr>
             </thead>
             <tbody className="divide-border-subtle divide-y">
-              {toGet.cards.map((card) => (
-                <tr key={card.oracleId}>
-                  <td className="py-1.5">
-                    {card.name}
-                    <span className="text-muted block text-xs sm:hidden">
-                      {card.decks.map((deck) => deck.name).join(", ")}
-                    </span>
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {card.missing}
-                    {card.owned > 0 && (
-                      <span className="text-muted text-xs"> (own {card.owned})</span>
-                    )}
-                  </td>
-                  <td className="hidden py-1.5 sm:table-cell">
-                    {card.decks.map((deck, index) => (
-                      <span key={deck.id}>
-                        {index > 0 && ", "}
-                        <Link href={`/decks/${deck.id}`} className="underline">
-                          {deck.name}
-                        </Link>
+              {toGet.cards.map((card) => {
+                const locations = realLocations.get(card.oracleId);
+                return (
+                  <tr key={card.oracleId}>
+                    <td className="py-1.5">
+                      {card.name}
+                      {locations && locations.length > 0 && (
+                        <span className="text-muted block text-xs">
+                          Real copy in {locations.join(", ")}
+                        </span>
+                      )}
+                      <span className="text-muted block text-xs sm:hidden">
+                        {card.decks.map((deck) => deck.name).join(", ")}
                       </span>
-                    ))}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {card.priceCents === null ? "—" : Cents.format(Cents.of(card.priceCents))}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {card.missing}
+                      {card.owned > 0 && (
+                        <span className="text-muted text-xs"> (own {card.owned})</span>
+                      )}
+                    </td>
+                    <td className="hidden py-1.5 sm:table-cell">
+                      {card.decks.map((deck, index) => (
+                        <span key={deck.id}>
+                          {index > 0 && ", "}
+                          <Link href={`/decks/${deck.id}`} className="underline">
+                            {deck.name}
+                          </Link>
+                        </span>
+                      ))}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {card.priceCents === null ? "—" : Cents.format(Cents.of(card.priceCents))}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           <p className="text-muted text-xs">

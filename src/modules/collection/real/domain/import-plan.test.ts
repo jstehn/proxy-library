@@ -101,3 +101,27 @@ describe("planRemoval", () => {
     });
   });
 });
+
+describe("planImport with binder/box locations (design doc 81)", () => {
+  it("preserves existing location in add mode when import has none, and updates when provided", () => {
+    const current = [
+      { ...copy("a", 1), location: "Binder A" },
+      { ...copy("b", 1), location: "Bulk Box 1" },
+    ];
+    const incoming = [copy("a", 2), { ...copy("b", 1), location: "Trade Binder" }];
+    const plan = planImport(current, incoming, "add");
+    const after = applyPlan(current, plan);
+    expect(after).toEqual([
+      { ...copy("a", 3), location: "Binder A" },
+      { ...copy("b", 2), location: "Trade Binder" },
+    ]);
+  });
+
+  it("detects location-only changes in replace mode", () => {
+    const current = [{ ...copy("a", 2), location: "Binder A" }];
+    const incoming = [{ ...copy("a", 2), location: "Binder B" }];
+    const plan = planImport(current, incoming, "replace");
+    expect(plan.changed).toEqual([{ ...copy("a", 2), location: "Binder B", from: 2 }]);
+    expect(applyPlan(current, plan)).toEqual([{ ...copy("a", 2), location: "Binder B" }]);
+  });
+});

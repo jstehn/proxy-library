@@ -16,6 +16,7 @@ function sampleDeck(overrides: Partial<DeckSummary> & { id: number; name: string
     origin: null,
     visibility: "private",
     usesRealCards: true,
+    strictOwnership: false,
     targetBracket: null,
     folderId: null,
     tags: [],

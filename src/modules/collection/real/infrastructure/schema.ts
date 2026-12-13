@@ -28,6 +28,8 @@ export const realCards = pgTable(
       .references(() => printings.id),
     finish: text("finish").notNull(),
     quantity: integer("quantity").notNull(),
+    // Physical storage label (design doc 81), e.g. "Binder A", "Bulk Box 2"; null if unset.
+    location: text("location"),
     addedAt: timestamptz("added_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
   },
@@ -37,6 +39,10 @@ export const realCards = pgTable(
     index("real_cards_printing_idx").on(table.printingId),
     check("real_cards_quantity", sql`${table.quantity} between 1 and 9999`),
     check("real_cards_finish_known", sql`${table.finish} in ('nonfoil', 'foil', 'etched')`),
+    check(
+      "real_cards_location_length",
+      sql`${table.location} is null or char_length(${table.location}) between 1 and 100`,
+    ),
   ],
 );
 

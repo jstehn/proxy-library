@@ -17,16 +17,33 @@ const CHUNK = 500;
 const excluded = (column: string) => sql.raw(`excluded.${column}`);
 
 export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionRepository {
-  /** Inserts or overwrites rows with these quantities. */
-  async function upsert(userId: UserId, copies: readonly RealCopy[], at: Date) {
+  /** Inserts or overwrites rows with these quantities and optional locations. */
+  async function upsert(
+    userId: UserId,
+    copies: readonly RealCopy[],
+    at: Date,
+    options: { updateLocation: boolean },
+  ) {
     for (let start = 0; start < copies.length; start += CHUNK) {
       const batch = copies.slice(start, start + CHUNK);
       await db
         .insert(realCards)
-        .values(batch.map((copy) => ({ userId, ...copy, addedAt: at, updatedAt: at })))
+        .values(
+          batch.map((copy) => ({
+            userId,
+            printingId: copy.printingId,
+            finish: copy.finish,
+            quantity: copy.quantity,
+            location: copy.location ?? null,
+            addedAt: at,
+            updatedAt: at,
+          })),
+        )
         .onConflictDoUpdate({
           target: [realCards.userId, realCards.printingId, realCards.finish],
-          set: { quantity: excluded("quantity"), updatedAt: at },
+          set: options.updateLocation
+            ? { quantity: excluded("quantity"), location: excluded("location"), updatedAt: at }
+            : { quantity: excluded("quantity"), updatedAt: at },
         });
     }
   }
@@ -59,6 +76,7 @@ export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionR
           printingId: realCards.printingId,
           finish: realCards.finish,
           quantity: realCards.quantity,
+          location: realCards.location,
         })
         .from(realCards)
         .where(eq(realCards.userId, userId));
@@ -67,6 +85,7 @@ export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionR
         // The database only allows these three (a CHECK constraint).
         finish: row.finish as Finish,
         quantity: row.quantity,
+        location: row.location,
       }));
     },
 
@@ -85,20 +104,20 @@ export function drizzleRealCollectionRepository(db: DbExecutor): RealCollectionR
 
     async set(userId, copy, at) {
       if (copy.quantity === 0) await remove(userId, [copy]);
-      else await upsert(userId, [copy], at);
+      else await upsert(userId, [copy], at, { updateLocation: copy.location !== undefined });
     },
 
     async apply(userId, plan, at) {
       await remove(userId, plan.removed);
-      await upsert(
-        userId,
-        [...plan.changed, ...plan.added].map(({ printingId, finish, quantity }) => ({
-          printingId,
-          finish,
-          quantity,
-        })),
-        at,
-      );
+      const toUpsert = [...plan.changed, ...plan.added];
+      const withLocation = toUpsert.filter((copy) => copy.location !== undefined);
+      const withoutLocation = toUpsert.filter((copy) => copy.location === undefined);
+      if (withLocation.length > 0) {
+        await upsert(userId, withLocation, at, { updateLocation: true });
+      }
+      if (withoutLocation.length > 0) {
+        await upsert(userId, withoutLocation, at, { updateLocation: false });
+      }
     },
 
     async clear(userId) {

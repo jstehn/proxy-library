@@ -94,6 +94,8 @@ export type Deck = Readonly<{
   format: Format;
   /** "Use my real cards" (design doc 16, rule 2): real copies count as owned in this deck. */
   usesRealCards: boolean;
+  /** Strict ownership (design doc 81): copies used by other active decks do not count as available. */
+  strictOwnership: boolean;
   /** The Commander bracket the owner means it for (design doc 31). Commander only; null: none. */
   targetBracket: Bracket | null;
   grouping: Grouping;

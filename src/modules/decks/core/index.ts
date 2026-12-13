@@ -25,6 +25,7 @@ export { makeDecks, type Decks } from "./application/make-decks";
 export type { DeckRepository, DecksServices } from "./application/ports";
 export { cardFeaturesOf, withFeatures, type FeaturesOf } from "./queries/card-features";
 export { comboPartnersForDeck, combosForDeck } from "./queries/combos";
+export { contestedCardsFor } from "./queries/contested";
 export {
   getDeckProfile,
   publicDeckProfile,

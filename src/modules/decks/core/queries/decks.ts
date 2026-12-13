@@ -40,7 +40,7 @@ function otherDeckUses(userId: UserId, deckId: SQL, oracleId: SQL): SQL {
                          and e2.board <> 'maybe'
                        group by e2.deck_id) used
                 join decks other on other.id = used.deck_id
-               where other.owner_id = ${userId})`;
+               where other.owner_id = ${userId} and not other.archived)`;
 }
 
 /** Your decks other than `deckId` that hold a card, and how many copies each (task 42). */
@@ -69,11 +69,12 @@ export async function deckView(
       name: string;
       format: string;
       uses_real_cards: boolean;
+      strict_ownership: boolean;
       target_bracket: number | null;
       grouping: string;
       heading_order: string[];
     }>(sql`
-      select id, owner_id, name, format, uses_real_cards, target_bracket, grouping, heading_order
+      select id, owner_id, name, format, uses_real_cards, strict_ownership, target_bracket, grouping, heading_order
         from decks
        where id = ${deckId} and owner_id = ${userId}
     `)
@@ -148,6 +149,7 @@ export async function deckView(
                 from deck_entries e2
                 join decks other on other.id = e2.deck_id
                where other.owner_id = ${userId}
+                 and not other.archived
                  and e2.deck_id <> ${deckId}
                  and e2.board <> 'maybe'
                  and e2.oracle_id in (select oracle_id from deck_oracles)
@@ -303,6 +305,7 @@ export async function deckView(
     name: deckRow.name,
     format: z.enum(FORMATS).parse(deckRow.format),
     usesRealCards: deckRow.uses_real_cards,
+    strictOwnership: deckRow.strict_ownership,
     targetBracket:
       deckRow.target_bracket !== null && isBracket(deckRow.target_bracket)
         ? deckRow.target_bracket

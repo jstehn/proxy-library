@@ -15,7 +15,7 @@ import {
   type DeckCombo,
 } from "./brackets";
 import { deckText, fingerprint } from "./list-format";
-import { deckProblems, type CardRules, type DeckProblem } from "./rules";
+import { deckProblems, effectiveOwned, type CardRules, type DeckProblem } from "./rules";
 import type { EdhrecSignal } from "./stats";
 
 // The deck as the builder, the tools and the audits read it (design doc 09, section 8). The query
@@ -130,9 +130,16 @@ export function problemsOfLines(
   format: Format,
   lines: readonly DeckLine[],
   rules: Readonly<Record<string, CardRules>>,
+  options: Readonly<{ strictOwnership?: boolean }> = {},
 ): DeckProblem[] {
   const checkable = lines.filter((line) => rules[line.oracleId] !== undefined);
-  const owned = new Map(checkable.map((line) => [line.oracleId, line.owned]));
+  const isStrict = options.strictOwnership === true;
+  const owned = new Map(
+    checkable.map((line) => [
+      line.oracleId,
+      effectiveOwned(line.owned, Math.max(0, line.owned - line.free), isStrict),
+    ]),
+  );
   return deckProblems(
     {
       format,

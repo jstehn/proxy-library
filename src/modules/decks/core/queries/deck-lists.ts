@@ -44,6 +44,8 @@ export type DeckSummary = Readonly<{
   visibility: Visibility;
   /** "Use my real cards" (design doc 16). */
   usesRealCards: boolean;
+  /** Strict ownership (design doc 81): copies used in other active decks don't count here. */
+  strictOwnership: boolean;
   /** Target Commander bracket (1–5), or null (design doc 31). */
   targetBracket: Bracket | null;
   /** Player-owned folder id, or null if unfiled (design doc 75). */
@@ -86,6 +88,7 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
     origin: string | null;
     visibility: string;
     uses_real_cards: boolean;
+    strict_ownership: boolean;
     target_bracket: number | null;
     folder_id: number | null;
     tags: string[] | null;
@@ -128,19 +131,38 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
         from ${ownedCopies(userId, sql`true`)} c join printings p on p.id = c.printing_id
        group by p.oracle_id
     ),
+    active_demand as (
+      -- Combined demand across non-archived decks, for strict ownership mode (design doc 81).
+      select n.oracle_id, sum(n.quantity)::int as total_active
+        from needs n
+        join decks d on d.id = n.deck_id
+       where not d.archived
+       group by n.oracle_id
+    ),
     deck_totals as (
       select n.deck_id,
              sum(n.quantity)::int as cards,
              -- Real copies count only in decks with the switch on (design doc 16, rule 2).
+             -- In strict ownership mode (design doc 81), copies used by other active decks are excluded.
              coalesce(sum(
                case when f.is_basic then 0
-                    else greatest(0, n.quantity - coalesce(o.game, 0)
-                                     - case when d.uses_real_cards then coalesce(o.real, 0) else 0 end)
+                    else greatest(
+                      0,
+                      n.quantity - greatest(
+                        0,
+                        coalesce(o.game, 0)
+                          + case when d.uses_real_cards then coalesce(o.real, 0) else 0 end
+                          - case when d.strict_ownership then
+                              greatest(0, coalesce(ad.total_active, 0) - case when d.archived then 0 else n.quantity end)
+                            else 0 end
+                      )
+                    )
                end
              ), 0)::int as short
         from needs n
         join decks d on d.id = n.deck_id
         left join owned o on o.oracle_id = n.oracle_id
+        left join active_demand ad on ad.oracle_id = n.oracle_id
         left join oracle_facts f on f.oracle_id = n.oracle_id
        group by n.deck_id
     ),
@@ -182,7 +204,7 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
        group by cr.deck_id
     )
     select d.id, d.name, d.format, d.updated_at, d.origin, d.visibility, d.uses_real_cards,
-           d.target_bracket, d.folder_id, d.tags, d.pinned, d.archived,
+           d.strict_ownership, d.target_bracket, d.folder_id, d.tags, d.pinned, d.archived,
            coalesce(t.cards, 0)::int as cards,
            coalesce(t.short, 0)::int as short,
            cs.commanders,
@@ -209,6 +231,7 @@ export async function decksFor(db: DbExecutor, userId: UserId): Promise<DeckSumm
       origin: DeckOrigin.parse(row.origin),
       visibility: z.enum(VISIBILITIES).parse(row.visibility),
       usesRealCards: row.uses_real_cards,
+      strictOwnership: row.strict_ownership,
       targetBracket:
         row.target_bracket !== null && isBracket(row.target_bracket) ? row.target_bracket : null,
       folderId: row.folder_id === null ? null : Number(row.folder_id),

@@ -1,7 +1,7 @@
 "use server";
 import { z } from "zod";
 import type { Actor } from "@/modules/accounts";
-import { deckProblems } from "@/modules/decks";
+import { deckProblems, maybeboardNeeds } from "@/modules/decks";
 import {
   WishId,
   describeAddWishError,
@@ -159,6 +159,28 @@ type ShortCardsOutcome = Readonly<
   { kind: "ownedAll" } | { kind: "wished"; wished: WishedForCards }
 >;
 
+/** Shared error copy for bulk deck-to-wishlist actions. */
+function describeBulkWishError(failure: "DeckGone" | "NotInCatalog"): string {
+  return failure === "DeckGone" ? "That deck is gone." : "A card isn't in the catalog any more.";
+}
+
+/** Applies a computed list of card needs to the actor's wishlist. */
+async function wishForCardNeeds(
+  actor: Actor,
+  wishForCards: (
+    actor: Actor,
+    needs: readonly CardNeed[],
+  ) => Promise<{ ok: true; value: WishedForCards } | { ok: false }>,
+  needs: readonly CardNeed[] | null,
+) {
+  if (needs === null) return err("DeckGone" as const);
+  if (needs.length === 0) return ok<ShortCardsOutcome>({ kind: "ownedAll" });
+  const result = await wishForCards(actor, needs);
+  if (!result.ok) return err("NotInCatalog" as const);
+  revalidateWishlist();
+  return ok<ShortCardsOutcome>({ kind: "wished", wished: result.value });
+}
+
 /**
  * "Wish for them all" on Cards to get, and "Wish for what it's short" on a deck (task 71). The
  * cards are worked out again here: the form says only which deck, or none for all of them.
@@ -170,20 +192,38 @@ export const wishForShortCardsAction = formAction(
       deckId === undefined
         ? await allDecksNeed(reads, actor)
         : await deckNeeds(reads, actor, deckId);
-    if (needs === null) return err("DeckGone" as const);
-    if (needs.length === 0) return ok<ShortCardsOutcome>({ kind: "ownedAll" });
-    const result = await capabilities.wishlist.wishForCards(actor, needs);
-    if (!result.ok) return err("NotInCatalog" as const);
-    revalidateWishlist();
-    return ok<ShortCardsOutcome>({ kind: "wished", wished: result.value });
+    return wishForCardNeeds(actor, capabilities.wishlist.wishForCards, needs);
   },
   {
-    describeError: (failure) =>
-      failure === "DeckGone" ? "That deck is gone." : "A card isn't in the catalog any more.",
+    describeError: describeBulkWishError,
     invalidInput: "That deck is gone.",
     successMessage: (outcome) =>
       outcome.kind === "ownedAll"
         ? "Nothing to wish for: you own it all."
+        : wishedMessage(outcome.wished),
+  },
+);
+
+/**
+ * "Wish for the maybeboard" on a deck (design doc 81, task 151): adds unowned/short cards from
+ * the deck's maybeboard to the player's wishlist.
+ */
+export const wishForMaybeboardAction = formAction(
+  z.object({ deckId: WishIdField }),
+  async ({ actor, capabilities, reads }, { deckId }) => {
+    const view = await reads.decks.deckView(actor, deckId);
+    const needs =
+      view === null
+        ? null
+        : maybeboardNeeds(view.lines, { strictOwnership: view.deck.strictOwnership });
+    return wishForCardNeeds(actor, capabilities.wishlist.wishForCards, needs);
+  },
+  {
+    describeError: describeBulkWishError,
+    invalidInput: "That deck is gone.",
+    successMessage: (outcome) =>
+      outcome.kind === "ownedAll"
+        ? "Nothing to wish for: you already own your maybeboard."
         : wishedMessage(outcome.wished),
   },
 );
@@ -202,21 +242,26 @@ async function deckNeeds(reads: Reads, actor: Actor, deckId: number): Promise<Ca
   const view = await reads.decks.deckView(actor, deckId);
   if (view === null) return null;
   const lineOf = (oracleId: string) => view.lines.find((line) => line.oracleId === oracleId);
+  const isStrict = view.deck.strictOwnership;
   const problems = deckProblems(
     view.deck,
     (oracleId) => view.rules[oracleId],
-    (oracleId) => lineOf(oracleId)?.owned ?? 0,
+    (oracleId) => {
+      const line = lineOf(oracleId);
+      if (line === undefined) return 0;
+      return isStrict ? line.free : line.owned;
+    },
   );
-  return problems.flatMap((problem): CardNeed[] =>
-    problem.kind === "Short"
-      ? [
-          {
-            oracleId: problem.oracleId,
-            quantity: problem.needed - (lineOf(problem.oracleId)?.ownedReal ?? 0),
-          },
-        ]
-      : [],
-  );
+  return problems.flatMap((problem): CardNeed[] => {
+    if (problem.kind !== "Short") return [];
+    const line = lineOf(problem.oracleId);
+    const ownedReal = line?.ownedReal ?? 0;
+    const gameOwned = Math.max(0, (line?.owned ?? 0) - ownedReal);
+    const quantity = isStrict
+      ? gameOwned + (problem.needed - problem.owned)
+      : problem.needed - ownedReal;
+    return quantity > 0 ? [{ oracleId: problem.oracleId, quantity }] : [];
+  });
 }
 
 function wishedMessage(wished: WishedForCards): string {

@@ -56,6 +56,8 @@ export const decks = pgTable(
     // "Use my real cards" (design doc 16): real copies count as owned in this deck. New decks
     // turn it on; decks made before the real collection existed keep it off.
     usesRealCards: boolean("uses_real_cards").notNull().default(false),
+    // Strict ownership (design doc 81): when true, copies used by other active decks do not count as available here.
+    strictOwnership: boolean("strict_ownership").notNull().default(false),
     // The Commander bracket the owner means it for, 1–5 (design doc 31); null: none chosen.
     targetBracket: smallint("target_bracket"),
     // How the main deck is grouped (design doc 34): "type" (built-in) or "custom" (its headings).

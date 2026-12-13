@@ -35,6 +35,7 @@ export function inMemoryDeckRepository() {
         name: input.name,
         format: input.format,
         usesRealCards: input.usesRealCards ?? true,
+        strictOwnership: false,
         targetBracket: null,
         grouping: "type",
         headings: [],
