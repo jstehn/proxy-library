@@ -1,10 +1,13 @@
 "use client";
 import { useActionState } from "react";
+import type { FormState } from "@/server/form-action";
+import { ConfirmButton } from "@/ui/confirm-button";
 import { Alert, SubmitButton, TextField } from "@/ui/form";
-import { createClientAction, type CreateClientState } from "./actions";
+import { createClientAction, deleteClientAction, type CreateClientState } from "./actions";
 import { Textarea } from "@/ui/field";
 
 const initialState: CreateClientState = { error: null, created: null };
+const initialFormState: FormState = { message: null, tone: null };
 
 export function CreateClientForm() {
   const [state, formAction] = useActionState(createClientAction, initialState);
@@ -47,6 +50,24 @@ export function CreateClientForm() {
           . Paste them into the connector, then approve it when it sends you back here.
         </Alert>
       )}
+    </form>
+  );
+}
+
+export function DeleteClientForm(props: { clientId: string }) {
+  const [state, formAction] = useActionState(deleteClientAction, initialFormState);
+  return (
+    <form action={formAction} className="flex flex-col items-end gap-1">
+      <input type="hidden" name="clientId" value={props.clientId} />
+      <ConfirmButton
+        variant="secondary"
+        size="sm"
+        question="Delete this connector client? Its tokens stop working."
+        confirmLabel="Delete"
+      >
+        Delete
+      </ConfirmButton>
+      {state.message && <Alert tone={state.tone}>{state.message}</Alert>}
     </form>
   );
 }

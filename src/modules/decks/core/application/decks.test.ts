@@ -235,6 +235,24 @@ describe("decks (design doc 09)", () => {
     expect(repository.get(id)).toBeUndefined();
   });
 
+  it("moves commander-board entries to main when changing to a format without a command zone", async () => {
+    const id = await newDeck("commander");
+    await decks.setEntry(jack, { deckId: id, oracleId: "ring", board: "commander", quantity: 1 });
+    await decks.setEntry(jack, { deckId: id, oracleId: "bolt", board: "main", quantity: 2 });
+
+    expect(await decks.updateDeck(jack, { deckId: id, format: "casual" })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    const updated = repository.get(id);
+    expect(updated?.format).toBe("casual");
+    expect(updated?.entries.some((entry) => entry.board === "commander")).toBe(false);
+    expect(updated?.entries.find((entry) => entry.oracleId === "ring")).toMatchObject({
+      board: "main",
+      quantity: 1,
+    });
+  });
+
   it("imports a pasted list, adding to what's there and reporting what it couldn't use", async () => {
     const id = await newDeck();
     await decks.setEntry(jack, { deckId: id, oracleId: "bolt", board: "main", quantity: 1 });

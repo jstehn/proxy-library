@@ -3,10 +3,26 @@ import { z } from "zod";
 import { basicCredentials, CLIENT_AUTH_METHODS, SCOPES } from "@/modules/accounts";
 import { readCapabilities } from "@/server/page-instance";
 import type { RedirectUriNotRegistered, UnknownClient } from "@/modules/accounts";
-import { assertNever } from "@/shared/kernel";
+import { assertNever, makeRateLimiter } from "@/shared/kernel";
 import { createLogger } from "@/shared/logger";
 
 const logger = createLogger("oauth");
+
+const REGISTRATION_WINDOW_MS = 60_000;
+const MAX_REGISTRATIONS_PER_MINUTE = 20;
+
+const registrationLimiter = makeRateLimiter({
+  clock: { now: () => readCapabilities().now() },
+  maxRequests: MAX_REGISTRATIONS_PER_MINUTE,
+  windowMs: REGISTRATION_WINDOW_MS,
+});
+
+function clientAddress(headers: Headers): string {
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  const realIp = headers.get("x-real-ip")?.trim();
+  return realIp || "unknown";
+}
 
 // OAuth for web connectors (design doc 30, section 9): the discovery documents, client
 // registration and the token endpoint. The approval page is app/oauth/authorize.
@@ -100,6 +116,17 @@ function logRegistration(entry: RegistrationLog): void {
 /** POST /api/oauth/register (RFC 7591): a client may ask for a secret, which is shown once. */
 export async function registerClient(request: Request): Promise<Response> {
   const userAgent = request.headers.get("user-agent")?.slice(0, 120) ?? null;
+  if (!registrationLimiter.allow(clientAddress(request.headers))) {
+    logRegistration({ outcome: "refused", reason: "rate limited", userAgent });
+    return json(
+      {
+        error: "too_many_requests",
+        error_description: "Too many client registrations. Try again in a minute.",
+      },
+      429,
+      { "Retry-After": "60" },
+    );
+  }
   const refuse = (reason: string, description: string, extra: Partial<RegistrationLog> = {}) => {
     logRegistration({ outcome: "refused", reason, userAgent, ...extra });
     return json({ error: "invalid_client_metadata", error_description: description }, 400);

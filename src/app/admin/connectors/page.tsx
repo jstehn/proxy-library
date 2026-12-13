@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import { readPage } from "@/server/page-instance";
-import { SubmitButton } from "@/ui/form";
-import { deleteClientAction } from "./actions";
-import { CreateClientForm } from "./create-client-form";
+import { CreateClientForm, DeleteClientForm } from "./create-client-form";
 import { Page } from "@/ui/page";
 import { EmptyState } from "@/ui/empty-state";
-import { ConfirmButton } from "@/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Connectors" };
 
@@ -51,17 +48,7 @@ export default async function AdminConnectorsPage() {
                   {client.liveTokens === 1 ? "" : "s"}
                 </span>
               </div>
-              <form action={deleteClientAction}>
-                <input type="hidden" name="clientId" value={client.clientId} />
-                <ConfirmButton
-                  variant="secondary"
-                  size="sm"
-                  question="Delete this connector client? Its tokens stop working."
-                  confirmLabel="Delete"
-                >
-                  Delete
-                </ConfirmButton>
-              </form>
+              <DeleteClientForm clientId={client.clientId} />
             </li>
           ))}
         </ul>

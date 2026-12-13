@@ -1,10 +1,13 @@
 "use client";
 import { useActionState } from "react";
+import type { FormState } from "@/server/form-action";
+import { ConfirmButton } from "@/ui/confirm-button";
 import { Alert, SubmitButton } from "@/ui/form";
-import { createInviteAction, type CreateInviteState } from "./actions";
+import { createInviteAction, revokeInviteAction, type CreateInviteState } from "./actions";
 import { Input } from "@/ui/field";
 
 const initialState: CreateInviteState = { error: null, created: null };
+const initialFormState: FormState = { message: null, tone: null };
 
 type CreateInviteFormProps = { defaultDays: number; minDays: number; maxDays: number };
 
@@ -36,6 +39,24 @@ export function CreateInviteForm(props: CreateInviteFormProps) {
           <code className="break-all">{state.created.link}</code>
         </Alert>
       )}
+    </form>
+  );
+}
+
+export function RevokeInviteForm(props: { code: string }) {
+  const [state, formAction] = useActionState(revokeInviteAction, initialFormState);
+  return (
+    <form action={formAction} className="flex flex-col items-end gap-1">
+      <input type="hidden" name="code" value={props.code} />
+      <ConfirmButton
+        variant="secondary"
+        size="sm"
+        question="Revoke this invite? Its code stops working."
+        confirmLabel="Revoke"
+      >
+        Revoke
+      </ConfirmButton>
+      {state.message && <Alert tone={state.tone}>{state.message}</Alert>}
     </form>
   );
 }

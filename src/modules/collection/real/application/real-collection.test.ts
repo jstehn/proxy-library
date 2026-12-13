@@ -144,6 +144,18 @@ describe("changeRealPrinting", () => {
       await realCollection.changeRealPrinting(jack, realCopy("bolt", 0), realCopy("bolt-foil", 0)),
     ).toMatchObject({ error: { kind: "FinishNotAvailable" } });
   });
+
+  it("refuses to overflow the per-printing cap instead of silently dropping copies", async () => {
+    await realCollection.setRealCopies(jack, realCopy("bolt", 6000));
+    await realCollection.setRealCopies(jack, realCopy("bolt-promo", 5000));
+    const moved = await realCollection.changeRealPrinting(
+      jack,
+      realCopy("bolt", 0),
+      realCopy("bolt-promo", 0),
+    );
+    expect(moved).toMatchObject({ ok: false, error: { kind: "CapExceeded", max: 9999 } });
+    expect(rowsOf(jack)).toEqual([realCopy("bolt", 6000), realCopy("bolt-promo", 5000)]);
+  });
 });
 
 describe("importing", () => {

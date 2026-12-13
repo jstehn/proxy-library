@@ -32,18 +32,20 @@ let collection: ReturnType<typeof inMemoryCollectionRepository>;
 let repository: ReturnType<typeof inMemoryTradeRepository>;
 let trades: ReturnType<typeof makeTrades>;
 let events: ReturnType<typeof inMemoryEventRecorder>;
+let tradePlayers: ReturnType<typeof inMemoryTradePlayers>;
 
 beforeEach(async () => {
   wallet = inMemoryWalletServices(["alice", "bob"]);
   collection = inMemoryCollectionRepository();
   repository = inMemoryTradeRepository();
   events = inMemoryEventRecorder();
+  tradePlayers = inMemoryTradePlayers(["alice", "bob"]);
   const services = {
     events,
     ...wallet.services,
     collection,
     trades: repository,
-    tradePlayers: inMemoryTradePlayers(["alice", "bob"]),
+    tradePlayers,
     holdings: holdingsFrom(collection.quantity),
   };
   trades = makeTrades({ unitOfWork: inMemoryUnitOfWork(services), clock: fixedClock(now) });
@@ -230,6 +232,16 @@ describe("acceptTrade (rules 4 and 5)", () => {
     expect(await trades.acceptTrade(bob, id)).toEqual(
       err({ kind: "AlreadyDecided", status: "accepted" }),
     );
+  });
+
+  it("refuses to complete a trade if a player was disabled after proposal", async () => {
+    const id = await propose([tradeCard("proposer", "bolt")]);
+    const originalIsActive = tradePlayers.isActive;
+    tradePlayers.isActive = async (userId) =>
+      userId === alice.userId ? false : originalIsActive(userId);
+    expect(await trades.acceptTrade(bob, id)).toEqual(err({ kind: "PlayerNotFound" }));
+    expect(repository.get(id)?.status).toBe("proposed");
+    expect(collection.quantity(alice.userId, "bolt")).toBe(2);
   });
 });
 

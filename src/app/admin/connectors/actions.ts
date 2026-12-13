@@ -1,14 +1,11 @@
 "use server";
 import { z } from "zod";
-import type { CreateManualClientError } from "@/modules/accounts";
+import type { CreateManualClientError, DeleteOAuthClientError } from "@/modules/accounts";
 import { parseForm } from "@/server/form-action";
-import { formVoid } from "@/server/form-action-instance";
+import { formAction } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
 import { assertNever } from "@/shared/kernel";
 import { revalidateAdmin } from "../paths";
-import { createLogger } from "@/shared/logger";
-
-const logger = createLogger("admin.connectors");
 
 // Controllers for Admin → Connectors (design doc 69, section 5): make a client by hand for a
 // connector that asks for an "OAuth client ID and client secret", or remove one.
@@ -48,21 +45,31 @@ export async function createClientAction(
 
 const DeleteClientForm = z.object({ clientId: z.string() });
 
-export const deleteClientAction = formVoid(
+export const deleteClientAction = formAction(
   DeleteClientForm,
   async ({ actor: admin, capabilities }, input) => {
     const result = await capabilities.accounts.deleteOAuthClient(admin, input);
-    // A client that is already gone changes nothing; the list shows what is left.
-    if (!result.ok) {
-      logger.warn("delete connector refused", {
-        clientId: input.clientId,
-        kind: result.error.kind,
-      });
-    }
     revalidateAdmin("connectors");
+    return result;
   },
-  { admin: true },
+  {
+    admin: true,
+    invalidInput: "Missing connector client ID.",
+    describeError: deleteMessageFor,
+    successMessage: "Connector deleted.",
+  },
 );
+
+function deleteMessageFor(error: DeleteOAuthClientError): string {
+  switch (error.kind) {
+    case "Forbidden":
+      return "Only admins can delete connectors.";
+    case "OAuthClientNotFound":
+      return "That connector no longer exists.";
+    default:
+      return assertNever(error);
+  }
+}
 
 function messageFor(error: CreateManualClientError): string {
   switch (error.kind) {

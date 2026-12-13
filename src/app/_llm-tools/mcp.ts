@@ -10,9 +10,12 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { captureServerError } from "@/server/error-capture";
 import { searchHelpText } from "@/shared/card-search";
+import { createLogger } from "@/shared/logger";
 import { cookbookText } from "./cookbook";
 import { callTool, inputJsonSchema, INSTRUCTIONS, problemMessage, TOOLS } from "./registry";
 import type { ToolContext } from "./tool";
+
+const logger = createLogger("mcp");
 
 // The MCP adapter (design doc 28, section 2): one MCP server per request (stateless), listing
 // and calling the registry's tools for the token's player. Resources and prompts repeat what the
@@ -124,9 +127,19 @@ export function makeMcpServer(context: ToolContext): Server {
       result = await callTool(context, request.params.name, request.params.arguments);
     } catch (error) {
       // The MCP SDK turns a throw into an error reply, so Next's `onRequestError` never sees it:
-      // a tool's defect is captured here (design doc 78, invariant 3).
+      // capture and log the real defect here, and return a sanitized error so SQL or stack traces
+      // never leak to the client (design doc 78, invariant 3).
       captureServerError(error, { label: `tool:${request.params.name}` });
-      throw error;
+      logger.error("mcp tool execution failed", { tool: request.params.name, error });
+      return asContent(
+        {
+          error: {
+            kind: "InternalError",
+            message: "An unexpected internal error occurred.",
+          },
+        },
+        true,
+      );
     }
     if (result.kind === "problem") {
       return asContent(

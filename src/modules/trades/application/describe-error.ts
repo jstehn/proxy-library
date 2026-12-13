@@ -40,6 +40,8 @@ export function describeDecideTradeError(error: AcceptTradeError): string {
       return `That trade was already ${error.status}.`;
     case "NoLongerPossible":
       return `This trade can't happen any more. ${describeShortfall(error.shortfall)} Nothing was moved; decline it or counter.`;
+    case "PlayerNotFound":
+      return "One of the players in this trade can't trade right now.";
     default:
       return assertNever(error);
   }

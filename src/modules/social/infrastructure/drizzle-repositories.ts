@@ -110,13 +110,18 @@ export function drizzleFriendshipRepository(db: DbExecutor): FriendshipRepositor
       };
     },
     async insert(friendship) {
-      await db.insert(friendships).values({
-        requesterId: friendship.requesterId,
-        addresseeId: friendship.addresseeId,
-        status: friendship.status,
-        createdAt: friendship.createdAt,
-        acceptedAt: friendship.acceptedAt,
-      });
+      const inserted = await db
+        .insert(friendships)
+        .values({
+          requesterId: friendship.requesterId,
+          addresseeId: friendship.addresseeId,
+          status: friendship.status,
+          createdAt: friendship.createdAt,
+          acceptedAt: friendship.acceptedAt,
+        })
+        .onConflictDoNothing()
+        .returning({ requesterId: friendships.requesterId });
+      return inserted.length > 0;
     },
     async markAccepted(requesterId, addresseeId, acceptedAt) {
       await db

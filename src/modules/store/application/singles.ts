@@ -95,6 +95,7 @@ async function quoteForSale(
   const quote = await services.marketPrices.quote(line.printingId, line.finish);
   if (quote === null) return err({ kind: "NoPrice" });
   if (!quote.isSetEnabled) return err({ kind: "NotForSale" });
+  if (quote.price <= 0) return err({ kind: "NoPrice" });
   return ok(quote);
 }
 

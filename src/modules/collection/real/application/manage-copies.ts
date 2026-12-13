@@ -7,6 +7,7 @@ import {
   type RealCopyKey,
 } from "../domain/copies";
 import type {
+  CapExceeded,
   FinishNotAvailable,
   NotOwned,
   NotTheSameCard,
@@ -20,7 +21,7 @@ import type { RealCollectionDependencies } from "./ports";
 
 export type SetRealCopiesError = PrintingNotFound | FinishNotAvailable | QuantityInvalid;
 export type ChangeRealPrintingError =
-  NotOwned | PrintingNotFound | FinishNotAvailable | NotTheSameCard;
+  NotOwned | PrintingNotFound | FinishNotAvailable | NotTheSameCard | CapExceeded;
 
 export function makeManageCopies(dependencies: RealCollectionDependencies) {
   const { unitOfWork, clock } = dependencies;
@@ -77,10 +78,11 @@ export function makeManageCopies(dependencies: RealCollectionDependencies) {
         if (from.printingId === to.printingId && from.finish === to.finish) return ok(moving);
 
         const already = copies.find(same(to))?.quantity ?? 0;
-        const moved: RealCopy = {
-          ...to,
-          quantity: Math.min(MAX_REAL_QUANTITY, already + moving.quantity),
-        };
+        const combined = already + moving.quantity;
+        if (combined > MAX_REAL_QUANTITY) {
+          return err({ kind: "CapExceeded", max: MAX_REAL_QUANTITY });
+        }
+        const moved: RealCopy = { ...to, quantity: combined };
         const now = clock.now();
         await realCollection.set(actor.userId, { ...from, quantity: 0 }, now);
         await realCollection.set(actor.userId, moved, now);

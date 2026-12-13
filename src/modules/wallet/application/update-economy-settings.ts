@@ -26,7 +26,9 @@ export function makeUpdateEconomySettings(dependencies: WalletDependencies) {
       const oldSettings = await services.economy.lockAndGet();
       const now = clock.now();
 
-      for (const userId of await services.playerDirectory.allPlayerIds()) {
+      // Lock wallets in sorted user-id order (matching `lockWallets` in trades) to avoid deadlocks.
+      const playerIds = [...new Set(await services.playerDirectory.allPlayerIds())].sort();
+      for (const userId of playerIds) {
         await bringUpToDate(services, userId, now, oldSettings);
       }
 

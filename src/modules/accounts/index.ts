@@ -17,7 +17,10 @@ export type {
   RegisterClientInput,
   TokenRequest,
 } from "./application/connectors/oauth";
-export type { CreateManualClientError } from "./application/connectors/oauth-clients";
+export type {
+  CreateManualClientError,
+  DeleteOAuthClientError,
+} from "./application/connectors/oauth-clients";
 export type { RedirectUriNotRegistered, UnknownClient } from "./domain/errors";
 export { basicCredentials, CLIENT_AUTH_METHODS, type OAuthClient } from "./domain/oauth";
 export {

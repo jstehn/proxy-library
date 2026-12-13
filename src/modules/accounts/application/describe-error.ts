@@ -35,6 +35,8 @@ export function describeSignInError(error: SignInError): string {
       return "That username and password don't match.";
     case "AccountDisabled":
       return "This account has been disabled. Ask an admin if you think that's a mistake.";
+    case "TooManyAttempts":
+      return "Too many sign-in attempts. Wait a minute and try again.";
     default:
       return assertNever(error);
   }

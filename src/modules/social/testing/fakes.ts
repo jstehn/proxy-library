@@ -51,7 +51,10 @@ function fakeFriendshipRepository(
       return map.get(pairKey(a, b)) ?? null;
     },
     async insert(friendship) {
-      map.set(pairKey(friendship.requesterId, friendship.addresseeId), friendship);
+      const key = pairKey(friendship.requesterId, friendship.addresseeId);
+      if (map.has(key)) return false;
+      map.set(key, friendship);
+      return true;
     },
     async markAccepted(requesterId, addresseeId, acceptedAt) {
       const key = pairKey(requesterId, addresseeId);

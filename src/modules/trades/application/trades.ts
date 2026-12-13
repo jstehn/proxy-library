@@ -35,7 +35,7 @@ export type ProposeInput = Readonly<{
 export type ProposeTradeError =
   CannotTradeWithYourself | PlayerNotFound | OfferInvalid | OfferNotPossible;
 export type DecideError = TradeNotFound | AlreadyDecided;
-export type AcceptTradeError = DecideError | NoLongerPossible;
+export type AcceptTradeError = DecideError | NoLongerPossible | PlayerNotFound;
 export type CounterTradeError = DecideError | ProposeTradeError;
 
 /** Who gives, and who receives, for items from one side. */
@@ -189,6 +189,10 @@ export function makeTrades(dependencies: TradesDependencies) {
       const now = clock.now();
       const decided = decide(await services.trades.lock(tradeId), actor.userId, "accept", now);
       if (!decided.ok) return decided;
+      // Re-check inside the transaction that neither player was disabled after the trade was proposed.
+      const proposerActive = await services.tradePlayers.isActive(decided.value.proposerId);
+      const recipientActive = await services.tradePlayers.isActive(decided.value.recipientId);
+      if (!proposerActive || !recipientActive) return err({ kind: "PlayerNotFound" });
       const done = await carryOut(services, decided.value, now);
       if (!done.ok) return done; // rolls back: nothing moved, the trade stays proposed
       await services.trades.decide(decided.value);

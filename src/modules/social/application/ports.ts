@@ -12,7 +12,8 @@ export interface ProfileRepository {
 
 export interface FriendshipRepository {
   findBetween(a: UserId, b: UserId): Promise<Friendship | null>;
-  insert(friendship: Friendship): Promise<void>;
+  /** Inserts the request; returns `false` if a friendship or pending request already exists for the pair. */
+  insert(friendship: Friendship): Promise<boolean>;
   markAccepted(requesterId: UserId, addresseeId: UserId, acceptedAt: Date): Promise<void>;
   deleteBetween(a: UserId, b: UserId): Promise<void>;
 }

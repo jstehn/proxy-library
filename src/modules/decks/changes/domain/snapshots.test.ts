@@ -145,4 +145,34 @@ describe("compareDeckStates (design doc 41)", () => {
     expect(diff.newlyShort).toHaveLength(1);
     expect(diff.newlyShort[0]?.name).toBe("Rampant Growth");
   });
+
+  it("evaluates before and after under their own formats when format changed between snapshots", () => {
+    const forest = line("forest", {
+      name: "Forest",
+      typeLine: "Basic Land — Forest",
+      manaValue: 0,
+      manaCost: null,
+      producedMana: ["G"],
+      priceCents: 10,
+      rules: { isBasicLand: true },
+    });
+    const before: PreviewLine[] = [cmd, { ...forest, quantity: 99 }];
+    const after: PreviewLine[] = [
+      { ...cmd, board: "main" },
+      { ...forest, quantity: 59 },
+    ];
+
+    const diff = compareDeckStates({
+      beforeFormat: "commander",
+      format: "casual",
+      targetBracket: null,
+      before,
+      after,
+    });
+
+    expect(diff.before.bracket).not.toBeNull();
+    expect(diff.after.bracket).toBeNull();
+    expect(diff.before.problems).toEqual([]);
+    expect(diff.after.problems).toEqual([]);
+  });
 });

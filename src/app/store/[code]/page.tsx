@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { pageNumber, Pagination } from "@/app/_components/card-filters";
 import { CardWithPreview } from "@/app/_components/card-preview";
 import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { type PrintingCard } from "@/modules/catalog";
@@ -15,21 +16,30 @@ import { readPage } from "@/server/page-instance";
 import { Page } from "@/ui/page";
 import { Price } from "@/ui/mtg/price";
 
+// Cap products per page so massive sets like Secret Lair Drop (SLD) don't render ~1,000 items at once.
+const PRODUCTS_PER_PAGE = 60;
+
 export default async function StoreSetPage(props: PageProps<"/store/[code]">) {
   const { actor, capabilities, reads } = await readPage();
   const { code } = await props.params;
+  const searchParams = await props.searchParams;
 
   const page = await reads.store.page(code);
   if (page === null) notFound();
   const { set } = page;
+  const pageCount = Math.max(1, Math.ceil(page.products.length / PRODUCTS_PER_PAGE));
+  const currentPage = Math.min(pageNumber(searchParams), pageCount);
+  const startIndex = (currentPage - 1) * PRODUCTS_PER_PAGE;
+  const visibleProducts = page.products.slice(startIndex, startIndex + PRODUCTS_PER_PAGE);
+
   const today = capabilities.now().toISOString().slice(0, 10);
   const [commanders, ownedForReal] = await Promise.all([
     capabilities.printingDetails(
-      page.products.flatMap((product) => (product.featured ? [product.featured.printingId] : [])),
+      visibleProducts.flatMap((product) => (product.featured ? [product.featured.printingId] : [])),
     ),
     reads.realCollection.productCounts(
       actor,
-      page.products.map((product) => product.id),
+      visibleProducts.map((product) => product.id),
     ),
   ]);
   // A Commander deck shows its commander's whole card (readable on hover), so it's clear who
@@ -37,9 +47,9 @@ export default async function StoreSetPage(props: PageProps<"/store/[code]">) {
   const commanderOf = (product: ProductForSale): PrintingCard | undefined =>
     product.featured ? commanders.get(product.featured.printingId) : undefined;
 
-  // Group the products by category, keeping the query's order.
+  // Group the visible products by category, keeping the query's order.
   const groups = new Map<string, ProductForSale[]>();
-  for (const product of page.products) {
+  for (const product of visibleProducts) {
     const label = categoryLabel(product.category);
     groups.set(label, [...(groups.get(label) ?? []), product]);
   }
@@ -138,6 +148,12 @@ export default async function StoreSetPage(props: PageProps<"/store/[code]">) {
           </CardPreviewGroup>
         </section>
       ))}
+      <Pagination
+        action={`/store/${set.code}`}
+        values={{}}
+        page={currentPage}
+        pageCount={pageCount}
+      />
     </Page>
   );
 }

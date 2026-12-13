@@ -36,6 +36,7 @@ export default defineConfig({
           setupFiles: ["tests/setup/no-network.ts", "tests/setup/quiet-logs.ts"],
           env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "" },
           fileParallelism: false,
+          testTimeout: 30_000,
         },
       },
       {

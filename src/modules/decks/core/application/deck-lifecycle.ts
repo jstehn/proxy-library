@@ -10,10 +10,13 @@ import {
   copyDeckName,
   MAX_DECKS,
   MAX_NAME_LENGTH,
+  MAX_QUANTITY,
+  type DeckEntry,
   type DeckId,
   type Format,
   type Grouping,
 } from "../domain/deck";
+import { tidyHeadings } from "../domain/headings";
 import type {
   DeckNotFound,
   NameInvalid,
@@ -81,8 +84,12 @@ export function makeDeckLifecycle(dependencies: DecksDependencies) {
           ? checkTargetBracket(format, input.targetBracket)
           : ok(formatRules(format).bracketsApply ? deck.targetBracket : null);
       if (!target.ok) return target;
+      // Formats without a command zone can't keep commander-board entries: move them into main.
+      const entries = formatRules(format).hasCommandZone
+        ? deck.entries
+        : demoteCommanders(deck.entries);
       await decks.save(
-        {
+        tidyHeadings({
           ...deck,
           name: name.value ?? deck.name,
           format,
@@ -90,7 +97,8 @@ export function makeDeckLifecycle(dependencies: DecksDependencies) {
           // "Use my real cards" (design doc 16): only this deck's counting changes.
           usesRealCards: input.usesRealCards ?? deck.usesRealCards,
           grouping: input.grouping ?? deck.grouping,
-        },
+          entries,
+        }),
         clock.now(),
       );
       return ok();
@@ -186,4 +194,26 @@ export function makeDeckLifecycle(dependencies: DecksDependencies) {
     createDeckFromCards,
     copyDeck,
   };
+}
+
+/** Moves commander-board lines into the main deck, merging with any existing main line. */
+function demoteCommanders(entries: readonly DeckEntry[]): DeckEntry[] {
+  const commanders = entries.filter((entry) => entry.board === "commander");
+  if (commanders.length === 0) return [...entries];
+  const remaining = entries.filter((entry) => entry.board !== "commander");
+  for (const commander of commanders) {
+    const existingIndex = remaining.findIndex(
+      (entry) => entry.board === "main" && entry.oracleId === commander.oracleId,
+    );
+    if (existingIndex === -1) {
+      remaining.push({ ...commander, board: "main" });
+    } else {
+      const existing = remaining[existingIndex];
+      remaining[existingIndex] = {
+        ...existing,
+        quantity: Math.min(MAX_QUANTITY, existing.quantity + commander.quantity),
+      };
+    }
+  }
+  return remaining;
 }
