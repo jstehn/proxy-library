@@ -4,6 +4,12 @@ import { Cents } from "@/shared/kernel";
 import { Alert } from "@/ui/form";
 import { KeyArt } from "@/ui/mtg/product-image";
 import { choosePhotoAction, setPageSlugAction } from "../actions";
+import {
+  buildPhotoAssignments,
+  collectSelectablePhotos,
+  isPhotoAssignedToProduct,
+  otherAssignedProductNames,
+} from "./photo-assignments";
 import { readPage } from "@/server/page-instance";
 import { Input, Select } from "@/ui/field";
 import { Page } from "@/ui/page";
@@ -27,6 +33,8 @@ export default async function SetPhotosPage(props: PageProps<"/admin/photos/[cod
   const message = typeof searchParams.message === "string" ? searchParams.message : null;
   const error = typeof searchParams.error === "string" ? searchParams.error : null;
   const pageUrl = view.slug ? `https://wpn.wizards.com/en/products/${view.slug}` : null;
+  const selectablePhotos = collectSelectablePhotos(view.offers);
+  const photoAssignments = buildPhotoAssignments(view.products, view.offers);
 
   return (
     <Page width="5xl" spacing="roomy">
@@ -92,58 +100,122 @@ export default async function SetPhotosPage(props: PageProps<"/admin/photos/[cod
         </p>
         <ul className="divide-border-subtle flex flex-col divide-y">
           {view.products.map((product) => (
-            <li key={product.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-              <div className="flex h-16 w-12 items-center justify-center">
-                {product.photoIds[0] ? (
-                  <CardImage
-                    src={`/api/artwork/${product.photoIds[0]}/small`}
-                    decorative
-                    className="max-h-full max-w-full object-contain"
-                  />
-                ) : (
-                  <span className="text-muted text-xs">none</span>
-                )}
-              </div>
-              <div className="flex min-w-60 flex-1 flex-col">
-                <span className="font-medium">{product.name}</span>
-                <span className="text-muted text-xs">
-                  {product.wpnName ?? "no WPN product"}
-                  {product.match && ` · ${MATCH_LABELS[product.match]}`}
-                  {product.photo === "none" && product.match !== null && " · generated art"}
-                </span>
-              </div>
-              <form action={choosePhotoAction} className="flex items-center gap-2">
-                <input type="hidden" name="code" value={view.setCode} />
-                <input type="hidden" name="productId" value={product.id} />
-                <Select
-                  name="choice"
-                  aria-label={`Photo for ${product.name}`}
-                  defaultValue={
-                    product.match === "admin"
-                      ? product.wpnName === null || product.photoIndex === null
-                        ? "none"
-                        : `${product.wpnName}|${product.photoIndex}`
-                      : "auto"
-                  }
-                  controlSize="sm"
-                  className="max-w-64"
-                >
-                  <option value="auto">Automatic</option>
-                  <option value="none">Generated art</option>
-                  {view.offers.flatMap((offer) =>
-                    offer.photos.map((photoId, index) => (
-                      <option key={`${offer.name}|${index}`} value={`${offer.name}|${index}`}>
-                        {offer.name}
-                        {offer.photos.length > 1 ? ` (photo ${index + 1})` : ""}
-                        {photoId === null ? " (not downloaded yet)" : ""}
-                      </option>
-                    )),
+            <li key={product.id} className="flex flex-col gap-3 py-3 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex h-16 w-12 items-center justify-center">
+                  {product.photoIds[0] ? (
+                    <CardImage
+                      src={`/api/artwork/${product.photoIds[0]}/small`}
+                      decorative
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-muted text-xs">none</span>
                   )}
-                </Select>
-                <button type="submit" className={buttonClass}>
-                  Save
-                </button>
-              </form>
+                </div>
+                <div className="flex min-w-60 flex-1 flex-col">
+                  <span className="font-medium">{product.name}</span>
+                  {product.commanderName !== null && (
+                    <span className="text-xs">Commander: {product.commanderName}</span>
+                  )}
+                  <span className="text-muted text-xs">
+                    {product.wpnName ?? "no WPN product"}
+                    {product.match && ` · ${MATCH_LABELS[product.match]}`}
+                    {product.photo === "none" && product.match !== null && " · generated art"}
+                  </span>
+                </div>
+                <form action={choosePhotoAction} className="flex items-center gap-2">
+                  <input type="hidden" name="code" value={view.setCode} />
+                  <input type="hidden" name="productId" value={product.id} />
+                  <Select
+                    name="choice"
+                    aria-label={`Photo for ${product.name}`}
+                    defaultValue={
+                      product.match === "admin"
+                        ? product.wpnName === null || product.photoIndex === null
+                          ? "none"
+                          : `${product.wpnName}|${product.photoIndex}`
+                        : "auto"
+                    }
+                    controlSize="sm"
+                    className="max-w-64"
+                  >
+                    <option value="auto">Automatic</option>
+                    <option value="none">Generated art</option>
+                    {view.offers.flatMap((offer) =>
+                      offer.photos.map((photoId, index) => (
+                        <option key={`${offer.name}|${index}`} value={`${offer.name}|${index}`}>
+                          {offer.name}
+                          {offer.photos.length > 1 ? ` (photo ${index + 1})` : ""}
+                          {photoId === null ? " (not downloaded yet)" : ""}
+                        </option>
+                      )),
+                    )}
+                  </Select>
+                  <button type="submit" className={buttonClass}>
+                    Save
+                  </button>
+                </form>
+              </div>
+              {selectablePhotos.length > 0 && (
+                <form action={choosePhotoAction} className="flex flex-wrap items-start gap-2">
+                  <input type="hidden" name="code" value={view.setCode} />
+                  <input type="hidden" name="productId" value={product.id} />
+                  {selectablePhotos.map((photo) => {
+                    const isSelected = isPhotoAssignedToProduct(
+                      product,
+                      photo.offerName,
+                      photo.photoIndex,
+                    );
+                    const assignedElsewhere = otherAssignedProductNames(
+                      photoAssignments,
+                      photo.choiceKey,
+                      product.id,
+                    );
+                    const photoTitle =
+                      photo.photoCount > 1
+                        ? `${photo.offerName} (photo ${photo.photoIndex + 1})`
+                        : photo.offerName;
+                    const statusSuffix = isSelected
+                      ? " (currently selected)"
+                      : assignedElsewhere.length > 0
+                        ? ` (assigned to ${assignedElsewhere.join(", ")})`
+                        : "";
+                    const tileStyle = isSelected
+                      ? "border-accent bg-surface-raised ring-accent ring-1"
+                      : assignedElsewhere.length > 0
+                        ? "border-border-subtle opacity-65 hover:opacity-100"
+                        : "border-line hover:border-accent";
+                    return (
+                      <button
+                        key={photo.choiceKey}
+                        type="submit"
+                        name="choice"
+                        value={photo.choiceKey}
+                        aria-label={`Assign ${photoTitle} to ${product.name}${statusSuffix}`}
+                        aria-pressed={isSelected}
+                        title={
+                          assignedElsewhere.length > 0
+                            ? `${photoTitle} — assigned to ${assignedElsewhere.join(", ")}`
+                            : photoTitle
+                        }
+                        className={`relative flex cursor-pointer flex-col items-center gap-1 rounded-md border p-1 ${tileStyle}`}
+                      >
+                        <CardImage
+                          src={`/api/artwork/${photo.photoId}/small`}
+                          decorative
+                          className="h-14 w-auto object-contain"
+                        />
+                        {assignedElsewhere.length > 0 && !isSelected && (
+                          <span className="bg-surface-raised text-muted rounded px-1 text-[10px]">
+                            Used
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </form>
+              )}
             </li>
           ))}
         </ul>

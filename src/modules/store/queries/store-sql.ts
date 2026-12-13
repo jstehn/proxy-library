@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 // Read models for the store screens (ADR 0006). Prices follow design doc 06, rule 1 (a product's
 // own override, else its official MSRP, else its kind's price; no price means not for sale),
@@ -76,3 +76,70 @@ export const COMMANDER_PRINTING = sql`(
    where item->>'kind' = 'deck' and card->>'board' = 'commander'
    limit 1
 )`;
+
+/**
+ * SQL predicate for whether a printing row can lead a Commander deck on its own. Mirrors
+ * `canBeCommander` in `decks/core/domain/rules.ts` (parity checked in `store-sql.test.ts`).
+ */
+export function commanderCondition(alias: "p" | "alt" = "p"): SQL {
+  const table = sql.raw(alias);
+  return sql`(
+    (${table}.type_line ~ '\\mLegendary\\M' and ${table}.type_line ~ '\\mCreature\\M')
+    or (${table}.type_line ~ '\\mLegendary\\M' and ${table}.type_line ~ '\\m(Vehicle|Spacecraft)\\M'
+        and exists (select 1 from jsonb_array_elements(${table}.faces) face
+                     where face->>'power' is not null and face->>'toughness' is not null))
+    or exists (select 1 from jsonb_array_elements(${table}.faces) face
+                where face->>'text' ~* 'can be your commander')
+  )`;
+}
+
+/** Shared FROM/WHERE for a deck product's eligible alternate commanders in the mainboard. */
+function altCommanderCandidates(extraCondition: SQL = sql``): SQL {
+  return sql`
+    from jsonb_array_elements(sp.contents) as item
+    join deck_lists d on d.set_code = item->>'setCode' and d.name = item->>'deckName'
+    cross join jsonb_array_elements(d.cards) as card
+    join printings alt on alt.id = card->>'printingId'
+   where item->>'kind' = 'deck'
+     and card->>'board' = 'main'
+     and alt.oracle_id <> cp.oracle_id
+     and alt.image_uris is not null
+     and ${commanderCondition("alt")}
+     and coalesce(
+           (select array_agg(distinct color order by color)
+              from unnest(alt.color_identity) as color),
+           '{}'::text[]
+         ) = coalesce(
+           (select array_agg(distinct color order by color)
+              from jsonb_array_elements(d.cards) as commander_card
+              join printings commander_printing
+                on commander_printing.id = commander_card->>'printingId'
+              cross join lateral unnest(commander_printing.color_identity) as color
+             where commander_card->>'board' = 'commander'),
+           '{}'::text[]
+         )
+     ${extraCondition}
+  `;
+}
+
+/**
+ * For a deck product, the printing ids of alternate commanders in its mainboard: commander-eligible
+ * cards with a different oracle id than the face commander and the exact same color identity as the
+ * union of the deck's commander(s). Empty array for other products.
+ */
+export const ALT_COMMANDER_PRINTINGS = sql`(
+  select coalesce(jsonb_agg(alt_id order by alt_name, alt_id), '[]'::jsonb)
+    from (
+      select distinct on (alt.oracle_id) alt.id as alt_id, alt.name as alt_name
+        ${altCommanderCandidates()}
+       order by alt.oracle_id, alt.id
+    ) as alt_commanders
+)`;
+
+/** SQL predicate: true when a deck product has an eligible alt commander matching `pattern`. */
+export function altCommanderNameMatches(pattern: string): SQL {
+  return sql`exists (
+    select 1
+      ${altCommanderCandidates(sql`and alt.name ilike ${pattern} escape '\\'`)}
+  )`;
+}

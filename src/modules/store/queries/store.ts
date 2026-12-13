@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { type DbExecutor, newestDayPrices, newestPriceDay } from "@/shared/db";
 import { Cents } from "@/shared/kernel";
 import {
+  ALT_COMMANDER_PRINTINGS,
   COMMANDER_PRINTING,
   HAS_CONTENTS,
   KEY_ART,
@@ -9,6 +10,7 @@ import {
   MSRP,
   PHOTO_IDS,
   PRICE_JOINS,
+  altCommanderNameMatches,
 } from "./store-sql";
 
 // Read models for the store screens (ADR 0006). Prices follow design doc 06, rule 1 (a product's
@@ -21,6 +23,8 @@ export type ProductPresentation = Readonly<{
   photoIds: readonly string[];
   /** A card to feature in generated art: the deck's commander, or null for the set's own. */
   featured: FeaturedArt | null;
+  /** Eligible alternate commanders in a Commander deck's mainboard (same color identity). */
+  altCommanderPrintingIds: readonly string[];
   /** From WPN: plain text, or null. */
   description: string | null;
   contents: ReadonlyArray<{ depth: number; text: string }>;
@@ -154,6 +158,42 @@ export type ProductForSale = Readonly<{
 }> &
   ProductPresentation;
 
+type ProductForSaleRow = {
+  id: string;
+  name: string;
+  category: string;
+  subtype: string | null;
+  msrp: number;
+  list_price: number;
+  photo_ids: string[];
+  commander_printing_id: string | null;
+  commander_artist: string | null;
+  alt_commander_printing_ids: string[] | null;
+  description: string | null;
+  contents: Array<{ depth: number; text: string }> | null;
+  wpn_release_date: string | null;
+};
+
+function mapProductForSale(row: ProductForSaleRow): ProductForSale {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    subtype: row.subtype,
+    msrp: Cents.of(Number(row.msrp)),
+    listPrice: Cents.of(Number(row.list_price)),
+    photoIds: row.photo_ids,
+    featured:
+      row.commander_printing_id === null
+        ? null
+        : { printingId: row.commander_printing_id, artist: row.commander_artist },
+    altCommanderPrintingIds: row.alt_commander_printing_ids ?? [],
+    description: row.description,
+    contents: row.contents ?? [],
+    releaseDate: row.wpn_release_date,
+  };
+}
+
 export type StorePage = Readonly<{
   set: Omit<StoreSet, "productsForSale">;
   products: ProductForSale[];
@@ -177,23 +217,11 @@ export async function page(db: DbExecutor, code: string): Promise<StorePage | nu
   ).rows;
   if (set === undefined) return null;
 
-  const rows = await db.execute<{
-    id: string;
-    name: string;
-    category: string;
-    subtype: string | null;
-    msrp: number;
-    list_price: number;
-    photo_ids: string[];
-    commander_printing_id: string | null;
-    commander_artist: string | null;
-    description: string | null;
-    contents: Array<{ depth: number; text: string }> | null;
-    wpn_release_date: string | null;
-  }>(sql`
+  const rows = await db.execute<ProductForSaleRow>(sql`
     select sp.id, sp.name, sp.category, sp.subtype, ${MSRP} as msrp,
            ${LIST_PRICE} as list_price, ${PHOTO_IDS} as photo_ids,
            cp.id as commander_printing_id, cp.artist as commander_artist,
+           ${ALT_COMMANDER_PRINTINGS} as alt_commander_printing_ids,
            w.description, w.contents, w.release_date as wpn_release_date
       from sealed_products sp
       ${PRICE_JOINS}
@@ -212,22 +240,7 @@ export async function page(db: DbExecutor, code: string): Promise<StorePage | nu
       featured: featured.get(set.code) ?? null,
       keyArtId: set.key_art_id,
     },
-    products: rows.rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      subtype: row.subtype,
-      msrp: Cents.of(Number(row.msrp)),
-      listPrice: Cents.of(Number(row.list_price)),
-      photoIds: row.photo_ids,
-      featured:
-        row.commander_printing_id === null
-          ? null
-          : { printingId: row.commander_printing_id, artist: row.commander_artist },
-      description: row.description,
-      contents: row.contents ?? [],
-      releaseDate: row.wpn_release_date,
-    })),
+    products: rows.rows.map(mapProductForSale),
   };
 }
 
@@ -284,31 +297,23 @@ export async function search(
           or s.code ilike ${pattern} escape '\\'
           or coalesce(w.description, '') ilike ${pattern} escape '\\'
           or coalesce(cp.name, '') ilike ${pattern} escape '\\'
+          or ${altCommanderNameMatches(pattern)}
         )`;
 
   const [sets, productRows] = await Promise.all([
     category === "" ? storeSets(db, trimmed) : Promise.resolve([]),
-    db.execute<{
-      id: string;
-      name: string;
-      category: string;
-      subtype: string | null;
-      msrp: number;
-      list_price: number;
-      photo_ids: string[];
-      commander_printing_id: string | null;
-      commander_artist: string | null;
-      description: string | null;
-      contents: Array<{ depth: number; text: string }> | null;
-      wpn_release_date: string | null;
-      set_code: string;
-      set_name: string;
-      keyrune_code: string;
-      parent_keyrune_code: string | null;
-    }>(sql`
+    db.execute<
+      ProductForSaleRow & {
+        set_code: string;
+        set_name: string;
+        keyrune_code: string;
+        parent_keyrune_code: string | null;
+      }
+    >(sql`
       select sp.id, sp.name, sp.category, sp.subtype, ${MSRP} as msrp,
              ${LIST_PRICE} as list_price, ${PHOTO_IDS} as photo_ids,
              cp.id as commander_printing_id, cp.artist as commander_artist,
+             ${ALT_COMMANDER_PRINTINGS} as alt_commander_printing_ids,
              w.description, w.contents, w.release_date as wpn_release_date,
              s.code as set_code, s.name as set_name, s.keyrune_code,
              (select p.keyrune_code from card_sets p where p.code = s.parent_code) as parent_keyrune_code
@@ -337,20 +342,7 @@ export async function search(
     sets,
     categories,
     products: productRows.rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      subtype: row.subtype,
-      msrp: Cents.of(Number(row.msrp)),
-      listPrice: Cents.of(Number(row.list_price)),
-      photoIds: row.photo_ids,
-      featured:
-        row.commander_printing_id === null
-          ? null
-          : { printingId: row.commander_printing_id, artist: row.commander_artist },
-      description: row.description,
-      contents: row.contents ?? [],
-      releaseDate: row.wpn_release_date,
+      ...mapProductForSale(row),
       setCode: row.set_code,
       setName: row.set_name,
       keyruneCode: row.keyrune_code,
