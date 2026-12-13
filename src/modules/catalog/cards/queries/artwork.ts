@@ -100,6 +100,8 @@ export type SetPhotosView = Readonly<{
   products: ReadonlyArray<{
     id: string;
     name: string;
+    /** For a deck product, the face commander's name so an admin can match unlabeled box art. */
+    commanderName: string | null;
     wpnName: string | null;
     match: "by_name" | "by_kind" | "admin" | null;
     photo: "variants" | "one" | "none" | null;
@@ -191,12 +193,22 @@ export async function setPhotos(
   const products = await db.execute<{
     id: string;
     name: string;
+    commander_name: string | null;
     wpn_name: string | null;
     match: SetPhotosView["products"][number]["match"];
     photo: SetPhotosView["products"][number]["photo"];
     photo_index: number | null;
   }>(sql`
-    select sp.id, sp.name, l.wpn_name, l.match, l.photo, l.photo_index
+    select sp.id, sp.name, l.wpn_name, l.match, l.photo, l.photo_index,
+           (
+             select p.name
+               from jsonb_array_elements(sp.contents) as item
+               join deck_lists d on d.set_code = item->>'setCode' and d.name = item->>'deckName'
+               cross join jsonb_array_elements(d.cards) as card
+               join printings p on p.id = card->>'printingId'
+              where item->>'kind' = 'deck' and card->>'board' = 'commander'
+              limit 1
+           ) as commander_name
       from sealed_products sp
       join card_sets s on s.code = sp.set_code
       left join product_wpn_links l on l.product_id = sp.id
@@ -226,6 +238,7 @@ export async function setPhotos(
     products: products.rows.map((row) => ({
       id: row.id,
       name: row.name,
+      commanderName: row.commander_name,
       wpnName: row.wpn_name,
       match: row.match,
       photo: row.photo,
