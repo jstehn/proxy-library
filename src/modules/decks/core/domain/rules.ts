@@ -1,8 +1,9 @@
+import { assertNever } from "@/shared/kernel";
 import { hasTypeWord, isCreature, type CardFacts } from "@/shared/mtg";
 import type { Color } from "@/modules/catalog";
 import { isCounted, isPlayed, type Board } from "./boards";
 import { FORMATS, MAX_QUANTITY, type Deck, type DeckEntry, type Format } from "./deck";
-import { formatRules } from "./format-rules";
+import { formatRules, type CommandZoneKind } from "./format-rules";
 
 // What's wrong with a deck (design doc 09, rules 1–5). Pure: the caller supplies what the rules
 // need to know about each card, and how many copies the player owns. Problems are reported, never
@@ -31,6 +32,8 @@ export type DeckProblem =
   | Readonly<{ kind: "TooManyCopies"; name: string; maximum: number; count: number }>
   | Readonly<{ kind: "NotLegal"; name: string; status: string }>
   | Readonly<{ kind: "CommanderMissing" }>
+  | Readonly<{ kind: "OathbreakerMissing" }>
+  | Readonly<{ kind: "SignatureSpellMissing" }>
   | Readonly<{ kind: "TooManyCommanders"; count: number }>
   | Readonly<{ kind: "CommanderInvalid"; name: string }>
   | Readonly<{ kind: "CommandersCantPair"; names: readonly [string, string] }>
@@ -62,16 +65,40 @@ export function canBeCommander(
   );
 }
 
+/** Whether a card is a Planeswalker. */
+function isPlaneswalker(card: Pick<CardRules, "typeLine">): boolean {
+  return hasTypeWord(card.typeLine, ["Planeswalker"]);
+}
+
+/** Whether a card is an Instant or Sorcery (eligible as an Oathbreaker Signature Spell). */
+function isInstantOrSorcery(card: Pick<CardRules, "typeLine">): boolean {
+  return hasTypeWord(card.typeLine, ["Instant", "Sorcery"]);
+}
+
+/**
+ * Whether a card can lead a Brawl deck on its own (Brawl rule 903.12b):
+ * any card that can be a Commander, or any Planeswalker.
+ */
+export function canBeBrawlCommander(
+  card: Pick<CardRules, "typeLine" | "text" | "hasPowerToughness">,
+): boolean {
+  return canBeCommander(card) || isPlaneswalker(card);
+}
+
 /** A Background can be the second commander, beside one that says "Choose a Background". */
 function isBackground(card: Pick<CardRules, "typeLine">): boolean {
   return hasTypeWord(card.typeLine, ["Legendary"]) && hasTypeWord(card.typeLine, ["Background"]);
 }
 
 /** The names of the commanders that may not lead this deck (an empty list means all may). */
-export function invalidCommanders(commanders: readonly CardRules[]): string[] {
+export function invalidCommanders(
+  commanders: readonly CardRules[],
+  options: Readonly<{ allowsPlaneswalkers?: boolean }> = {},
+): string[] {
   const choosesBackground = commanders.some((card) => /choose a background/i.test(card.text));
+  const eligible = options.allowsPlaneswalkers === true ? canBeBrawlCommander : canBeCommander;
   return commanders
-    .filter((card) => !canBeCommander(card) && !(isBackground(card) && choosesBackground))
+    .filter((card) => !eligible(card) && !(isBackground(card) && choosesBackground))
     .map((card) => card.name);
 }
 
@@ -216,35 +243,89 @@ function copyLimitProblems(
   return problems;
 }
 
-function commanderProblems(deck: DeckToCheck, rules: RulesLookup, size: number): DeckProblem[] {
+function colorIdentityProblems(
+  entries: readonly DeckEntry[],
+  rules: RulesLookup,
+  identitySources: readonly CardRules[],
+): DeckProblem[] {
+  if (identitySources.length === 0) return [];
+  const identity = new Set<string>(identitySources.flatMap((card) => card.colorIdentity));
   const problems: DeckProblem[] = [];
-  const commanders = deck.entries.filter((entry) => entry.board === "commander");
-  const commanderCount = count(commanders);
-  const total = count(deck.entries.filter((entry) => isPlayed(entry.board)));
-
-  if (commanderCount === 0) problems.push({ kind: "CommanderMissing" });
-  if (commanderCount > 2) problems.push({ kind: "TooManyCommanders", count: commanderCount });
-  if (total !== size) problems.push({ kind: "WrongSize", required: size, count: total });
-
-  const commanderCards = commanders.map((commander) => rules(commander.oracleId));
-  for (const name of invalidCommanders(commanderCards)) {
-    problems.push({ kind: "CommanderInvalid", name });
-  }
-  // Two copies of one card are a singleton problem, not a pairing one.
-  if (commanderCount === 2 && commanderCards.length === 2) {
-    const pairing = pairProblem(commanderCards);
-    if (pairing !== null) problems.push(pairing);
-  }
-  const identity = new Set<string>(commanderCards.flatMap((card) => card.colorIdentity));
-  if (commanderCount > 0) {
-    for (const entry of deck.entries) {
-      const card = rules(entry.oracleId);
-      if (card.colorIdentity.some((color) => !identity.has(color))) {
-        problems.push({ kind: "OutsideColorIdentity", name: card.name });
-      }
+  for (const entry of entries) {
+    const card = rules(entry.oracleId);
+    if (card.colorIdentity.some((color) => !identity.has(color))) {
+      problems.push({ kind: "OutsideColorIdentity", name: card.name });
     }
   }
   return problems;
+}
+
+function oathbreakerProblems(
+  deck: DeckToCheck,
+  rules: RulesLookup,
+  commanderCards: readonly CardRules[],
+  commanderCount: number,
+  size: number,
+): DeckProblem[] {
+  const problems: DeckProblem[] = [];
+  const total = count(deck.entries.filter((entry) => isPlayed(entry.board)));
+  const planeswalkers = commanderCards.filter(isPlaneswalker);
+  const signatureSpells = commanderCards.filter(isInstantOrSorcery);
+
+  if (planeswalkers.length === 0) problems.push({ kind: "OathbreakerMissing" });
+  if (signatureSpells.length === 0) problems.push({ kind: "SignatureSpellMissing" });
+  if (commanderCount > 2) problems.push({ kind: "TooManyCommanders", count: commanderCount });
+  if (total !== size) problems.push({ kind: "WrongSize", required: size, count: total });
+
+  for (const card of commanderCards) {
+    if (!isPlaneswalker(card) && !isInstantOrSorcery(card)) {
+      problems.push({ kind: "CommanderInvalid", name: card.name });
+    }
+  }
+  // Color identity comes solely from the Oathbreaker planeswalker, so the Signature Spell is
+  // checked against it too.
+  problems.push(...colorIdentityProblems(deck.entries, rules, planeswalkers));
+  return problems;
+}
+
+function commanderProblems(
+  deck: DeckToCheck,
+  rules: RulesLookup,
+  size: number,
+  commandZoneKind: Exclude<CommandZoneKind, "none">,
+): DeckProblem[] {
+  const commanders = deck.entries.filter((entry) => entry.board === "commander");
+  const commanderCount = count(commanders);
+  const commanderCards = commanders.map((commander) => rules(commander.oracleId));
+
+  switch (commandZoneKind) {
+    case "oathbreaker":
+      return oathbreakerProblems(deck, rules, commanderCards, commanderCount, size);
+    case "commander":
+    case "brawl": {
+      const problems: DeckProblem[] = [];
+      const total = count(deck.entries.filter((entry) => isPlayed(entry.board)));
+      if (commanderCount === 0) problems.push({ kind: "CommanderMissing" });
+      if (commanderCount > 2) problems.push({ kind: "TooManyCommanders", count: commanderCount });
+      if (total !== size) problems.push({ kind: "WrongSize", required: size, count: total });
+
+      const allowsPlaneswalkers = commandZoneKind === "brawl";
+      for (const name of invalidCommanders(commanderCards, { allowsPlaneswalkers })) {
+        problems.push({ kind: "CommanderInvalid", name });
+      }
+      // Two copies of one card are a singleton problem, not a pairing one.
+      if (commanderCount === 2 && commanderCards.length === 2) {
+        const pairing = pairProblem(commanderCards);
+        if (pairing !== null) problems.push(pairing);
+      }
+      if (commanderCount > 0) {
+        problems.push(...colorIdentityProblems(deck.entries, rules, commanderCards));
+      }
+      return problems;
+    }
+    default:
+      return assertNever(commandZoneKind);
+  }
 }
 
 /** Everything wrong with a deck, ownership first. An empty list means it's ready to play. */
@@ -268,8 +349,8 @@ function countedCardProblems(
   const problems = ownershipProblems(copies, rules, owned);
   const format = formatRules(deck.format);
 
-  if (format.hasCommandZone) {
-    problems.push(...commanderProblems(deck, rules, format.deckSize.cards));
+  if (format.commandZoneKind !== "none") {
+    problems.push(...commanderProblems(deck, rules, format.deckSize.cards, format.commandZoneKind));
   } else if (format.reportsShortDeck) {
     const main = count(
       deck.entries.filter(

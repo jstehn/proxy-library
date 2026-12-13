@@ -51,6 +51,7 @@ export function drizzleDeckSharing(db: DbExecutor): DeckSharingRepository {
         .insert(deckComments)
         .values({
           deckId: input.deckId,
+          parentCommentId: input.parentCommentId,
           authorId: input.authorId,
           body: input.body,
           createdAt: input.at,
@@ -64,11 +65,13 @@ export function drizzleDeckSharing(db: DbExecutor): DeckSharingRepository {
         await db.execute<{
           id: number;
           deck_id: number;
+          parent_comment_id: number | null;
           author_id: string;
           deleted_at: Date | null;
           deck_owner_id: string;
         }>(sql`
-          select c.id, c.deck_id, c.author_id, c.deleted_at, d.owner_id as deck_owner_id
+          select c.id, c.deck_id, c.parent_comment_id, c.author_id, c.deleted_at,
+                 d.owner_id as deck_owner_id
             from deck_comments c join decks d on d.id = c.deck_id
            where c.id = ${commentId}
              for update of c
@@ -78,6 +81,8 @@ export function drizzleDeckSharing(db: DbExecutor): DeckSharingRepository {
       return {
         id: CommentId.of(Number(row.id)),
         deckId: DeckId.of(Number(row.deck_id)),
+        parentCommentId:
+          row.parent_comment_id === null ? null : CommentId.of(Number(row.parent_comment_id)),
         authorId: UserId.of(row.author_id),
         deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
         deckOwnerId: UserId.of(row.deck_owner_id),

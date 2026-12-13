@@ -1,6 +1,6 @@
 import type { Actor } from "@/modules/accounts";
 import { recordEvent } from "@/modules/activity";
-import { err, ok, type Result } from "@/shared/kernel";
+import { err, ok, type Result, type UserId } from "@/shared/kernel";
 import type {
   CommentInvalid,
   CommentNotFound,
@@ -10,14 +10,19 @@ import type {
   Visibility,
 } from "@/modules/decks/core/client";
 import { canViewDeck } from "@/modules/decks/core/client";
-import { canDeleteComment, checkCommentBody, type CommentId } from "../domain/sharing";
+import {
+  canDeleteComment,
+  checkCommentBody,
+  resolveReplyParent,
+  type CommentId,
+} from "../domain/sharing";
 import type { DeckSharingDependencies } from "./ports";
 
 // Sharing decks with the playgroup, and comments on them (design doc 21, section 5). A deck
 // someone may not see is "not found", never "forbidden" (invariant 1).
 
 export type SetVisibilityError = DeckNotFound;
-export type PostCommentError = DeckNotFound | CommentInvalid;
+export type PostCommentError = DeckNotFound | CommentInvalid | CommentNotFound;
 export type DeleteCommentError = CommentNotFound | NotAllowed;
 
 export function makeDeckSharing(dependencies: DeckSharingDependencies) {
@@ -57,19 +62,31 @@ export function makeDeckSharing(dependencies: DeckSharingDependencies) {
     });
   }
 
-  /** Comments on a deck the actor can see (invariant 3). */
+  /** Comments on a deck the actor can see (invariant 3), optionally replying to another comment. */
   async function postComment(
     actor: Actor,
-    input: { deckId: DeckId; body: string },
+    input: { deckId: DeckId; body: string; parentCommentId?: CommentId | null },
   ): Promise<Result<CommentId, PostCommentError>> {
     const body = checkCommentBody(input.body);
     if (!body.ok) return body;
     return unitOfWork.run<CommentId, PostCommentError>(async (services) => {
       const deck = await services.deckSharing.lockDeck(input.deckId);
       if (deck === null || !canViewDeck(actor.userId, deck)) return err({ kind: "DeckNotFound" });
+
+      let resolvedParentId: CommentId | null = null;
+      let parentAuthorId: UserId | null = null;
+      if (input.parentCommentId !== undefined && input.parentCommentId !== null) {
+        const parent = await services.deckSharing.lockComment(input.parentCommentId);
+        const resolved = resolveReplyParent(deck.id, parent);
+        if (!resolved.ok) return resolved;
+        resolvedParentId = resolved.value.parentCommentId;
+        parentAuthorId = resolved.value.parentAuthorId;
+      }
+
       const now = clock.now();
       const id = await services.deckSharing.addComment({
         deckId: deck.id,
+        parentCommentId: resolvedParentId,
         authorId: actor.userId,
         body: body.value,
         at: now,
@@ -82,6 +99,24 @@ export function makeDeckSharing(dependencies: DeckSharingDependencies) {
             kind: "deckComment",
             actorId: actor.userId,
             otherId: deck.ownerId,
+            deckId: deck.id,
+            deckName: deck.name,
+          },
+          now,
+        );
+      }
+      // Also notify the replied-to author when distinct from both the actor and the deck owner.
+      if (
+        parentAuthorId !== null &&
+        parentAuthorId !== actor.userId &&
+        parentAuthorId !== deck.ownerId
+      ) {
+        await recordEvent(
+          services,
+          {
+            kind: "deckComment",
+            actorId: actor.userId,
+            otherId: parentAuthorId,
             deckId: deck.id,
             deckName: deck.name,
           },

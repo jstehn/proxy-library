@@ -14,6 +14,7 @@ export interface DeckSharingRepository {
   setPublicToken(deckId: DeckId, publicToken: string | null): Promise<void>;
   addComment(input: {
     deckId: DeckId;
+    parentCommentId: CommentId | null;
     authorId: UserId;
     body: string;
     at: Date;

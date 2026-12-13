@@ -35,7 +35,10 @@ export const FORMATS = [
   "legacy",
   "vintage",
   "pauper",
+  "historic",
   "commander",
+  "brawl",
+  "oathbreaker",
   "limited",
 ] as const;
 export type Format = (typeof FORMATS)[number];

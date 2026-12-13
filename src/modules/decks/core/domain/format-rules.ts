@@ -10,6 +10,9 @@ import type { TargetedTag } from "./stats";
 export type DeckSize = Readonly<{ cards: number; exact: boolean }>;
 export type RoleTargets = Readonly<Record<TargetedTag, number>>;
 
+/** How a format's command zone is structured and validated. */
+export type CommandZoneKind = "none" | "commander" | "brawl" | "oathbreaker";
+
 export type FormatRuleSet = Readonly<{
   // Size
   /** How many cards a deck aims for: exactly that many when `exact`, otherwise at least. */
@@ -35,6 +38,8 @@ export type FormatRuleSet = Readonly<{
   /** Whether a card must be legal in the format (Casual and Limited accept any card). */
   legalityChecked: boolean;
   hasCommandZone: boolean;
+  /** Which command-zone rules apply ("none" when the format has no command zone). */
+  commandZoneKind: CommandZoneKind;
   /** Whether the commanders' colors limit the deck's cards. */
   usesColorIdentity: boolean;
   /** Whether Commander brackets (and the combos behind them) apply. */
@@ -85,6 +90,7 @@ const SIXTY_CARD_FORMAT = {
   buildsFromOwnedPool: false,
   legalityChecked: true,
   hasCommandZone: false,
+  commandZoneKind: "none",
   usesColorIdentity: false,
   bracketsApply: false,
   conspiraciesLeaveDeck: false,
@@ -112,6 +118,7 @@ export const FORMAT_RULES = {
   legacy: SIXTY_CARD_FORMAT,
   vintage: SIXTY_CARD_FORMAT,
   pauper: SIXTY_CARD_FORMAT,
+  historic: SIXTY_CARD_FORMAT,
   commander: {
     ...SIXTY_CARD_FORMAT,
     deckSize: { cards: 100, exact: true },
@@ -120,6 +127,7 @@ export const FORMAT_RULES = {
     copyLimit: 1,
     plannedCopyLimit: 1,
     hasCommandZone: true,
+    commandZoneKind: "commander",
     usesColorIdentity: true,
     bracketsApply: true,
     freeFirstMulligan: true,
@@ -128,6 +136,46 @@ export const FORMAT_RULES = {
     curveGuide: 3.3,
     optimizerTargetManaValue: 3.1,
     roleSlotSaturation: 20,
+    hasConstructedVariants: false,
+  },
+  // 100-card Brawl (Arena): 100 exact, singleton, planeswalkers allowed as commander, no brackets.
+  brawl: {
+    ...SIXTY_CARD_FORMAT,
+    deckSize: { cards: 100, exact: true },
+    sideboardSize: null,
+    suggestedLands: 37,
+    copyLimit: 1,
+    plannedCopyLimit: 1,
+    hasCommandZone: true,
+    commandZoneKind: "brawl",
+    usesColorIdentity: true,
+    bracketsApply: false,
+    freeFirstMulligan: true,
+    roleTargets: COMMANDER_ROLE_TARGETS,
+    roleGuideName: "Brawl",
+    curveGuide: 3.3,
+    optimizerTargetManaValue: 3.1,
+    roleSlotSaturation: 20,
+    hasConstructedVariants: false,
+  },
+  // Oathbreaker: 60 exact, singleton, 1 Planeswalker + 1 Instant/Sorcery Signature Spell.
+  oathbreaker: {
+    ...SIXTY_CARD_FORMAT,
+    deckSize: { cards: 60, exact: true },
+    sideboardSize: null,
+    suggestedLands: 24,
+    copyLimit: 1,
+    plannedCopyLimit: 1,
+    hasCommandZone: true,
+    commandZoneKind: "oathbreaker",
+    usesColorIdentity: true,
+    bracketsApply: false,
+    freeFirstMulligan: true,
+    roleTargets: SIXTY_CARD_ROLE_TARGETS,
+    roleGuideName: "Oathbreaker",
+    curveGuide: 3.0,
+    optimizerTargetManaValue: 2.6,
+    roleSlotSaturation: 12,
     hasConstructedVariants: false,
   },
   // Draft and sealed: 40 cards, as many copies as you opened, any card (design doc 17).

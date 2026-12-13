@@ -122,6 +122,8 @@ export async function publicDeck(db: DbExecutor, token: string): Promise<PublicD
 
 export type CommentView = Readonly<{
   id: number;
+  parentCommentId: number | null;
+  replyToAuthorName: string | null;
   authorId: string;
   authorName: string;
   /** Null once deleted: the comment keeps its place without its text. */
@@ -140,21 +142,28 @@ export async function deckComments(
 ): Promise<CommentView[]> {
   const rows = await db.execute<{
     id: number;
+    parent_comment_id: number | null;
+    reply_to_author_name: string | null;
     author_id: string;
     author_name: string;
     body: string;
     created_at: Date;
     deleted_at: Date | null;
   }>(sql`
-    select c.id, c.author_id, u.name as author_name, c.body, c.created_at, c.deleted_at
+    select c.id, c.parent_comment_id, pu.name as reply_to_author_name,
+           c.author_id, u.name as author_name, c.body, c.created_at, c.deleted_at
       from deck_comments c
       join auth_users u on u.id = c.author_id
       join decks d on d.id = c.deck_id
+      left join deck_comments p on p.id = c.parent_comment_id
+      left join auth_users pu on pu.id = p.author_id
      where c.deck_id = ${deckId} and (d.owner_id = ${actor.userId} or d.visibility = 'shared')
      order by c.created_at, c.id
   `);
   return rows.rows.map((row) => ({
     id: Number(row.id),
+    parentCommentId: row.parent_comment_id === null ? null : Number(row.parent_comment_id),
+    replyToAuthorName: row.reply_to_author_name,
     authorId: row.author_id,
     authorName: row.author_name,
     body: row.deleted_at === null ? row.body : null,

@@ -1,0 +1,5 @@
+ALTER TABLE "decks" DROP CONSTRAINT "decks_format_known";--> statement-breakpoint
+ALTER TABLE "deck_comments" ADD COLUMN "parent_comment_id" bigint;--> statement-breakpoint
+ALTER TABLE "deck_comments" ADD CONSTRAINT "deck_comments_parent_comment_id_deck_comments_id_fk" FOREIGN KEY ("parent_comment_id") REFERENCES "public"."deck_comments"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "deck_comments_parent_idx" ON "deck_comments" USING btree ("deck_id","parent_comment_id") WHERE "deck_comments"."parent_comment_id" is not null;--> statement-breakpoint
+ALTER TABLE "decks" ADD CONSTRAINT "decks_format_known" CHECK ("decks"."format" in ('casual', 'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'historic', 'commander', 'brawl', 'oathbreaker', 'limited'));

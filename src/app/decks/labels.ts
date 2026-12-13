@@ -28,7 +28,10 @@ export const FORMAT_LABELS: Record<Format, string> = {
   legacy: "Legacy",
   vintage: "Vintage",
   pauper: "Pauper",
+  historic: "Historic",
   commander: "Commander",
+  brawl: "Brawl",
+  oathbreaker: "Oathbreaker",
   limited: "Limited (40 cards)",
 };
 
@@ -55,6 +58,10 @@ export function problemText(problem: DeckProblem): string {
       return `${problem.name} is ${problem.status.replace("_", " ")} in this format.`;
     case "CommanderMissing":
       return "Choose a commander (put a card on the commander board).";
+    case "OathbreakerMissing":
+      return "Choose an Oathbreaker (put a Planeswalker on the commander board).";
+    case "SignatureSpellMissing":
+      return "Choose a Signature Spell (put an Instant or Sorcery on the commander board).";
     case "TooManyCommanders":
       return `${problem.count} commanders; the most is 2.`;
     case "CommanderInvalid":

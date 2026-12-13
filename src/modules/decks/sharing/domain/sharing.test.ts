@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { UserId } from "@/shared/kernel";
-import { canViewDeck, isValidPublicToken } from "@/modules/decks/core/client";
-import { canDeleteComment, cardsToGet, checkCommentBody, MAX_COMMENT_LENGTH } from "./sharing";
+import { canViewDeck, DeckId, isValidPublicToken } from "@/modules/decks/core/client";
+import {
+  canDeleteComment,
+  cardsToGet,
+  checkCommentBody,
+  CommentId,
+  MAX_COMMENT_LENGTH,
+  resolveReplyParent,
+} from "./sharing";
 
 const jack = UserId.of("jack");
 const sam = UserId.of("sam");
@@ -16,6 +23,44 @@ describe("comments", () => {
       ok: false,
       error: { kind: "CommentInvalid", maximum: MAX_COMMENT_LENGTH },
     });
+  });
+
+  it("flattens replies to 1 level and rejects missing or cross-deck parents", () => {
+    const deckOne = DeckId.of(1);
+    const deckTwo = DeckId.of(2);
+    const rootId = CommentId.of(10);
+    const replyId = CommentId.of(11);
+
+    expect(
+      resolveReplyParent(deckOne, {
+        id: rootId,
+        deckId: deckOne,
+        parentCommentId: null,
+        authorId: sam,
+      }),
+    ).toEqual({ ok: true, value: { parentCommentId: rootId, parentAuthorId: sam } });
+
+    expect(
+      resolveReplyParent(deckOne, {
+        id: replyId,
+        deckId: deckOne,
+        parentCommentId: rootId,
+        authorId: ada,
+      }),
+    ).toEqual({ ok: true, value: { parentCommentId: rootId, parentAuthorId: ada } });
+
+    expect(resolveReplyParent(deckOne, null)).toEqual({
+      ok: false,
+      error: { kind: "CommentNotFound" },
+    });
+    expect(
+      resolveReplyParent(deckOne, {
+        id: rootId,
+        deckId: deckTwo,
+        parentCommentId: null,
+        authorId: sam,
+      }),
+    ).toEqual({ ok: false, error: { kind: "CommentNotFound" } });
   });
 });
 
