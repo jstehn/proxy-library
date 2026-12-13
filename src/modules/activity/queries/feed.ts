@@ -81,6 +81,28 @@ const SHARED_DECK_FILTER = sql`(e.kind not in ('deckShared', 'deckComment')
   or exists (select 1 from decks d
               where d.id = (e.payload->>'deckId')::bigint and d.visibility = 'shared'))`;
 
+async function queryFeed(
+  db: DbExecutor,
+  viewerId: string,
+  extraFilter: ReturnType<typeof sql>,
+  limit: number,
+): Promise<FeedItem[]> {
+  const rows = await db.execute<FeedRow>(sql`
+    select e.id, e.kind, e.occurred_at, a.name as actor,
+           coalesce(a.username, a.id) as actor_username,
+           e.actor_id = ${viewerId} as is_own,
+           o.name as other, e.payload
+      from activity_events e
+      join auth_users a on a.id = e.actor_id
+      left join auth_users o on o.id = e.payload->>'otherId'
+     where ${SHARED_DECK_FILTER}
+       ${extraFilter}
+     order by e.occurred_at desc, e.id desc
+     limit ${limit}
+  `);
+  return mapFeedRows(rows.rows);
+}
+
 /**
  * The newest events, newest first. A deck's events ("shared a deck", "commented on") show only
  * while the deck exists and is shared: a deleted deck, a reset player's deck, or one made private
@@ -108,21 +130,7 @@ export async function feed(
           )
         )`
       : sql``;
-
-  const rows = await db.execute<FeedRow>(sql`
-    select e.id, e.kind, e.occurred_at, a.name as actor,
-           coalesce(a.username, a.id) as actor_username,
-           e.actor_id = ${viewerId} as is_own,
-           o.name as other, e.payload
-      from activity_events e
-      join auth_users a on a.id = e.actor_id
-      left join auth_users o on o.id = e.payload->>'otherId'
-     where ${SHARED_DECK_FILTER}
-       ${scopeFilter}
-     order by e.occurred_at desc, e.id desc
-     limit ${limit}
-  `);
-  return mapFeedRows(rows.rows);
+  return queryFeed(db, viewerId, scopeFilter, limit);
 }
 
 /**
@@ -135,22 +143,9 @@ export async function forPlayer(
   targetUserId: string,
   limit = 20,
 ): Promise<FeedItem[]> {
-  const viewerId = actor.userId;
-  const rows = await db.execute<FeedRow>(sql`
-    select e.id, e.kind, e.occurred_at, a.name as actor,
-           coalesce(a.username, a.id) as actor_username,
-           e.actor_id = ${viewerId} as is_own,
-           o.name as other, e.payload
-      from activity_events e
-      join auth_users a on a.id = e.actor_id
-      left join auth_users o on o.id = e.payload->>'otherId'
-     where ${SHARED_DECK_FILTER}
-       and (
-         e.actor_id = ${targetUserId}
-         or (e.kind = 'trade' and e.payload->>'otherId' = ${targetUserId})
-       )
-     order by e.occurred_at desc, e.id desc
-     limit ${limit}
-  `);
-  return mapFeedRows(rows.rows);
+  const playerFilter = sql`and (
+    e.actor_id = ${targetUserId}
+    or (e.kind = 'trade' and e.payload->>'otherId' = ${targetUserId})
+  )`;
+  return queryFeed(db, actor.userId, playerFilter, limit);
 }
