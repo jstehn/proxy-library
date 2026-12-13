@@ -152,7 +152,7 @@ export function fixtureCatalog() {
     })),
     mtgjson: fixtureMtgjsonGateway(),
     scryfall: fixtureScryfallGateway(),
-    images: { get: async () => null, put: async () => undefined },
+    images: { has: async () => false, get: async () => null, put: async () => undefined },
     imageFetcher: { fetch: async () => new Uint8Array() },
     wpn: fixtureWpnGateway(),
     artworkFiles: memoryArtworkStore(),

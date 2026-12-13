@@ -1,7 +1,7 @@
 // Adapters for MTGJSON, Scryfall and the image cache (design doc 04, section 6).
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { createGunzip, gunzipSync } from "node:zlib";
@@ -120,6 +120,15 @@ export function diskImageStore(root: string): ImageStore {
   const pathFor = (key: ImageKey) => join(root, key.size, `${key.scryfallId}-${key.face}.jpg`);
 
   return {
+    async has(key) {
+      try {
+        await access(pathFor(key));
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+      }
+    },
     async get(key) {
       try {
         return await readFile(pathFor(key));

@@ -12,6 +12,10 @@ function fakeContainer(overrides: {
     status: "succeeded" | "failed";
     summary: null;
   } | null>;
+  warmCardImages?: (options?: {
+    limit?: number;
+    isStopping?: () => boolean;
+  }) => Promise<{ checked: number; downloaded: number; skipped: number; failed: number }>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
   recordOperation?: (event: { label: string; outcome: { kind: string } }) => void;
@@ -31,6 +35,9 @@ function fakeContainer(overrides: {
       queueSync: overrides.queueSync ?? (async () => false),
       runNextQueuedSync: overrides.runNextQueuedSync ?? (async () => null),
       syncComprehensiveRules: async () => ({ skipped: true }),
+      warmCardImages:
+        overrides.warmCardImages ??
+        (async () => ({ checked: 0, downloaded: 0, skipped: 0, failed: 0 })),
     },
     store: { valueProductsIfStale: async () => null },
     drafts: { runTimers: overrides.runTimers },
@@ -174,6 +181,7 @@ describe("schedule", () => {
     expect(recorded).not.toContainEqual({ label: "job:sync", outcome: "ok" });
     expect(recorded).not.toContainEqual({ label: "job:value-products", outcome: "ok" });
     expect(recorded).not.toContainEqual({ label: "job:prune-errors", outcome: "ok" });
+    expect(recorded).not.toContainEqual({ label: "job:warm-images", outcome: "ok" });
     // Only the second draft-timers tick (which auto-picked) was recorded, not the idle first tick.
     const draftEvents = recorded.filter((event) => event.label === "job:draft-timers");
     expect(draftEvents.length).toBeGreaterThanOrEqual(1);
@@ -311,6 +319,44 @@ describe("schedule", () => {
     ).rejects.toThrow("stop test");
 
     expect(queueSync).not.toHaveBeenCalled();
+  });
+
+  it("warms a bounded batch of card images in the sync loop and continues on failure", async () => {
+    let syncTicks = 0;
+    const warmCalls: Array<number | undefined> = [];
+    const recorded: Array<{ label: string; outcome: string }> = [];
+    const captured: string[] = [];
+
+    const container = fakeContainer({
+      queueNightlyIfDue: async () => {
+        syncTicks += 1;
+        if (syncTicks > 2) throw new Error("stop test");
+        return false;
+      },
+      warmCardImages: async (options) => {
+        warmCalls.push(options?.limit);
+        if (warmCalls.length === 1) {
+          return { checked: 50, downloaded: 12, skipped: 38, failed: 0 };
+        }
+        throw new Error("disk full");
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+      recordOperation: (event) => {
+        recorded.push({ label: event.label, outcome: event.outcome.kind });
+      },
+      capture: (_thrown, context) => captured.push(context.label),
+    });
+
+    await expect(
+      runSchedule(container, {
+        sleep: async () => {},
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(warmCalls).toEqual([50, 50]);
+    expect(recorded).toContainEqual({ label: "job:warm-images", outcome: "ok" });
+    expect(recorded).toContainEqual({ label: "job:warm-images", outcome: "defect" });
+    expect(captured).toContain("job:warm-images");
   });
 });
 

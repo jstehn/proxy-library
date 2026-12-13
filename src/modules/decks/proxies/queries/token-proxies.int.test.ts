@@ -61,7 +61,7 @@ function catalogRecordingFetches() {
     })),
     mtgjson: fixtureMtgjsonGateway(),
     scryfall: fixtureScryfallGateway(),
-    images: { get: async () => null, put: async () => undefined },
+    images: { has: async () => false, get: async () => null, put: async () => undefined },
     imageFetcher: {
       async fetch(url) {
         fetched.push(url);

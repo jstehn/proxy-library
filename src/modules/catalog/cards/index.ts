@@ -3,6 +3,7 @@
 export type { SetSetEnabledError } from "./application/admin";
 export { makeCatalogAdmin } from "./application/admin";
 export { makeSync } from "./application/sync";
+export { makeWarmCardImages } from "./application/warm-images";
 export type { CardsDependencies, CardsServices, MtgjsonGateway } from "./application/ports";
 
 export {

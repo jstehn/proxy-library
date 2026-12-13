@@ -52,9 +52,12 @@ export type ImageFace = "front" | "back";
 export type ImageKey = Readonly<{ size: ImageSize; scryfallId: string; face: ImageFace }>;
 
 export interface ImageStore {
+  has(key: ImageKey): Promise<boolean>;
   get(key: ImageKey): Promise<Uint8Array | null>;
   put(key: ImageKey, bytes: Uint8Array): Promise<void>;
 }
+
+export type Sleep = (milliseconds: number) => Promise<void>;
 
 export interface ImageFetcher {
   fetch(url: string): Promise<Uint8Array>;
@@ -91,6 +94,9 @@ export type KnownReferences = Readonly<{
 
 /** Where a printing's images come from (Scryfall's addresses), or null if unknown. */
 export type ImageSource = Readonly<{ scryfallId: string; images: ImageUris | null }>;
+
+/** A printing in an enabled set that has Scryfall image URIs, for cache warming. */
+export type WarmableImageSource = Readonly<{ scryfallId: string; images: ImageUris }>;
 
 export type PricingPrinting = Readonly<{
   id: PrintingId;
@@ -145,6 +151,11 @@ export interface CatalogRepository {
    */
   replaceTokens(tokens: readonly TokenPrinting[], links: readonly TokenLink[]): Promise<void>;
   imageSource(printingId: PrintingId): Promise<ImageSource | null>;
+  /**
+   * Printings in enabled sets that have Scryfall image URIs, ordered newest set first, for warming
+   * the card image cache.
+   */
+  enabledImageSources(): Promise<WarmableImageSource[]>;
 }
 
 /** Wizards Play Network, parsed and validated by the anti-corruption layer (design doc 13). */
@@ -283,6 +294,8 @@ export type CardsDependencies = {
   edhrec?: EdhrecGateway;
   spellbook?: SpellbookGateway;
   clock: Clock;
+  /** Polite pause between external requests (e.g. image cache warming). */
+  sleep?: Sleep;
   /** For what a sync skips without failing: EDHREC, Spellbook, artwork downloads (doc 78). */
   logger: Logger;
   /** When the nightly sync runs, in the server's time zone. */

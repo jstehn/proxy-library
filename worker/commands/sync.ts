@@ -92,3 +92,11 @@ export const syncSpellbook: Command = async (container) => {
   const force = process.argv.includes("--force");
   print(JSON.stringify(await container.catalog.syncSpellbookCombos({ force })));
 };
+
+/**
+ * `pnpm worker warm-images [limit]`: pre-populate the disk cache with small card images for
+ * enabled sets, newest set first.
+ */
+export const warmImages: Command = async (container) => {
+  print(JSON.stringify(await container.catalog.warmCardImages({ limit: optionalLimit() })));
+};
