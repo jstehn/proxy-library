@@ -60,6 +60,16 @@ export default async function AccountPage(props: PageProps<"/account">) {
       </section>
 
       <section className="flex flex-col gap-2">
+        <h2 className="font-medium">Notifications</h2>
+        <p className="text-muted text-sm">
+          Receive trade updates and wishlist price drop alerts via ntfy or a webhook URL.
+        </p>
+        <Link href="/account/notifications" className="w-fit underline">
+          Configure notifications
+        </Link>
+      </section>
+
+      <section className="flex flex-col gap-2">
         <h2 className="font-medium">Password</h2>
         <Link href="/account/password" className="w-fit underline">
           Change password

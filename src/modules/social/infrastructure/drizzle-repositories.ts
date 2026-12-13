@@ -39,32 +39,20 @@ export function drizzleProfileRepository(db: DbExecutor): ProfileRepository {
       };
     },
     async save(profile: PlayerProfile) {
+      const fields = {
+        bio: profile.bio,
+        favoriteColors: [...profile.favoriteColors],
+        favoriteFormats: [...profile.favoriteFormats],
+        showcaseDeckId: profile.showcaseDeckId,
+        showcasePrintingIds: [...profile.showcasePrintingIds],
+        statsVisibility: profile.statsVisibility,
+        wishlistVisibility: profile.wishlistVisibility,
+        updatedAt: profile.updatedAt,
+      };
       await db
         .insert(playerProfiles)
-        .values({
-          userId: profile.userId,
-          bio: profile.bio,
-          favoriteColors: [...profile.favoriteColors],
-          favoriteFormats: [...profile.favoriteFormats],
-          showcaseDeckId: profile.showcaseDeckId,
-          showcasePrintingIds: [...profile.showcasePrintingIds],
-          statsVisibility: profile.statsVisibility,
-          wishlistVisibility: profile.wishlistVisibility,
-          updatedAt: profile.updatedAt,
-        })
-        .onConflictDoUpdate({
-          target: playerProfiles.userId,
-          set: {
-            bio: profile.bio,
-            favoriteColors: [...profile.favoriteColors],
-            favoriteFormats: [...profile.favoriteFormats],
-            showcaseDeckId: profile.showcaseDeckId,
-            showcasePrintingIds: [...profile.showcasePrintingIds],
-            statsVisibility: profile.statsVisibility,
-            wishlistVisibility: profile.wishlistVisibility,
-            updatedAt: profile.updatedAt,
-          },
-        });
+        .values({ userId: profile.userId, ...fields })
+        .onConflictDoUpdate({ target: playerProfiles.userId, set: fields });
     },
     async saveThemePreference(userId, preference, updatedAt) {
       await db

@@ -31,13 +31,17 @@ export const trades = pgTable(
     replacesId: bigint("replaces_id", { mode: "number" }).references((): AnyPgColumn => trades.id),
     createdAt: timestamptz("created_at").notNull(),
     decidedAt: timestamptz("decided_at"),
+    expiresAt: timestamptz("expires_at"),
   },
   (table) => [
     index("trades_proposer_idx").on(table.proposerId, table.status),
     index("trades_recipient_idx").on(table.recipientId, table.status),
+    index("trades_open_expires_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.status} = 'proposed'`),
     check(
       "trades_status_known",
-      sql`${table.status} in ('proposed', 'accepted', 'declined', 'cancelled', 'countered')`,
+      sql`${table.status} in ('proposed', 'accepted', 'declined', 'cancelled', 'countered', 'expired')`,
     ),
     check("trades_not_with_yourself", sql`${table.proposerId} <> ${table.recipientId}`),
     check("trades_decided_at", sql`(${table.status} = 'proposed') = (${table.decidedAt} is null)`),

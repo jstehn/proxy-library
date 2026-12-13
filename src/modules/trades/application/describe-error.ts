@@ -23,6 +23,8 @@ export function describeProposeTradeError(error: CounterTradeError): string {
       return `The offer isn't valid: ${error.reason}.`;
     case "OfferNotPossible":
       return describeShortfall(error.shortfall);
+    case "TooManyOpenTrades":
+      return `You already have ${error.max} open trade proposals. Wait for a response or cancel one first.`;
     case "TradeNotFound":
       return "That trade isn't waiting for you.";
     case "AlreadyDecided":

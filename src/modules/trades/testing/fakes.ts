@@ -30,6 +30,21 @@ export function inMemoryTradeRepository() {
         )
         .map((trade) => trade.id);
     },
+    async countOpenProposedBy(userId) {
+      return [...trades.values()].filter(
+        (trade) => trade.status === "proposed" && trade.proposerId === userId,
+      ).length;
+    },
+    async expireStale(now) {
+      let expired = 0;
+      for (const [id, trade] of trades.entries()) {
+        if (trade.status === "proposed" && trade.expiresAt !== null && trade.expiresAt <= now) {
+          trades.set(id, { ...trade, status: "expired", decidedAt: now });
+          expired += 1;
+        }
+      }
+      return expired;
+    },
   };
   return { ...repository, get: (tradeId: TradeId) => trades.get(tradeId) };
 }

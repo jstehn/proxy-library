@@ -18,6 +18,7 @@ export {
 } from "./application/manage-wishes";
 export type { PrintingFacts, WishlistServices } from "./application/ports";
 export {
+  offersFor,
   totals,
   wishLines,
   type Offer,
@@ -30,10 +31,14 @@ export {
   MAX_NOTE_LENGTH,
   MAX_WISH_QUANTITY,
   WishId,
+  ownedToward,
+  wishFromStored,
   type FinishPreference,
+  type OwnedStack,
   type Wish,
   type WishDetails,
   type WishTarget,
 } from "./domain/wish";
+export { offersOf } from "./queries/for-sale";
 export type { SharedWishLine, SharedWishlist } from "./queries/wishlist";
 export * as wishlistQueries from "./queries";

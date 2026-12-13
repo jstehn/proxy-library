@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PrintingId } from "@/modules/catalog";
 import { collectionCards } from "@/modules/collection/game/infrastructure/schema";
@@ -10,7 +10,14 @@ import type { Holdings, NewTrade, TradePlayers, TradeRepository } from "../appli
 import { TradeId, type Trade, type TradeItem } from "../domain/trade";
 import { tradeItems, trades } from "./schema";
 
-const StatusSchema = z.enum(["proposed", "accepted", "declined", "cancelled", "countered"]);
+const StatusSchema = z.enum([
+  "proposed",
+  "accepted",
+  "declined",
+  "cancelled",
+  "countered",
+  "expired",
+]);
 const SideSchema = z.enum(["proposer", "recipient"]);
 
 function itemColumns(item: TradeItem) {
@@ -63,6 +70,7 @@ export function drizzleTradeRepository(db: DbExecutor): TradeRepository {
         message: trade.message,
         replacesId: trade.replacesId,
         createdAt: trade.createdAt,
+        expiresAt: trade.expiresAt,
       })
       .returning({ id: trades.id });
     await db.insert(tradeItems).values(
@@ -94,6 +102,7 @@ export function drizzleTradeRepository(db: DbExecutor): TradeRepository {
       replacesId: row.replacesId === null ? null : TradeId.of(row.replacesId),
       createdAt: row.createdAt,
       decidedAt: row.decidedAt,
+      expiresAt: row.expiresAt,
     };
   }
 
@@ -118,7 +127,26 @@ export function drizzleTradeRepository(db: DbExecutor): TradeRepository {
     return rows.map((row) => TradeId.of(row.id));
   }
 
-  return { create, lock, decide, openInvolving };
+  async function countOpenProposedBy(userId: UserId): Promise<number> {
+    const [row] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(trades)
+      .where(and(eq(trades.proposerId, userId), eq(trades.status, "proposed")));
+    return row?.total ?? 0;
+  }
+
+  async function expireStale(now: Date): Promise<number> {
+    const expired = await db
+      .update(trades)
+      .set({ status: "expired", decidedAt: now })
+      .where(
+        and(eq(trades.status, "proposed"), isNotNull(trades.expiresAt), lte(trades.expiresAt, now)),
+      )
+      .returning({ id: trades.id });
+    return expired.length;
+  }
+
+  return { create, lock, decide, openInvolving, countOpenProposedBy, expireStale };
 }
 
 export function drizzleTradePlayers(db: DbExecutor): TradePlayers {

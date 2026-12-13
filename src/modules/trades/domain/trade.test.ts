@@ -53,6 +53,7 @@ describe("decide (the state machine, section 4)", () => {
     replacesId: null,
     createdAt: now,
     decidedAt: null,
+    expiresAt: new Date(now.getTime() + 7 * 86_400_000),
   };
 
   it("lets the recipient accept, decline or counter, and the proposer cancel", () => {
@@ -78,6 +79,16 @@ describe("decide (the state machine, section 4)", () => {
     const accepted = { ...trade, status: "accepted" as const, decidedAt: now };
     expect(decide(accepted, bob, "decline", now)).toEqual(
       err({ kind: "AlreadyDecided", status: "accepted" }),
+    );
+  });
+
+  it("refuses a proposed trade once its expiry timestamp has passed", () => {
+    const afterExpiry = new Date(now.getTime() + 7 * 86_400_000);
+    expect(decide(trade, bob, "accept", afterExpiry)).toEqual(
+      err({ kind: "AlreadyDecided", status: "expired" }),
+    );
+    expect(decide(trade, alice, "cancel", afterExpiry)).toEqual(
+      err({ kind: "AlreadyDecided", status: "expired" }),
     );
   });
 });

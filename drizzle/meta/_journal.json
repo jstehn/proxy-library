@@ -519,6 +519,13 @@
       "when": 1797190929874,
       "tag": "0073_drafts_timers_byop_styles",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797192110380,
+      "tag": "0074_trade_expiry_and_notifications",
+      "breakpoints": true
     }
   ]
 }

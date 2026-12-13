@@ -18,6 +18,22 @@ export interface TradeRepository {
   decide(trade: Trade): Promise<void>;
   /** The trades still waiting for a decision that a player proposed or received. */
   openInvolving(userId: UserId): Promise<TradeId[]>;
+  /** How many proposed trades this player currently has open as proposer. */
+  countOpenProposedBy(userId: UserId): Promise<number>;
+  /** Marks proposed trades whose expiresAt <= now as expired, returning how many changed. */
+  expireStale(now: Date): Promise<number>;
+}
+
+export type TradeNotification = Readonly<{
+  tradeId: TradeId;
+  recipientUserId: UserId;
+  kind: "proposed" | "countered" | "accepted" | "declined";
+  actorName: string;
+}>;
+
+export interface TradeNotifier {
+  /** Best-effort outbound notification when a trade is proposed, countered, accepted or declined. */
+  notify(notification: TradeNotification): Promise<void>;
 }
 
 export interface TradePlayers {
@@ -39,4 +55,8 @@ export type TradesServices = {
   CollectionServices &
   ActivityServices;
 
-export type TradesDependencies = { unitOfWork: UnitOfWork<TradesServices>; clock: Clock };
+export type TradesDependencies = {
+  unitOfWork: UnitOfWork<TradesServices>;
+  clock: Clock;
+  notifier?: TradeNotifier;
+};

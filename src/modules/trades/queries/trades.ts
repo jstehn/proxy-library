@@ -52,7 +52,7 @@ export type TradeItemView = Readonly<{
 
 export type TradeView = Readonly<{
   id: number;
-  status: "proposed" | "accepted" | "declined" | "cancelled" | "countered";
+  status: "proposed" | "accepted" | "declined" | "cancelled" | "countered" | "expired";
   proposer: TradingPartner;
   recipient: TradingPartner;
   /** Which side you're on, so the page knows which buttons to show. */
@@ -61,6 +61,7 @@ export type TradeView = Readonly<{
   replacesId: number | null;
   createdAt: string;
   decidedAt: string | null;
+  expiresAt: string | null;
   items: TradeItemView[];
 }>;
 
@@ -77,10 +78,11 @@ type TradeRow = {
   replaces_id: number | null;
   created_at: Date;
   decided_at: Date | null;
+  expires_at: Date | null;
 };
 
 const TRADE_COLUMNS = sql`
-  t.id, t.status, t.message, t.replaces_id, t.created_at, t.decided_at,
+  t.id, t.status, t.message, t.replaces_id, t.created_at, t.decided_at, t.expires_at,
   t.proposer_id, pu.name as proposer_name, pu.username as proposer_username,
   t.recipient_id, ru.name as recipient_name, ru.username as recipient_username`;
 const TRADE_JOINS = sql`
@@ -153,6 +155,7 @@ function toView(row: TradeRow, userId: UserId, items: TradeItemView[]): TradeVie
     replacesId: row.replaces_id === null ? null : Number(row.replaces_id),
     createdAt: new Date(row.created_at).toISOString(),
     decidedAt: row.decided_at === null ? null : new Date(row.decided_at).toISOString(),
+    expiresAt: row.expires_at === null ? null : new Date(row.expires_at).toISOString(),
     items,
   };
 }

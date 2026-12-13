@@ -16,6 +16,8 @@ function fakeContainer(overrides: {
     limit?: number;
     isStopping?: () => boolean;
   }) => Promise<{ checked: number; downloaded: number; skipped: number; failed: number }>;
+  expireStaleTrades?: () => Promise<number>;
+  sendWishlistPriceAlerts?: () => Promise<{ alerted: number; cleared: number; failed: number }>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
   recordOperation?: (event: { label: string; outcome: { kind: string } }) => void;
@@ -40,6 +42,11 @@ function fakeContainer(overrides: {
         (async () => ({ checked: 0, downloaded: 0, skipped: 0, failed: 0 })),
     },
     store: { valueProductsIfStale: async () => null },
+    trades: { expireStaleTrades: overrides.expireStaleTrades ?? (async () => 0) },
+    notifications: {
+      sendWishlistPriceAlerts:
+        overrides.sendWishlistPriceAlerts ?? (async () => ({ alerted: 0, cleared: 0, failed: 0 })),
+    },
     drafts: { runTimers: overrides.runTimers },
   } as unknown as WorkerContainer;
 }
@@ -180,6 +187,8 @@ describe("schedule", () => {
     expect(recorded).toContainEqual({ label: "job:sync", outcome: "defect" });
     expect(recorded).not.toContainEqual({ label: "job:sync", outcome: "ok" });
     expect(recorded).not.toContainEqual({ label: "job:value-products", outcome: "ok" });
+    expect(recorded).not.toContainEqual({ label: "job:expire-trades", outcome: "ok" });
+    expect(recorded).not.toContainEqual({ label: "job:wishlist-alerts", outcome: "ok" });
     expect(recorded).not.toContainEqual({ label: "job:prune-errors", outcome: "ok" });
     expect(recorded).not.toContainEqual({ label: "job:warm-images", outcome: "ok" });
     // Only the second draft-timers tick (which auto-picked) was recorded, not the idle first tick.
@@ -357,6 +366,33 @@ describe("schedule", () => {
     expect(recorded).toContainEqual({ label: "job:warm-images", outcome: "ok" });
     expect(recorded).toContainEqual({ label: "job:warm-images", outcome: "defect" });
     expect(captured).toContain("job:warm-images");
+  });
+
+  it("expires stale trades and sends wishlist price alerts in the sync loop", async () => {
+    let syncTicks = 0;
+    const recorded: Array<{ label: string; outcome: string }> = [];
+    const container = fakeContainer({
+      queueNightlyIfDue: async () => {
+        syncTicks += 1;
+        if (syncTicks > 1) throw new Error("stop test");
+        return false;
+      },
+      expireStaleTrades: async () => 2,
+      sendWishlistPriceAlerts: async () => ({ alerted: 1, cleared: 0, failed: 0 }),
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+      recordOperation: (event) => {
+        recorded.push({ label: event.label, outcome: event.outcome.kind });
+      },
+    });
+
+    await expect(
+      runSchedule(container, {
+        sleep: async () => {},
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(recorded).toContainEqual({ label: "job:expire-trades", outcome: "ok" });
+    expect(recorded).toContainEqual({ label: "job:wishlist-alerts", outcome: "ok" });
   });
 });
 

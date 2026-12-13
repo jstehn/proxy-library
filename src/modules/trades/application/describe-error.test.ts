@@ -42,6 +42,9 @@ describe("describeProposeTradeError", () => {
     expect(describeProposeTradeError({ kind: "AlreadyDecided", status: "accepted" })).toBe(
       "That trade was already accepted.",
     );
+    expect(describeProposeTradeError({ kind: "TooManyOpenTrades", max: 10 })).toBe(
+      "You already have 10 open trade proposals. Wait for a response or cancel one first.",
+    );
   });
 });
 

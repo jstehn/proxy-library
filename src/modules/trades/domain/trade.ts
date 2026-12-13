@@ -26,7 +26,8 @@ export type TradeItem =
     }>
   | Readonly<{ kind: "money"; from: TradeSide; amount: Cents }>;
 
-export type TradeStatus = "proposed" | "accepted" | "declined" | "cancelled" | "countered";
+export type TradeStatus =
+  "proposed" | "accepted" | "declined" | "cancelled" | "countered" | "expired";
 
 export type Trade = Readonly<{
   id: TradeId;
@@ -38,7 +39,12 @@ export type Trade = Readonly<{
   replacesId: TradeId | null;
   createdAt: Date;
   decidedAt: Date | null;
+  expiresAt: Date | null;
 }>;
+
+export const TRADE_EXPIRY_DAYS = 7;
+export const TRADE_EXPIRY_MS = TRADE_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
+export const MAX_OPEN_PROPOSALS = 10;
 
 const MAX_CARD_QUANTITY = 99;
 const MAX_MONEY = Cents.of(1_000_000); // $10,000
@@ -123,5 +129,8 @@ export function decide(
   if (trade === null || sideOf(trade, userId) !== ALLOWED[event])
     return err({ kind: "TradeNotFound" });
   if (trade.status !== "proposed") return err({ kind: "AlreadyDecided", status: trade.status });
+  if (trade.expiresAt !== null && trade.expiresAt <= now) {
+    return err({ kind: "AlreadyDecided", status: "expired" });
+  }
   return ok({ ...trade, status: OUTCOME[event], decidedAt: now });
 }
