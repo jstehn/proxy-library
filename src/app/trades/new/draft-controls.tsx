@@ -1,127 +1,14 @@
 "use client";
-// Controls for the trade builder that read the draft from the URL **at the moment you use them**
-// (feedback from the end-to-end test, design doc 10 section 13). The first version baked the
-// draft into each link and form when the page was drawn, so submitting one form before another
-// click had finished loading could send an outdated draft and drop a card.
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useTransition } from "react";
-import { adjust, draftHref, readDraft, type Draft, type DraftCard } from "../draft";
+import { proposeDraftFields, type Draft } from "../draft";
 import { proposeTradeAction } from "../actions";
 import { Button } from "@/ui/button";
-import { Input, Textarea } from "@/ui/field";
+import { Textarea } from "@/ui/field";
 
-/**
- * The newest draft asked for, while its page is still loading: `router.push` only changes the
- * address bar once the new page arrives, so a second quick click must build on this instead.
- */
-let requestedSearch: string | null = null;
-
-/** The draft as of the latest change: the one still loading, or the one in the address bar. */
-function currentDraft(): Draft {
-  return readDraft(
-    Object.fromEntries(new URLSearchParams(requestedSearch ?? window.location.search)),
-  );
-}
-
-function goTo(router: ReturnType<typeof useRouter>, draft: Draft) {
-  const href = draftHref(draft);
-  requestedSearch = href.slice(href.indexOf("?"));
-  router.push(href, { scroll: false });
-}
-
-/**
- * Forgets the requested draft once the address bar has caught up, or when the back and forward
- * buttons move to another draft. Render it once on the page.
- */
-export function DraftSync() {
-  const params = useSearchParams();
-  useEffect(() => {
-    if (`?${params.toString()}` === requestedSearch) requestedSearch = null;
-  }, [params]);
-  useEffect(() => {
-    const forget = () => {
-      requestedSearch = null;
-    };
-    window.addEventListener("popstate", forget);
-    return () => window.removeEventListener("popstate", forget);
-  }, []);
-  return null;
-}
-
-const smallButton = "rounded border border-line px-2 text-sm leading-6";
-
-/** "+ add" or "−" for one card on one side. */
-export function DraftButton(props: {
-  side: "give" | "get";
-  card: Omit<DraftCard, "quantity">;
-  delta: 1 | -1;
-  label: string;
-  children: React.ReactNode;
-}) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  function change() {
-    const draft = currentDraft();
-    const next = { ...draft, [props.side]: adjust(draft[props.side], props.card, props.delta) };
-    startTransition(() => goTo(router, next));
-  }
-  return (
-    <button
-      type="button"
-      onClick={change}
-      disabled={pending}
-      aria-label={props.label}
-      className={smallButton}
-    >
-      {props.children}
-    </button>
-  );
-}
-
-type TextKey = "giveMoney" | "getMoney" | "mine" | "theirs";
-
-/** A one-field form (money or a search) that changes just that part of the draft. */
-export function DraftTextForm(props: {
-  name: TextKey;
-  label: string;
-  defaultValue: string;
-  placeholder: string;
-  button: string;
-  prefix?: string;
-}) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+/** Sends the current client draft state to `proposeTradeAction` alongside the optional message. */
+export function ProposeForm(props: { draft: Draft; isCounter: boolean }) {
   function submit(formData: FormData) {
-    const typed = Object.fromEntries(formData)[props.name];
-    const next = { ...currentDraft(), [props.name]: String(typed ?? "").trim() };
-    startTransition(() => goTo(router, next));
-  }
-  return (
-    <form action={submit} className="flex items-center gap-2">
-      <label className="flex flex-1 items-center gap-1 text-sm">
-        {props.prefix}
-        <Input
-          name={props.name}
-          defaultValue={props.defaultValue}
-          placeholder={props.placeholder}
-          aria-label={props.label}
-          className="flex-1"
-        />
-      </label>
-      <Button variant="secondary" type="submit" disabled={pending}>
-        {props.button}
-      </Button>
-    </form>
-  );
-}
-
-/** Sends the draft exactly as it is in the address bar when you press the button. */
-export function ProposeForm(props: { isCounter: boolean }) {
-  function submit(formData: FormData) {
-    const href = draftHref(currentDraft());
-    const params = new URLSearchParams(href.slice(href.indexOf("?")));
-    for (const [key, value] of params) {
-      if (key !== "mine" && key !== "theirs" && key !== "error") formData.set(key, value);
+    for (const [key, value] of proposeDraftFields(props.draft)) {
+      formData.set(key, value);
     }
     return proposeTradeAction(formData);
   }

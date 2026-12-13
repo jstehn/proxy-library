@@ -21,8 +21,9 @@ describe("buildReads", () => {
   it("has a namespace per module, each query without its database argument", async () => {
     const { db, asked } = recordingDatabase();
     const reads = buildReads(db);
-    expect(Object.keys(reads.activity)).toEqual(["feed"]);
+    expect(Object.keys(reads.activity).sort()).toEqual(["feed", "forPlayer"]);
     expect(await reads.activity.feed(testActor(), { limit: 5 })).toEqual([]);
-    expect(asked).toHaveLength(1);
+    expect(await reads.activity.forPlayer(testActor(), "user-2", 10)).toEqual([]);
+    expect(asked).toHaveLength(2);
   });
 });

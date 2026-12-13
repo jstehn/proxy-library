@@ -1,6 +1,7 @@
 "use server";
 import { z } from "zod";
-import { PrintingId } from "@/modules/catalog";
+import { PrintingId, type PrintingCard } from "@/modules/catalog";
+import type { CollectionRow } from "@/modules/collection";
 import {
   TradeId,
   describeDecideTradeError,
@@ -9,7 +10,8 @@ import {
 } from "@/modules/trades";
 import { Cents, UserId } from "@/shared/kernel";
 import { formRedirect } from "@/server/form-action-instance";
-import { draftHref, readDraft, type Draft } from "./draft";
+import { readPage } from "@/server/page-instance";
+import { draftHref, readDraft, type Draft, type SearchSide } from "./draft";
 import { NEW_TRADE_PATH, revalidateTrades, TRADES_PATH, tradePath } from "./paths";
 
 /** The draft's items, from the proposer's point of view (you are the proposer). */
@@ -100,3 +102,39 @@ export const decideTradeAction = formRedirect(
   },
   { unreadable: TRADES_PATH },
 );
+
+const SearchTradeCardsSchema = z.object({
+  side: z.enum(["mine", "theirs"]),
+  partnerId: z.string().min(1),
+  query: z.string().default(""),
+});
+
+export type TradeCardSearchResult = Readonly<{
+  rows: readonly CollectionRow[];
+  cards: Readonly<Record<string, PrintingCard>>;
+}>;
+
+/** Fetches filtered collection rows and card details for one side of the trade builder. */
+export async function searchTradeCardsAction(input: {
+  side: SearchSide;
+  partnerId: string;
+  query: string;
+}): Promise<TradeCardSearchResult> {
+  const parsed = SearchTradeCardsSchema.parse(input);
+  const { actor, capabilities, reads } = await readPage();
+  const filter = {
+    search: parsed.query.trim() || undefined,
+    sections: "none" as const,
+    sort: "name" as const,
+    page: 1,
+  };
+  const page =
+    parsed.side === "mine"
+      ? await reads.collection.page(actor, filter)
+      : await reads.collection.pageOfPartner(actor, UserId.of(parsed.partnerId), filter);
+  const details = await capabilities.printingDetails(page.rows.map((row) => row.printingId));
+  return {
+    rows: page.rows,
+    cards: Object.fromEntries(details),
+  };
+}

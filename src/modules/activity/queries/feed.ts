@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Actor } from "@/modules/accounts";
 import type { DbExecutor } from "@/shared/db";
+import { mapFeedRows, type FeedRow } from "./map-feed-row";
 
 // The activity feed (design doc 11, section 2): newest first, with players' display names.
 
@@ -74,18 +75,11 @@ export type FeedCard = Readonly<{
   priceCents: number | null;
 }>;
 
-type Row = {
-  id: number;
-  kind: string;
-  occurred_at: Date;
-  actor: string;
-  actor_username: string;
-  is_own: boolean;
-  other: string | null;
-  payload: Record<string, unknown>;
-};
-
 export type ActivityScope = "all" | "friends";
+
+const SHARED_DECK_FILTER = sql`(e.kind not in ('deckShared', 'deckComment')
+  or exists (select 1 from decks d
+              where d.id = (e.payload->>'deckId')::bigint and d.visibility = 'shared'))`;
 
 /**
  * The newest events, newest first. A deck's events ("shared a deck", "commented on") show only
@@ -115,7 +109,7 @@ export async function feed(
         )`
       : sql``;
 
-  const rows = await db.execute<Row>(sql`
+  const rows = await db.execute<FeedRow>(sql`
     select e.id, e.kind, e.occurred_at, a.name as actor,
            coalesce(a.username, a.id) as actor_username,
            e.actor_id = ${viewerId} as is_own,
@@ -123,86 +117,40 @@ export async function feed(
       from activity_events e
       join auth_users a on a.id = e.actor_id
       left join auth_users o on o.id = e.payload->>'otherId'
-     where (e.kind not in ('deckShared', 'deckComment')
-        or exists (select 1 from decks d
-                    where d.id = (e.payload->>'deckId')::bigint and d.visibility = 'shared'))
+     where ${SHARED_DECK_FILTER}
        ${scopeFilter}
      order by e.occurred_at desc, e.id desc
      limit ${limit}
   `);
-  return rows.rows.flatMap((row): FeedItem[] => {
-    const base = {
-      id: Number(row.id),
-      at: new Date(row.occurred_at).toISOString(),
-      actor: row.actor,
-      actorUsername: row.actor_username,
-    };
-    const payload = row.payload;
-    // Written by this module's recorder, so these shapes are known.
-    switch (row.kind) {
-      case "pull": {
-        const rawItemId = Number(payload.itemId);
-        return [
-          {
-            ...base,
-            kind: "pull",
-            isOwn: row.is_own,
-            ...(Number.isSafeInteger(rawItemId) && rawItemId > 0 ? { itemId: rawItemId } : {}),
-            itemName: String(payload.itemName),
-            cards: payload.cards as FeedCard[],
-          },
-        ];
-      }
-      case "purchase":
-        return [
-          {
-            ...base,
-            kind: "purchase",
-            productName: String(payload.productName),
-            quantity: Number(payload.quantity),
-          },
-        ];
-      case "trade":
-        return [
-          {
-            ...base,
-            kind: "trade",
-            other: row.other ?? "someone",
-            cardsMoved: Number(payload.cardsMoved),
-            moneyChanged: payload.moneyChanged === true,
-          },
-        ];
-      case "draft":
-        return [
-          {
-            ...base,
-            kind: "draft",
-            setName: String(payload.setName),
-            players: Number(payload.players),
-          },
-        ];
-      case "deckShared":
-        return [
-          {
-            ...base,
-            kind: "deckShared",
-            deckId: Number(payload.deckId),
-            deckName: String(payload.deckName),
-            format: String(payload.format),
-          },
-        ];
-      case "deckComment":
-        return [
-          {
-            ...base,
-            kind: "deckComment",
-            other: row.other ?? "someone",
-            deckId: Number(payload.deckId),
-            deckName: String(payload.deckName),
-          },
-        ];
-      default:
-        return [];
-    }
-  });
+  return mapFeedRows(rows.rows);
+}
+
+/**
+ * Recent activity for a specific player's profile: events acted by `targetUserId` plus completed
+ * trades where they were the counterparty (`otherId`), respecting shared-deck visibility.
+ */
+export async function forPlayer(
+  db: DbExecutor,
+  actor: Actor,
+  targetUserId: string,
+  limit = 20,
+): Promise<FeedItem[]> {
+  const viewerId = actor.userId;
+  const rows = await db.execute<FeedRow>(sql`
+    select e.id, e.kind, e.occurred_at, a.name as actor,
+           coalesce(a.username, a.id) as actor_username,
+           e.actor_id = ${viewerId} as is_own,
+           o.name as other, e.payload
+      from activity_events e
+      join auth_users a on a.id = e.actor_id
+      left join auth_users o on o.id = e.payload->>'otherId'
+     where ${SHARED_DECK_FILTER}
+       and (
+         e.actor_id = ${targetUserId}
+         or (e.kind = 'trade' and e.payload->>'otherId' = ${targetUserId})
+       )
+     order by e.occurred_at desc, e.id desc
+     limit ${limit}
+  `);
+  return mapFeedRows(rows.rows);
 }

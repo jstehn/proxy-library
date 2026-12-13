@@ -1,6 +1,10 @@
+import { assertNever } from "@/shared/kernel";
 import type { Finish } from "@/shared/mtg";
 // A trade being put together, kept in the URL (design doc 10, section 9): nothing is stored until
 // you propose it. Cards are written "printingId~finish~quantity", separated by commas.
+
+export type DraftSide = "give" | "get";
+export type SearchSide = "mine" | "theirs";
 
 export type DraftCard = {
   printingId: string;
@@ -18,6 +22,16 @@ export type Draft = {
   mine: string; // search text for your cards
   theirs: string; // search text for their cards
 };
+
+export type DraftChange =
+  | Readonly<{
+      kind: "adjustCard";
+      side: DraftSide;
+      card: Omit<DraftCard, "quantity">;
+      delta: 1 | -1;
+    }>
+  | Readonly<{ kind: "setMoney"; side: DraftSide; amount: string }>
+  | Readonly<{ kind: "setSearch"; side: SearchSide; query: string }>;
 
 const FINISHES = ["nonfoil", "foil", "etched"] as const;
 
@@ -84,4 +98,36 @@ export function adjust(
   const quantity = Math.min(99, current + delta);
   const others = cards.filter((other) => !same(other));
   return quantity <= 0 ? others : [...others, { ...card, quantity }];
+}
+
+/** Pure state transition for the client-side trade builder. */
+export function applyDraftChange(draft: Draft, change: DraftChange): Draft {
+  switch (change.kind) {
+    case "adjustCard":
+      return {
+        ...draft,
+        [change.side]: adjust(draft[change.side], change.card, change.delta),
+      };
+    case "setMoney":
+      return change.side === "give"
+        ? { ...draft, giveMoney: change.amount }
+        : { ...draft, getMoney: change.amount };
+    case "setSearch":
+      return { ...draft, [change.side]: change.query };
+    default:
+      return assertNever(change);
+  }
+}
+
+/** Query fields sent when proposing a trade (excludes transient search filters and errors). */
+export function proposeDraftFields(draft: Draft): ReadonlyArray<readonly [string, string]> {
+  const href = draftHref(draft);
+  const params = new URLSearchParams(href.slice(href.indexOf("?")));
+  const fields: Array<readonly [string, string]> = [];
+  for (const [key, value] of params) {
+    if (key !== "mine" && key !== "theirs" && key !== "error") {
+      fields.push([key, value]);
+    }
+  }
+  return fields;
 }
