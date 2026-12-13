@@ -146,4 +146,25 @@ describe("social use cases", () => {
       value: undefined,
     });
   });
+
+  it("handles a simultaneous mutual friend request race cleanly", async () => {
+    const { services, social } = setup();
+    // Simulate B->A inserting right between A->B's findBetween check and insert.
+    const originalInsert = services.friendships.insert;
+    services.friendships.insert = async (friendship) => {
+      await originalInsert({
+        requesterId: bob,
+        addresseeId: alice,
+        status: "pending",
+        createdAt: friendship.createdAt,
+        acceptedAt: null,
+      });
+      return originalInsert(friendship);
+    };
+
+    expect(await social.sendFriendRequest(alice, bob)).toEqual({
+      ok: false,
+      error: { kind: "RequestAlreadyPending" },
+    });
+  });
 });

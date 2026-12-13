@@ -52,7 +52,8 @@ export function makeRevokeInvite(dependencies: AccountsDependencies) {
     const allowed = requireAdmin(actor);
     if (!allowed.ok) return allowed;
 
-    return unitOfWork.run<void, RevokeInviteError>(async ({ invites }) => {
+    return unitOfWork.run<void, RevokeInviteError>(async ({ players, invites }) => {
+      await players.lockAccounts();
       const code = InviteCode.parse(input.code);
       const invite = code === null ? null : await invites.findByCode(code);
       if (invite === null) return err({ kind: "InviteNotFound" });

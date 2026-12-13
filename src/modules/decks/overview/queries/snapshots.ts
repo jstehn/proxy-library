@@ -225,21 +225,23 @@ export async function compareDeckSnapshot(
 
   const comparison = compareDeckStates({
     format,
+    beforeFormat: beforeSnap.format,
     targetBracket,
     before: beforeLines,
     after: afterLines,
   });
 
   const liveByOracle = new Map(view.lines.map((line) => [line.oracleId, line]));
-  const commanderIds = formatRules(format).hasCommandZone
-    ? [
-        ...new Set(
-          [...beforeLines, ...afterLines]
-            .filter((line) => line.board === "commander")
-            .map((line) => line.oracleId),
-        ),
-      ]
-    : [];
+  const commanderIds =
+    formatRules(beforeSnap.format).hasCommandZone || formatRules(format).hasCommandZone
+      ? [
+          ...new Set(
+            [...beforeLines, ...afterLines]
+              .filter((line) => line.board === "commander")
+              .map((line) => line.oracleId),
+          ),
+        ]
+      : [];
   const edhrecByCard =
     missingIds.length > 0 && commanderIds.length > 0
       ? await loadEdhrecSignals(db, commanderIds)

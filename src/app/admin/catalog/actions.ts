@@ -2,11 +2,8 @@
 import { z } from "zod";
 import { SetCode, type SetSetEnabledError } from "@/modules/catalog";
 import { assertNever } from "@/shared/kernel";
-import { formAction, formVoid } from "@/server/form-action-instance";
+import { formAction } from "@/server/form-action-instance";
 import { revalidateAdmin } from "../paths";
-import { createLogger } from "@/shared/logger";
-
-const logger = createLogger("admin.catalog");
 
 const SyncForm = z.object({ kind: z.enum(["prices", "full"]) });
 
@@ -48,28 +45,31 @@ export const enableStandardSetsAction = formAction(
 
 const SetForm = z.object({ code: z.string().min(1), enabled: z.enum(["true", "false"]) });
 
-/** Enable/disable buttons in the sets list. No message: the list itself shows the new state. */
-export const setSetEnabledAction = formVoid(
+/** Enable/disable buttons in the sets list. Surfaces errors if toggling fails. */
+export const setSetEnabledAction = formAction(
   SetForm,
   async ({ actor: admin, capabilities }, { code, enabled }) => {
     const result = await capabilities.catalog.setSetEnabled(admin, {
       code: SetCode.of(code),
       enabled: enabled === "true",
     });
-    if (!result.ok) {
-      logger.warn("set enable refused", { code, reason: setMessageFor(result.error) });
-    }
     revalidateAdmin("catalog");
+    return result;
   },
-  { admin: true },
+  {
+    admin: true,
+    invalidInput: "Missing set code.",
+    describeError: setMessageFor,
+    successMessage: "",
+  },
 );
 
 function setMessageFor(error: SetSetEnabledError): string {
   switch (error.kind) {
     case "Forbidden":
-      return "not an admin";
+      return "Only admins can enable or disable sets.";
     case "SetNotFound":
-      return "no such set";
+      return "That set no longer exists.";
     default:
       return assertNever(error);
   }

@@ -16,6 +16,7 @@ const ERRORS: Record<string, string> = {
   PrintingNotFound: "That printing isn't in the catalog.",
   NotOwned: "You don't have real copies of that printing to move.",
   NotTheSameCard: "Copies can only move to another printing of the same card.",
+  CapExceeded: `Moving those copies would exceed the ${MAX_REAL_QUANTITY.toLocaleString("en-US")}-copy limit on the target printing.`,
 };
 
 const small = "rounded-md border border-line px-2 py-1 text-sm tabular-nums";

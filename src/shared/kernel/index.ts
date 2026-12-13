@@ -4,6 +4,7 @@
 export { assertNever } from "./assert-never";
 export { pick } from "./pick";
 export type { Brand } from "./brand";
+export { makeRateLimiter } from "./clock";
 export type { Clock } from "./clock";
 export type { ErrorLogFields, LogFields, Logger, LogLevel } from "./logger";
 export { UserId } from "./ids";

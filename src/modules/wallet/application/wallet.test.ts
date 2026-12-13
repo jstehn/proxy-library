@@ -177,4 +177,22 @@ describe("updateEconomySettings (rule 9)", () => {
     });
     expect(result.ok || result.error.kind).toBe("SettingsInvalid");
   });
+
+  it("locks wallets in sorted user-id order regardless of directory order", async () => {
+    const lockedOrder: string[] = [];
+    const originalLock = setup.services.wallets.lockAccount;
+    setup.services.wallets.lockAccount = async (userId) => {
+      lockedOrder.push(userId);
+      return originalLock(userId);
+    };
+    setup.services.playerDirectory.allPlayerIds = async () => [
+      UserId.of("zoe"),
+      UserId.of("alice"),
+      UserId.of("mike"),
+    ];
+
+    const updated = await wallet.updateEconomySettings(admin, DEFAULT_TEST_SETTINGS);
+    expect(updated.ok).toBe(true);
+    expect(lockedOrder).toEqual(["alice", "mike", "zoe"]);
+  });
 });

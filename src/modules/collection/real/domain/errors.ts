@@ -11,6 +11,8 @@ export type QuantityInvalid = Readonly<{ kind: "QuantityInvalid" }>;
 export type NotOwned = Readonly<{ kind: "NotOwned" }>;
 /** A row can only move to another printing of the same card. */
 export type NotTheSameCard = Readonly<{ kind: "NotTheSameCard" }>;
+/** Moving copies onto a target printing would exceed the maximum quantity per printing. */
+export type CapExceeded = Readonly<{ kind: "CapExceeded"; max: number }>;
 /** Nothing to import: no lines, or no line that matched a card. */
 export type ImportEmpty = Readonly<{ kind: "ImportEmpty" }>;
 /** Rule 8: more than 20,000 lines or 5 MB. */

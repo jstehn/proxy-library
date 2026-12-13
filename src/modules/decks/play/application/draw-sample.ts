@@ -3,6 +3,7 @@ import {
   formatRules,
   commanderOnlyProfile,
   effectiveManaValue,
+  isPlayed,
   type DeckPlan,
   parseCost,
 } from "@/modules/decks/core/client";
@@ -331,7 +332,11 @@ function castTargets(view: CastDeckView, profile: DeckPlan | null, name: string)
   const lines =
     wanted === COMMANDER_WORD
       ? view.lines.filter((candidate) => candidate.board === "commander")
-      : view.lines.filter((candidate) => candidate.name.toLowerCase() === wanted).slice(0, 1);
+      : view.lines
+          .filter(
+            (candidate) => isPlayed(candidate.board) && candidate.name.toLowerCase() === wanted,
+          )
+          .slice(0, 1);
   if (lines.length === 0) return [];
   const commanderNames = view.lines.filter((l) => l.board === "commander").map((l) => l.name);
   const commanderProfile = commanderOnlyProfile(profile ?? undefined, commanderNames);

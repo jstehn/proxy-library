@@ -44,7 +44,13 @@ export function makeSendFriendRequest({ unitOfWork, clock }: SocialDependencies)
         addresseeId,
         now: clock.now(),
       });
-      await services.friendships.insert(friendship);
+      const inserted = await services.friendships.insert(friendship);
+      if (!inserted) {
+        // Simultaneous A→B / B→A request raced past `findBetween`; report the existing state cleanly.
+        const raced = await services.friendships.findBetween(requesterId, addresseeId);
+        if (raced?.status === "accepted") return err({ kind: "AlreadyFriends" });
+        return err({ kind: "RequestAlreadyPending" });
+      }
       return ok(friendship);
     });
   };

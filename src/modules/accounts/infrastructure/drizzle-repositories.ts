@@ -125,10 +125,18 @@ export function drizzleInviteRepository(db: DbExecutor): InviteRepository {
     },
 
     async update(invite) {
+      const changes: Partial<Pick<typeof invites.$inferInsert, "usedBy" | "usedAt" | "revokedAt">> =
+        {};
+      if (invite.usedBy !== null) changes.usedBy = invite.usedBy;
+      if (invite.usedAt !== null) changes.usedAt = invite.usedAt;
+      if (invite.revokedAt !== null) changes.revokedAt = invite.revokedAt;
+      if (Object.keys(changes).length === 0) return;
       await db
         .update(invites)
-        .set({ usedBy: invite.usedBy, usedAt: invite.usedAt, revokedAt: invite.revokedAt })
-        .where(eq(invites.code, invite.code));
+        .set(changes)
+        .where(
+          and(eq(invites.code, invite.code), isNull(invites.usedAt), isNull(invites.revokedAt)),
+        );
     },
   };
 }

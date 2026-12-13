@@ -3,12 +3,9 @@ import { z } from "zod";
 import type { CreateInviteError, RevokeInviteError } from "@/modules/accounts";
 import { assertNever } from "@/shared/kernel";
 import { parseForm } from "@/server/form-action";
-import { formVoid } from "@/server/form-action-instance";
+import { formAction } from "@/server/form-action-instance";
 import { readPage } from "@/server/page-instance";
 import { revalidateAdmin } from "../paths";
-import { createLogger } from "@/shared/logger";
-
-const logger = createLogger("admin.invites");
 
 export type CreateInviteState = {
   error: string | null;
@@ -43,17 +40,19 @@ export async function createInviteAction(
 
 const RevokeInviteForm = z.object({ code: z.string() });
 
-export const revokeInviteAction = formVoid(
+export const revokeInviteAction = formAction(
   RevokeInviteForm,
   async ({ actor: admin, capabilities }, input) => {
     const result = await capabilities.accounts.revokeInvite(admin, input);
-    // Revoking an invite that's already used or gone changes nothing; the list shows its state.
-    if (!result.ok) {
-      logger.warn("revoke invite refused", { reason: revokeMessageFor(result.error) });
-    }
     revalidateAdmin("invites");
+    return result;
   },
-  { admin: true },
+  {
+    admin: true,
+    invalidInput: "Missing invite code.",
+    describeError: revokeMessageFor,
+    successMessage: "Invite revoked.",
+  },
 );
 
 function createMessageFor(error: CreateInviteError): string {
@@ -70,11 +69,11 @@ function createMessageFor(error: CreateInviteError): string {
 function revokeMessageFor(error: RevokeInviteError): string {
   switch (error.kind) {
     case "Forbidden":
-      return "not an admin";
+      return "Only admins can revoke invites.";
     case "InviteNotFound":
-      return "no such invite";
+      return "That invite no longer exists.";
     case "InviteNotOpen":
-      return `invite already ${error.status}`;
+      return `That invite was already ${error.status}.`;
     default:
       return assertNever(error);
   }

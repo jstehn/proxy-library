@@ -1,6 +1,6 @@
 // Browser error ingestion with per-player rate limiting and size caps (design doc 78, §5 & inv. 5).
 import type { Actor } from "@/modules/accounts";
-import { err, ok, type Clock, type Result } from "@/shared/kernel";
+import { err, makeRateLimiter, ok, type Clock, type Result } from "@/shared/kernel";
 import type { ErrorRecorder } from "./error-recorder";
 
 export const MAX_BROWSER_REPORT_BYTES = 8 * 1024;
@@ -43,23 +43,12 @@ function cleanPath(raw: string | undefined): string {
 /** Creates the rate-limited browser error ingestion use case (design doc 78, §5 & invariant 5). */
 export function makeBrowserErrorReporter(dependencies: BrowserErrorReporterDependencies) {
   const { recorder, clock } = dependencies;
-  const windows = new Map<string, number[]>();
-
-  function allowFor(userId: string, nowMs: number): boolean {
-    const cutoff = nowMs - WINDOW_MS;
-    const recent = (windows.get(userId) ?? []).filter((timestamp) => timestamp > cutoff);
-    if (recent.length >= MAX_REPORTS_PER_MINUTE) {
-      windows.set(userId, recent);
-      return false;
-    }
-    recent.push(nowMs);
-    if (!windows.has(userId) && windows.size >= MAX_TRACKED_USERS) {
-      const oldestKey = windows.keys().next().value;
-      if (oldestKey !== undefined) windows.delete(oldestKey);
-    }
-    windows.set(userId, recent);
-    return true;
-  }
+  const rateLimiter = makeRateLimiter({
+    clock,
+    maxRequests: MAX_REPORTS_PER_MINUTE,
+    windowMs: WINDOW_MS,
+    maxKeys: MAX_TRACKED_USERS,
+  });
 
   function reportBrowserError(
     actor: Actor,
@@ -72,8 +61,7 @@ export function makeBrowserErrorReporter(dependencies: BrowserErrorReporterDepen
       UTF8_ENCODER.encode(input.path ?? "").byteLength;
     if (byteSize > MAX_BROWSER_REPORT_BYTES) return err({ kind: "TooLarge" });
 
-    const nowMs = clock.now().getTime();
-    if (!allowFor(actor.userId, nowMs)) return err({ kind: "RateLimited" });
+    if (!rateLimiter.allow(actor.userId)) return err({ kind: "RateLimited" });
 
     const path = cleanPath(input.path);
     const error = new Error(input.message.slice(0, 500));

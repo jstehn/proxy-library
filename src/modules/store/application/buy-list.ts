@@ -49,7 +49,7 @@ export function makeBuyList(dependencies: StoreDependencies) {
       const quotes: CheckedQuote[] = [];
       for (const [index, line] of input.lines.entries()) {
         const quote = quotedByKey.get(quoteKey(line.printingId, line.finish));
-        if (quote === undefined || !quote.isSetEnabled) {
+        if (quote === undefined || !quote.isSetEnabled || quote.price <= 0) {
           return err({ kind: "LineNotForSale", line: index });
         }
         quotes.push(quote);

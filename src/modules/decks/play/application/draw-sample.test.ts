@@ -128,4 +128,38 @@ describe("makeDrawSample", () => {
     const third = castCurvesOf(changedDeck, null, request);
     expect(third).not.toBe(first);
   });
+
+  it("ignores sideboard cards when resolving cast-by-turn targets", () => {
+    const base = partnerDeck();
+    const deckWithSideboard: CastDeckView = {
+      ...base,
+      lines: [
+        ...base.lines,
+        {
+          oracleId: "side-only",
+          printingId: "side-only",
+          board: "side",
+          quantity: 1,
+          name: "Rest in Peace",
+          typeLine: "Enchantment",
+          manaValue: 2,
+          manaCost: "{1}{W}",
+          keywords: [],
+          roles: [],
+          producedMana: [],
+        },
+      ],
+    };
+    const result = castCurvesOf(deckWithSideboard, null, {
+      cards: ["Rest in Peace"],
+      onTheDraw: false,
+      lastTurn: 6,
+      runs: 50,
+      seed: "sideboard-test",
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: "CastCardNotInDeck", name: "Rest in Peace" },
+    });
+  });
 });

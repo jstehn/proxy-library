@@ -10,6 +10,7 @@ export type DisplayNameInvalid = Readonly<{ kind: "DisplayNameInvalid"; reason: 
 export type PasswordInvalid = Readonly<{ kind: "PasswordInvalid"; reason: string }>;
 export type InvalidCredentials = Readonly<{ kind: "InvalidCredentials" }>;
 export type AccountDisabled = Readonly<{ kind: "AccountDisabled" }>;
+export type TooManyAttempts = Readonly<{ kind: "TooManyAttempts" }>;
 
 // Sign-in through Authentik (design doc 69).
 export type EmailInvalid = Readonly<{ kind: "EmailInvalid"; reason: string }>;

@@ -202,6 +202,7 @@ type PreviewCombos = Readonly<{
 
 function buildComparison(input: {
   format: Format;
+  beforeFormat?: Format;
   targetBracket: Bracket | null;
   before: readonly PreviewLine[];
   after: readonly PreviewLine[];
@@ -222,8 +223,9 @@ function buildComparison(input: {
   };
   const ownedLookup = (oracleId: string) => ownedByCard.get(oracleId) ?? 0;
 
+  const beforeFormat = input.beforeFormat ?? input.format;
   const before = snapshotOf(
-    input.format,
+    beforeFormat,
     input.before,
     rulesLookup,
     ownedLookup,
@@ -306,6 +308,8 @@ function buildComparison(input: {
  */
 export function compareDeckStates(input: {
   format: Format;
+  /** Format of `before`, when the deck's format changed between snapshots; defaults to `format`. */
+  beforeFormat?: Format;
   targetBracket: Bracket | null;
   before: readonly PreviewLine[];
   after: readonly PreviewLine[];
@@ -348,6 +352,7 @@ export function compareDeckStates(input: {
 
   return buildComparison({
     format: input.format,
+    beforeFormat: input.beforeFormat,
     targetBracket: input.targetBracket,
     before: input.before,
     after: input.after,

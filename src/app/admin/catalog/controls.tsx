@@ -97,17 +97,25 @@ export function SetsTable(props: { sets: AdminSetRow[] }) {
               {set.isSupporting && <Tag>supporting</Tag>}
               {set.printingCount > 0 && <Tag>{set.printingCount} cards</Tag>}
             </span>
-            <form action={setSetEnabledAction}>
-              <input type="hidden" name="code" value={set.code} />
-              <input type="hidden" name="enabled" value={set.isEnabled ? "false" : "true"} />
-              <SubmitButton tone={set.isEnabled ? "primary" : "secondary"} pendingText="…">
-                {set.isEnabled ? "Enabled" : "Enable"}
-              </SubmitButton>
-            </form>
+            <SetToggleForm code={set.code} isEnabled={set.isEnabled} />
           </li>
         ))}
       </Card>
     </div>
+  );
+}
+
+function SetToggleForm(props: { code: string; isEnabled: boolean }) {
+  const [state, formAction] = useActionState(setSetEnabledAction, initialState);
+  return (
+    <form action={formAction} className="flex flex-col items-end gap-1">
+      <input type="hidden" name="code" value={props.code} />
+      <input type="hidden" name="enabled" value={props.isEnabled ? "false" : "true"} />
+      <SubmitButton tone={props.isEnabled ? "primary" : "secondary"} pendingText="…">
+        {props.isEnabled ? "Enabled" : "Enable"}
+      </SubmitButton>
+      {state.tone === "error" && state.message && <Alert tone="error">{state.message}</Alert>}
+    </form>
   );
 }
 

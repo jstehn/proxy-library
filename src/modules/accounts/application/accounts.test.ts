@@ -347,4 +347,33 @@ describe("invites", () => {
       err({ kind: "InviteDurationInvalid" }),
     );
   });
+
+  it("takes the accounts lock when revoking an invite", async () => {
+    const admin = toActor(await register("admin"));
+    const invite = await accounts.createInvite(admin, { validForDays: 3 });
+    if (!invite.ok) throw new Error(invite.error.kind);
+    const lockSpy = vi.spyOn(services.players, "lockAccounts");
+    const revoked = await accounts.revokeInvite(admin, { code: invite.value.code });
+    expect(revoked).toEqual(ok());
+    expect(lockSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sign-in rate limiting", () => {
+  it("throttles repeated sign-in attempts for the same username and resets after the window", async () => {
+    await register("jack");
+    for (let attempt = 0; attempt < 10; attempt++) {
+      expect(
+        await accounts.signIn({ username: "jack", password: "wrong-password" }, new Headers()),
+      ).toEqual(err({ kind: "InvalidCredentials" }));
+    }
+    expect(
+      await accounts.signIn({ username: "jack", password: "wrong-password" }, new Headers()),
+    ).toEqual(err({ kind: "TooManyAttempts" }));
+
+    clock.advanceBy(61_000);
+    expect(
+      await accounts.signIn({ username: "jack", password: "wrong-password" }, new Headers()),
+    ).toEqual(err({ kind: "InvalidCredentials" }));
+  });
 });

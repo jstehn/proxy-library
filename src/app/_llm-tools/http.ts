@@ -1,6 +1,7 @@
 import "server-only";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { resourceMetadataUrl } from "@/app/_oauth/http";
+import { captureServerError } from "@/server/error-capture";
 import {
   formatServerTiming,
   runWithMetrics,
@@ -10,8 +11,11 @@ import {
   type MetricKind,
 } from "@/server/observability";
 import { readTool } from "@/server/read-tool";
+import { createLogger } from "@/shared/logger";
 import { makeMcpServer } from "./mcp";
 import { callTool, problemMessage } from "./registry";
+
+const logger = createLogger("mcp");
 
 // The two endpoints' request handling (design doc 28, section 2): sign in with the bearer token,
 // then hand the request to the MCP server or run one tool.
@@ -87,24 +91,37 @@ function unauthorized(): Response {
 /** POST /api/mcp: one stateless MCP exchange. */
 export async function handleMcp(request: Request): Promise<Response> {
   return runObservedHttp("mcp", "mcp", async () => {
-    const payload = await request
-      .clone()
-      .json()
-      .catch(() => null);
-    setMetricLabel(mcpLabelFromPayload(payload));
-    setMetricClient(clientNameFrom(request, payload));
-    const context = await readTool(request);
-    if (context === null) return unauthorized();
-    const server = makeMcpServer(context);
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    await server.connect(transport);
     try {
-      return await transport.handleRequest(request);
-    } finally {
-      await server.close();
+      const payload = await request
+        .clone()
+        .json()
+        .catch(() => null);
+      setMetricLabel(mcpLabelFromPayload(payload));
+      setMetricClient(clientNameFrom(request, payload));
+      const context = await readTool(request);
+      if (context === null) return unauthorized();
+      const server = makeMcpServer(context);
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      await server.connect(transport);
+      try {
+        return await transport.handleRequest(request);
+      } finally {
+        await server.close();
+      }
+    } catch (error) {
+      captureServerError(error, { label: "mcp" });
+      logger.error("mcp request failed", { error });
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          error: { code: -32603, message: "Internal server error." },
+          id: null,
+        },
+        { status: 500 },
+      );
     }
   });
 }
@@ -112,34 +129,43 @@ export async function handleMcp(request: Request): Promise<Response> {
 /** POST /api/tools/<name>: the tool's input as the JSON body, its output as the answer. */
 export async function handleToolCall(request: Request, name: string): Promise<Response> {
   return runObservedHttp("tool", `tool:${name}`, async () => {
-    setMetricClient(request.headers.get("user-agent") ?? "");
-    const context = await readTool(request);
-    if (context === null) return unauthorized();
-    let body: unknown = {};
-    const text = await request.text();
-    if (text.trim() !== "") {
-      try {
-        body = JSON.parse(text);
-      } catch {
+    try {
+      setMetricClient(request.headers.get("user-agent") ?? "");
+      const context = await readTool(request);
+      if (context === null) return unauthorized();
+      let body: unknown = {};
+      const text = await request.text();
+      if (text.trim() !== "") {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return Response.json(
+            { error: { kind: "InvalidJson", message: "The body must be a JSON object." } },
+            { status: 400 },
+          );
+        }
+      }
+      const result = await callTool(context, name, body);
+      if (result.kind === "problem") {
+        const status = { UnknownTool: 404, MissingScope: 403, InvalidInput: 400 }[
+          result.problem.kind
+        ];
         return Response.json(
-          { error: { kind: "InvalidJson", message: "The body must be a JSON object." } },
-          { status: 400 },
+          { error: { ...result.problem, message: problemMessage(result.problem) } },
+          { status },
         );
       }
-    }
-    const result = await callTool(context, name, body);
-    if (result.kind === "problem") {
-      const status = { UnknownTool: 404, MissingScope: 403, InvalidInput: 400 }[
-        result.problem.kind
-      ];
+      const { outcome } = result;
+      return outcome.ok
+        ? Response.json(outcome.value)
+        : Response.json({ error: outcome.error }, { status: 422 });
+    } catch (error) {
+      captureServerError(error, { label: `tool:${name}` });
+      logger.error("tool request failed", { tool: name, error });
       return Response.json(
-        { error: { ...result.problem, message: problemMessage(result.problem) } },
-        { status },
+        { error: { kind: "InternalError", message: "An unexpected internal error occurred." } },
+        { status: 500 },
       );
     }
-    const { outcome } = result;
-    return outcome.ok
-      ? Response.json(outcome.value)
-      : Response.json({ error: outcome.error }, { status: 422 });
   });
 }

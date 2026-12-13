@@ -32,6 +32,7 @@ const bolt = PrintingId.of("bolt");
 const penny = PrintingId.of("penny");
 const oldSet = PrintingId.of("old");
 const tarmo = PrintingId.of("tarmo");
+const freeCard = PrintingId.of("free");
 
 let wallet: ReturnType<typeof inMemoryWalletServices>;
 let collection: ReturnType<typeof inMemoryCollectionRepository>;
@@ -58,6 +59,7 @@ beforeEach(() => {
       "penny/nonfoil": { price: Cents.of(1), day: "2026-01-06", isSetEnabled: true },
       "old/nonfoil": { price: Cents.of(500), day: "2026-01-06", isSetEnabled: false },
       "tarmo/nonfoil": { price: Cents.of(3000), day: "2026-01-06", isSetEnabled: true },
+      "free/nonfoil": { price: Cents.of(0), day: "2026-01-06", isSetEnabled: true },
     }),
     storeSettings: settings,
     productValues: inMemoryProductValues(),
@@ -111,6 +113,19 @@ describe("buySingle", () => {
       err({ kind: "InsufficientFunds", balance: Cents.of(5000), required: Cents.of(6000) }),
     );
     expect(owned("tarmo")).toBe(0);
+  });
+
+  it("refuses a 0-cent quote in buySingle and buyList without throwing", async () => {
+    expect(
+      await store.buySingle(jack, { printingId: freeCard, finish: "nonfoil", quantity: 1 }),
+    ).toEqual(err({ kind: "NoPrice" }));
+    expect(
+      await store.buyList(jack, {
+        lines: [{ printingId: freeCard, finish: "nonfoil", quantity: 1 }],
+        expectedTotal: Cents.of(0),
+      }),
+    ).toEqual(err({ kind: "LineNotForSale", line: 0 }));
+    expect(owned("free")).toBe(0);
   });
 });
 
