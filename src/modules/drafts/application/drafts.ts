@@ -1,10 +1,16 @@
 import type { Actor } from "@/modules/accounts";
 import { SetCode, type Color } from "@/modules/catalog";
 import type { DeckId, TooManyDecks } from "@/modules/decks";
-import { ItemId, openPackForDraft } from "@/modules/inventory";
+import {
+  ItemId,
+  openPackForDraft,
+  releasePacksForDraft,
+  reservePacksForDraft,
+  type ReservePacksError,
+} from "@/modules/inventory";
 import { loadBooster, openBooster, openPack } from "@/modules/packs";
 import { receive, spend, type InsufficientFunds } from "@/modules/wallet";
-import { Cents, err, ok, seededRng, type Result } from "@/shared/kernel";
+import { Cents, assertNever, err, ok, seededRng, type Result } from "@/shared/kernel";
 import { peekAtPack, watchPlayer } from "../domain/actions";
 import { abilityOf, type CardRef } from "../domain/abilities";
 import { chooseAutoPick, isBasicLand, type FactsLookup } from "../domain/auto-pick";
@@ -13,8 +19,10 @@ import { acceptDeal, endDeals as endDealsNow, offerForDeal, revealForDeal } from
 import {
   addBot as addBotSeat,
   CUBE_PACK_SIZE,
+  DEFAULT_GRACE_BUDGET_SECONDS,
   cardAt,
   checkCanStart,
+  checkGraceBudget,
   checkSeats,
   checkTimer,
   cubeSeatsFor,
@@ -32,6 +40,7 @@ import {
   type DraftId,
   type NewDraft,
   type OpenedPack,
+  type PackSource,
 } from "../domain/draft";
 import type {
   AbilityUnavailable,
@@ -47,17 +56,25 @@ import type {
   DraftNotFound,
   DraftNotOpen,
   DraftNotRunning,
+  GraceBudgetInvalid,
   LorePackUnavailable,
   NotAway,
   NotHost,
   NothingToAnswer,
   NothingToPick,
   NotSeated,
+  OwnPacksInvalid,
   PriceUnavailable,
   SeatsInvalid,
   TimerInvalid,
   TooFewPlayers,
 } from "../domain/errors";
+import {
+  passPile as passWinstonTablePile,
+  startWinston,
+  takePile as takeWinstonTablePile,
+  type WinstonActionError,
+} from "../domain/winston";
 import {
   chooseColor as chooseTableColor,
   decideOnCard,
@@ -88,13 +105,19 @@ export type CreateDraftInput = Readonly<{
   maxSeats: number;
   /** null turns the pick timer off. */
   secondsPerPick: number | null;
+  /** Host-set away grace budget in seconds (0 disables grace; default 300). */
+  graceBudgetSeconds?: number;
+  /** When true, pick timer shrinks as fewer cards remain in the pack. */
+  shrinkingTimer?: boolean;
 }> &
   (
     | Readonly<{
-        /** Booster draft (the default) or Sealed (design doc 77). */
+        /** Booster draft (default), Sealed, Rochester, or Winston. */
         style?: Exclude<DraftStyleName, "cube">;
         setCode: SetCode;
         boosterType: string;
+        /** Optional unopened inventory pack ids for the host (BYOP). */
+        packItemIds?: readonly ItemId[];
       }>
     /** A cube draft dealt from one of the host's decks (design doc 77). */
     | Readonly<{ style: "cube"; deckId: number }>
@@ -128,13 +151,16 @@ export type CreateDraftError =
   | PriceUnavailable
   | SeatsInvalid
   | TimerInvalid
+  | GraceBudgetInvalid
+  | OwnPacksInvalid
   | AlreadyInADraft
   | InsufficientFunds;
 export type JoinDraftError =
-  DraftNotFound | DraftNotOpen | DraftFull | AlreadyInADraft | InsufficientFunds;
+  DraftNotFound | DraftNotOpen | DraftFull | AlreadyInADraft | OwnPacksInvalid | InsufficientFunds;
 export type LeaveDraftError = DraftNotFound | NotSeated | DraftNotOpen;
 export type StartDraftError =
-  DraftNotFound | NotHost | DraftNotOpen | TooFewPlayers | BoosterNotDraftable;
+  DraftNotFound | NotHost | DraftNotOpen | TooFewPlayers | BoosterNotDraftable | OwnPacksInvalid;
+export type WinstonPickError = DraftNotFound | NotSeated | WinstonActionError | CardNoLongerOwned;
 export type PickError =
   | DraftNotFound
   | NotSeated
@@ -330,7 +356,24 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     return opened.ok ? ok({ ...rest, addPack: opened.value }) : opened;
   }
 
-  /** Hosts a new draft: the host takes the first seat and pays the entry fee. */
+  function reserveErrorReason(error: ReservePacksError): string {
+    switch (error.kind) {
+      case "ItemNotFound":
+        return "one or more selected packs aren't in your inventory";
+      case "AlreadyOpened":
+        return "one of those packs has already been opened";
+      case "ItemReserved":
+        return "one of those packs is already reserved for another draft";
+      case "NotAPack":
+        return "one of those items isn't a booster pack";
+      case "PackMismatch":
+        return "those packs don't match this draft's set and booster type";
+      default:
+        return assertNever(error);
+    }
+  }
+
+  /** Hosts a new draft: the host takes the first seat and pays the entry fee or reserves packs. */
   async function createDraft(
     actor: Actor,
     input: CreateDraftInput,
@@ -341,6 +384,18 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     // Nobody picks in Sealed, so there's nothing to time.
     const timer = checkTimer(DRAFT_STYLES[style].drafted ? input.secondsPerPick : null);
     if (!timer.ok) return timer;
+    const graceBudget = checkGraceBudget(input.graceBudgetSeconds ?? DEFAULT_GRACE_BUDGET_SECONDS);
+    if (!graceBudget.ok) return graceBudget;
+    const packItemIds = input.style === "cube" ? undefined : input.packItemIds;
+    const neededPacks = DRAFT_STYLES[style].packsPerPlayer;
+    if (packItemIds !== undefined && packItemIds.length !== neededPacks) {
+      return err({
+        kind: "OwnPacksInvalid",
+        reason: `this format needs ${neededPacks} packs`,
+      });
+    }
+    const hostPackSource: PackSource =
+      packItemIds !== undefined ? { kind: "ownPacks", itemIds: packItemIds } : { kind: "entryFee" };
 
     return unitOfWork.run<DraftId, CreateDraftError>(async (services) => {
       const free = await checkNotInADraft(services, actor);
@@ -354,12 +409,31 @@ export function makeDrafts(dependencies: DraftsDependencies) {
         style,
         ...table.value,
         timer: timer.value,
+        graceBudgetSeconds: graceBudget.value,
+        shrinkingTimer: DRAFT_STYLES[style].drafted ? (input.shrinkingTimer ?? false) : false,
+        hostPackSource,
         now,
       });
       const draftId = await services.drafts.create(fresh);
       // An error here rolls back the new draft too.
-      const paid = await chargeFee(services, { ...fresh, id: draftId }, actor, now);
-      if (!paid.ok) return paid;
+      if (hostPackSource.kind === "ownPacks") {
+        if (table.value.setCode === null) {
+          return err({ kind: "OwnPacksInvalid", reason: "cube drafts don't use inventory packs" });
+        }
+        const reserved = await reservePacksForDraft(services, {
+          ownerId: actor.userId,
+          itemIds: hostPackSource.itemIds,
+          setCode: table.value.setCode,
+          boosterType: table.value.boosterType,
+          reservedRef: `draft:${draftId}`,
+        });
+        if (!reserved.ok) {
+          return err({ kind: "OwnPacksInvalid", reason: reserveErrorReason(reserved.error) });
+        }
+      } else {
+        const paid = await chargeFee(services, { ...fresh, id: draftId }, actor, now);
+        if (!paid.ok) return paid;
+      }
       return ok(draftId);
     });
   }
@@ -412,21 +486,52 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     });
   }
 
-  async function joinDraft(actor: Actor, draftId: DraftId): Promise<Result<void, JoinDraftError>> {
+  async function joinDraft(
+    actor: Actor,
+    draftId: DraftId,
+    options: Readonly<{ packItemIds?: readonly ItemId[] }> = {},
+  ): Promise<Result<void, JoinDraftError>> {
     return withDraft<void, JoinDraftError>(draftId, async (services, draft, now) => {
       if (seatOf(draft, actor.userId) !== null) return ok(); // already seated: nothing to do
       const free = await checkNotInADraft(services, actor);
       if (!free.ok) return free;
-      const joined = joinTable(draft, actor.userId, now);
+      let packSource: PackSource = { kind: "entryFee" };
+      if (options.packItemIds !== undefined) {
+        if (draft.cube !== null || draft.setCode === null) {
+          return err({ kind: "OwnPacksInvalid", reason: "cube drafts don't use inventory packs" });
+        }
+        const neededPacks = DRAFT_STYLES[draft.style].packsPerPlayer;
+        if (options.packItemIds.length !== neededPacks) {
+          return err({
+            kind: "OwnPacksInvalid",
+            reason: `this format needs ${neededPacks} packs`,
+          });
+        }
+        packSource = { kind: "ownPacks", itemIds: options.packItemIds };
+      }
+      const joined = joinTable(draft, actor.userId, now, packSource);
       if (!joined.ok) return joined;
-      const paid = await chargeFee(services, draft, actor, now);
-      if (!paid.ok) return paid;
+      if (packSource.kind === "ownPacks" && draft.setCode !== null) {
+        const reserved = await reservePacksForDraft(services, {
+          ownerId: actor.userId,
+          itemIds: packSource.itemIds,
+          setCode: draft.setCode,
+          boosterType: draft.boosterType,
+          reservedRef: `draft:${draft.id}`,
+        });
+        if (!reserved.ok) {
+          return err({ kind: "OwnPacksInvalid", reason: reserveErrorReason(reserved.error) });
+        }
+      } else {
+        const paid = await chargeFee(services, draft, actor, now);
+        if (!paid.ok) return paid;
+      }
       await settle(services, draft, joined.value, now);
       return ok();
     });
   }
 
-  /** Leaves a lobby with a refund. The host leaving closes it and refunds everyone (rule 2). */
+  /** Leaves a lobby with a refund (or released packs). The host leaving closes it for everyone. */
   async function leaveDraft(
     actor: Actor,
     draftId: DraftId,
@@ -444,6 +549,12 @@ export function makeDrafts(dependencies: DraftsDependencies) {
           note: name,
           ref: `draft:${draft.id}`,
           now,
+        });
+      }
+      if (left.value.releasedPackIds.length > 0) {
+        await releasePacksForDraft(services, {
+          itemIds: left.value.releasedPackIds,
+          reservedRef: `draft:${draft.id}`,
         });
       }
       await settle(services, draft, left.value.draft, now);
@@ -467,19 +578,42 @@ export function makeDrafts(dependencies: DraftsDependencies) {
         return ok();
       }
       if (draft.setCode === null) return err({ kind: "BoosterNotDraftable" });
-      const loaded = await loadBooster(services, {
-        setCode: draft.setCode,
-        boosterType: draft.boosterType,
-      });
-      if (loaded === null) return err({ kind: "BoosterNotDraftable" });
+      const orderedSeats = seatsInOrder(draft);
+      const needsStoreBooster = orderedSeats.some((seat) => seat.packSource.kind === "entryFee");
+      const loaded = needsStoreBooster
+        ? await loadBooster(services, { setCode: draft.setCode, boosterType: draft.boosterType })
+        : null;
+      if (needsStoreBooster && loaded === null) return err({ kind: "BoosterNotDraftable" });
       const opened: OpenedPack[][] = [];
       // One row of packs per seat, in the order seats will sit (startTable renumbers them so).
-      for (let seat = 0; seat < seatsInOrder(draft).length; seat += 1) {
+      for (const seat of orderedSeats) {
         const packs: OpenedPack[] = [];
-        for (let round = 1; round <= DRAFT_STYLES[draft.style].packsPerPlayer; round += 1) {
-          const seed = seeds.newSeed();
-          const pack = openPack(loaded.config, loaded.facts, seed);
-          packs.push({ seed, cards: pack.cards });
+        if (seat.packSource.kind === "ownPacks") {
+          for (const itemId of seat.packSource.itemIds) {
+            const seed = seeds.newSeed();
+            const pack = await openPackForDraft(services, {
+              ownerId: seat.userId,
+              itemId,
+              seed,
+              now,
+              reservedRef: `draft:${draft.id}`,
+            });
+            if (!pack.ok) {
+              return pack.error.kind === "BoosterUnavailable"
+                ? err({ kind: "BoosterNotDraftable" })
+                : err({
+                    kind: "OwnPacksInvalid",
+                    reason: "a reserved pack is no longer available",
+                  });
+            }
+            packs.push({ seed, cards: pack.value.cards });
+          }
+        } else if (loaded !== null) {
+          for (let round = 1; round <= DRAFT_STYLES[draft.style].packsPerPlayer; round += 1) {
+            const seed = seeds.newSeed();
+            const pack = openPack(loaded.config, loaded.facts, seed);
+            packs.push({ seed, cards: pack.cards });
+          }
         }
         opened.push(packs);
       }
@@ -492,12 +626,14 @@ export function makeDrafts(dependencies: DraftsDependencies) {
         const card = facts.get(printingId);
         return card !== undefined && isBasicLand(card);
       });
-      const people = seatsInOrder(draft)
-        .filter((seat) => !isBot(seat))
-        .map((seat) => seat.userId);
+      const people = orderedSeats.filter((seat) => !isBot(seat)).map((seat) => seat.userId);
       const dealt = dealBasics(basics, people, seededRng(seeds.newSeed()));
+      const started =
+        draft.style === "winston"
+          ? startWinston(draft, packs, now, seededRng(seeds.newSeed()), dealt)
+          : startTable(draft, packs, now, dealt);
       // Nobody has drafted yet, so no card can be "no longer owned".
-      await save(services, draft, startTable(draft, packs, now, dealt), now);
+      await save(services, draft, started, now);
       return ok();
     });
   }
@@ -771,7 +907,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     });
   }
 
-  /** The host kicks a human player from the lobby, refunding their entry fee. */
+  /** The host kicks a human player from the lobby, refunding their entry fee or releasing packs. */
   async function kickPlayer(
     actor: Actor,
     input: { draftId: DraftId; seatNumber: number },
@@ -789,9 +925,46 @@ export function makeDrafts(dependencies: DraftsDependencies) {
           now,
         });
       }
+      if (kicked.value.releasedPackIds.length > 0) {
+        await releasePacksForDraft(services, {
+          itemIds: kicked.value.releasedPackIds,
+          reservedRef: `draft:${draft.id}`,
+        });
+      }
       await settle(services, draft, kicked.value.draft, now);
       return ok();
     });
+  }
+
+  async function actOnWinston(
+    actor: Actor,
+    draftId: DraftId,
+    step: (draft: Draft, seatNumber: number, now: Date) => Result<Draft, WinstonActionError>,
+  ): Promise<Result<void, WinstonPickError>> {
+    return withDraft<void, WinstonPickError>(draftId, async (services, draft, now) => {
+      const seat = seatOf(draft, actor.userId);
+      if (seat === null) return err({ kind: "NotSeated" });
+      const next = step(draft, seat.seatNumber, now);
+      if (!next.ok) return next;
+      const here = markSeatPresence(next.value, actor.userId, true, now);
+      return save(services, draft, here, now);
+    });
+  }
+
+  /** Winston draft: the active player takes the pile they are looking at. */
+  function takeWinstonPile(
+    actor: Actor,
+    draftId: DraftId,
+  ): Promise<Result<void, WinstonPickError>> {
+    return actOnWinston(actor, draftId, takeWinstonTablePile);
+  }
+
+  /** Winston draft: the active player passes the current pile (adds a card from stack). */
+  function passWinstonPile(
+    actor: Actor,
+    draftId: DraftId,
+  ): Promise<Result<void, WinstonPickError>> {
+    return actOnWinston(actor, draftId, passWinstonTablePile);
   }
 
   /** The draft as this player may see it (design doc 18, section 4), or null if there's none. */
@@ -811,6 +984,8 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     leaveDraft,
     startDraft,
     makePick,
+    takeWinstonPile,
+    passWinstonPile,
     decideCard,
     chooseColor,
     peekWithSneak,

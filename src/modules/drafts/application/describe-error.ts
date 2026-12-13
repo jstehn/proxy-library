@@ -12,6 +12,7 @@ import type {
   PickForAwayError,
   RemoveBotError,
   StartDraftError,
+  WinstonPickError,
 } from "./drafts";
 
 // What every expected failure of the drafts module says to the player, in one place (ADR 0026).
@@ -29,7 +30,8 @@ export type DraftError =
   | MakeDraftDeckError
   | AddBotError
   | RemoveBotError
-  | KickPlayerError;
+  | KickPlayerError
+  | WinstonPickError;
 
 export function describeDraftError(error: DraftError): string {
   switch (error.kind) {
@@ -63,6 +65,12 @@ export function describeDraftError(error: DraftError): string {
       return `A draft seats ${error.minimum} to ${error.maximum} players.`;
     case "TimerInvalid":
       return `The pick timer must be ${error.minimum} to ${error.maximum} seconds, or off.`;
+    case "GraceBudgetInvalid":
+      return `The grace budget must be ${error.minimum} to ${error.maximum} seconds.`;
+    case "OwnPacksInvalid":
+      return `Can't use your own packs: ${error.reason}.`;
+    case "NotYourTurn":
+      return "It isn't your turn right now.";
     case "BoosterNotDraftable":
       return "That booster can't be drafted.";
     case "PriceUnavailable":

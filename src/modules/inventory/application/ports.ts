@@ -43,6 +43,10 @@ export interface ItemRepository {
   markOpened(item: Item, opening: StoredOpening): Promise<void>;
   /** Saves several items as opened in one batched update + insert. */
   markOpenedMany(records: readonly OpenedItemRecord[]): Promise<void>;
+  /** Marks unopened items as reserved for a draft lobby (`reservedRef = "draft:<id>"`). */
+  markReserved(itemIds: readonly ItemId[], reservedRef: string): Promise<void>;
+  /** Releases reserved items back to unopened when they match `reservedRef`. */
+  releaseReserved(itemIds: readonly ItemId[], reservedRef: string): Promise<void>;
   /** Deletes every item a player has, opened or not, with its opening. Returns how many. */
   removeAllOf(ownerId: UserId): Promise<number>;
 }

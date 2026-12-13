@@ -1,3 +1,4 @@
+import { releasePacksForDraft } from "@/modules/inventory";
 import { receive } from "@/modules/wallet";
 import type { UserId } from "@/shared/kernel";
 import { leaveDraft } from "../domain/draft";
@@ -5,9 +6,9 @@ import type { DraftsServices } from "./ports";
 import { settle } from "./settle";
 
 /**
- * Takes a player out of every lobby they're in, with refunds, inside the caller's transaction (a
- * reset, design doc 12). A lobby they host closes, refunding everyone. A draft that has started
- * keeps their seat: the timer picks for them, so the others can finish.
+ * Takes a player out of every lobby they're in, with refunds and released packs, inside the
+ * caller's transaction (a reset, design doc 12). A lobby they host closes, refunding everyone. A
+ * draft that has started keeps their seat: the timer picks for them, so the others can finish.
  * Returns how many lobbies they left.
  */
 export async function removeFromLobbies(
@@ -30,6 +31,12 @@ export async function removeFromLobbies(
         note: "Draft lobby closed",
         ref: `draft:${draft.id}`,
         now,
+      });
+    }
+    if (left.value.releasedPackIds.length > 0) {
+      await releasePacksForDraft(services, {
+        itemIds: left.value.releasedPackIds,
+        reservedRef: `draft:${draft.id}`,
       });
     }
     await settle(services, draft, left.value.draft, now);

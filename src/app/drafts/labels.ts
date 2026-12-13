@@ -14,6 +14,8 @@ const STYLE_NAMES: Readonly<Record<string, string>> = {
   booster: "draft",
   sealed: "sealed",
   cube: "cube draft",
+  rochester: "Rochester draft",
+  winston: "Winston draft",
 };
 
 /** "draft" or "sealed", as in "Bloomburrow sealed". */
@@ -21,13 +23,24 @@ export function styleLabel(style: string): string {
   return STYLE_NAMES[style] ?? style;
 }
 
-export function timerLabel(secondsPerPick: number | null): string {
+export function timerLabel(secondsPerPick: number | null, shrinking = false): string {
   if (secondsPerPick === null) return "no pick timer";
+  const suffix = shrinking ? " (shrinking)" : "";
   if (secondsPerPick % 60 === 0) {
     const minutes = secondsPerPick / 60;
-    return `${minutes} minute${minutes === 1 ? "" : "s"} a pick`;
+    return `${minutes} minute${minutes === 1 ? "" : "s"} a pick${suffix}`;
   }
-  return `${secondsPerPick} seconds a pick`;
+  return `${secondsPerPick} seconds a pick${suffix}`;
+}
+
+/** Host-set away grace budget as a short label ("no grace", "5m grace", "90s grace"). */
+export function graceBudgetLabel(graceBudgetSeconds: number): string {
+  if (graceBudgetSeconds === 0) return "no grace";
+  if (graceBudgetSeconds % 60 === 0) {
+    const minutes = graceBudgetSeconds / 60;
+    return `${minutes}m grace`;
+  }
+  return `${graceBudgetSeconds}s grace`;
 }
 
 /** Seconds as "1:05" for a countdown. */

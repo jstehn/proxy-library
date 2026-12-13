@@ -1,4 +1,5 @@
 import type { DraftSeen, DraftView, SeatView, SeenCard, YouSeen } from "@/modules/drafts";
+import { CardImage } from "@/ui/mtg/card-image";
 import { AnyTimeActions, ColorPrompt, type Names } from "./conspiracy";
 import { Countdown } from "./countdown";
 import {
@@ -29,6 +30,31 @@ function choiceContext(
   };
 }
 
+function RochesterCards(props: { cards: readonly SeenCard[]; names: Names; muted?: boolean }) {
+  return (
+    <div className={`grid grid-cols-3 gap-2 sm:grid-cols-5 ${props.muted ? "opacity-80" : ""}`}>
+      {props.cards.map((card) => {
+        const printing = props.names.printings.get(card.printingId);
+        return (
+          <div key={refKey(card)} className="flex flex-col gap-1 text-xs">
+            {printing?.hasImage ? (
+              <CardImage
+                src={`/api/images/${printing.id}/normal/front`}
+                alt={printing.name}
+                className="aspect-[5/7] w-full rounded"
+              />
+            ) : (
+              <span className="border-line rounded border p-2">
+                {props.names.printing(card.printingId)}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Drafting(props: {
   view: DraftView;
   seen: DraftSeen;
@@ -50,9 +76,18 @@ export function Drafting(props: {
       <Table view={view} seen={seen} names={names} serverNow={props.serverNow} />
 
       {you === null || mySeat === undefined ? (
-        <p className="text-muted text-sm">
-          You&apos;re watching. Only the players see their packs.
-        </p>
+        seen.rochesterPack !== null ? (
+          <section className="flex flex-col gap-3">
+            <h2 className="font-medium">
+              Rochester center pack · {names.seat(seen.rochesterPack.activeSeat)}&apos;s pick
+            </h2>
+            <RochesterCards cards={seen.rochesterPack.cards} names={names} />
+          </section>
+        ) : (
+          <p className="text-muted text-sm">
+            You&apos;re watching. Only the players see their packs.
+          </p>
+        )
       ) : (
         <section className="flex flex-col gap-3">
           <h2 className="flex flex-wrap items-baseline gap-x-3 font-medium">
@@ -60,7 +95,11 @@ export function Drafting(props: {
               Round {view.round} of {view.packsPerPlayer}, pick {you.pile.length + 1}
             </span>
             <span className="text-muted text-sm font-normal">
-              passing {view.passDirection} {arrow}
+              {view.style === "rochester"
+                ? seen.rochesterPack !== null
+                  ? `Rochester · ${names.seat(seen.rochesterPack.activeSeat)}'s turn`
+                  : "Rochester"
+                : `passing ${view.passDirection} ${arrow}`}
             </span>
             {(you.pack !== null || you.awaiting !== null) && mySeat.deadline !== null && (
               <Countdown
@@ -97,9 +136,19 @@ export function Drafting(props: {
               />
             ))
           ) : you.pack === null ? (
-            <p className="text-muted border-line rounded-md border border-dashed p-6 text-center text-sm">
-              Waiting for {neighbourName(view, mySeat)} to pass you a pack…
-            </p>
+            seen.rochesterPack !== null ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-muted text-sm">
+                  Waiting for {names.seat(seen.rochesterPack.activeSeat)} to pick from the center
+                  pack…
+                </p>
+                <RochesterCards cards={seen.rochesterPack.cards} names={names} muted />
+              </div>
+            ) : (
+              <p className="text-muted border-line rounded-md border border-dashed p-6 text-center text-sm">
+                Waiting for {neighbourName(view, mySeat)} to pass you a pack…
+              </p>
+            )
           ) : you.pack.cards === null ? (
             <RandomPick draftId={view.id} packNumber={you.pack.packNumber} count={you.pack.count} />
           ) : (

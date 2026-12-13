@@ -33,6 +33,8 @@ export const drafts = pgTable(
     status: text("status").notNull(),
     maxSeats: integer("max_seats").notNull(),
     secondsPerPick: integer("seconds_per_pick"), // null: no pick timer
+    graceBudgetSeconds: integer("grace_budget_seconds").notNull().default(300),
+    shrinkingTimer: boolean("shrinking_timer").notNull().default(false),
     entryFeeCents: bigint("entry_fee_cents", { mode: "number" }).notNull(),
     round: integer("round").notNull(),
     sequence: integer("sequence").notNull(), // the next queue position to hand out
@@ -48,6 +50,8 @@ export const drafts = pgTable(
     dealDeadline: timestamptz("deal_deadline"),
     /** A cube draft's card list (CubeList), copied from the host's deck; null otherwise. */
     cube: jsonb("cube"),
+    /** A Winston draft's stack, 3 piles, active seat and current pile index; null otherwise. */
+    winstonState: jsonb("winston_state"),
   },
   (table) => [
     index("drafts_status_idx").on(table.status),
@@ -58,7 +62,10 @@ export const drafts = pgTable(
       "drafts_status_known",
       sql`${table.status} in ('lobby', 'drafting', 'dealing', 'finished', 'cancelled')`,
     ),
-    check("drafts_style_known", sql`${table.style} in ('booster', 'sealed', 'cube')`),
+    check(
+      "drafts_style_known",
+      sql`${table.style} in ('booster', 'sealed', 'cube', 'rochester', 'winston')`,
+    ),
     // One seat is enough for Sealed (design doc 77).
     check("drafts_seats", sql`${table.maxSeats} between 1 and 8`),
     check(
@@ -69,6 +76,7 @@ export const drafts = pgTable(
       "drafts_timer",
       sql`${table.secondsPerPick} is null or ${table.secondsPerPick} between 30 and 300`,
     ),
+    check("drafts_grace_budget", sql`${table.graceBudgetSeconds} between 0 and 1800`),
     check("drafts_fee", sql`${table.entryFeeCents} >= 0`),
   ],
 );
@@ -87,7 +95,8 @@ export const draftSeats = pgTable(
     seatNumber: integer("seat_number").notNull(),
     feePaidCents: bigint("fee_paid_cents", { mode: "number" }).notNull(),
     joinedAt: timestamptz("joined_at").notNull(),
-    packSource: text("pack_source").notNull(), // "entryFee"; "ownPacks" later
+    packSource: text("pack_source").notNull(), // "entryFee" | "ownPacks"
+    packItemIds: jsonb("pack_item_ids"), // number[] when packSource = "ownPacks", else null
     deadline: timestamptz("deadline"),
     deadlinePack: integer("deadline_pack"),
     deadlinePick: integer("deadline_pick"),
@@ -121,7 +130,11 @@ export const draftSeats = pgTable(
     index("draft_seats_user_draft_idx")
       .on(table.userId, table.draftId)
       .where(sql`${table.botNumber} = 0`),
-    check("draft_seats_pack_source_known", sql`${table.packSource} in ('entryFee')`),
+    check("draft_seats_pack_source_known", sql`${table.packSource} in ('entryFee', 'ownPacks')`),
+    check(
+      "draft_seats_own_packs_items",
+      sql`(${table.packSource} = 'ownPacks') = (${table.packItemIds} is not null)`,
+    ),
   ],
 );
 

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PrintingId, SetCode } from "@/modules/catalog";
 import type { DeckId } from "@/modules/decks";
+import { ItemId } from "@/modules/inventory";
 import type { DbExecutor } from "@/shared/db";
 import { Cents, UserId } from "@/shared/kernel";
 import { ColorSchema, FinishSchema } from "@/shared/mtg";
@@ -91,6 +92,12 @@ const DealSchema = z.object({
 });
 
 const DealsSchema = z.object({ current: DealSchema.nullable(), waiting: z.array(DealSchema) });
+const WinstonStateSchema = z.object({
+  stack: z.array(CardRefSchema),
+  piles: z.tuple([z.array(CardRefSchema), z.array(CardRefSchema), z.array(CardRefSchema)]),
+  activeSeat: z.number().int().nonnegative(),
+  currentPileIndex: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+});
 const CubeSchema = z.object({
   deckId: z.number().int(),
   name: z.string(),
@@ -118,13 +125,23 @@ const sameTime = (a: Date | null, b: Date | null) =>
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function seatFromRow(row: SeatRow): Seat {
+  const packSource: Seat["packSource"] =
+    row.packSource === "ownPacks" && row.packItemIds !== null
+      ? {
+          kind: "ownPacks",
+          itemIds: z
+            .array(z.number().int().positive())
+            .parse(row.packItemIds)
+            .map((raw) => ItemId.of(raw)),
+        }
+      : { kind: "entryFee" };
   return {
     userId: UserId.of(row.userId),
     botNumber: row.botNumber === 0 ? null : row.botNumber,
     seatNumber: row.seatNumber,
     feePaid: Cents.of(row.feePaidCents),
     joinedAt: row.joinedAt,
-    packSource: { kind: "entryFee" },
+    packSource,
     deadline: row.deadline,
     deadlinePack: row.deadlinePack,
     deadlinePick: row.deadlinePick,
@@ -142,6 +159,7 @@ function seatColumns(seat: Seat, isActive: boolean) {
     feePaidCents: seat.feePaid,
     joinedAt: seat.joinedAt,
     packSource: seat.packSource.kind,
+    packItemIds: seat.packSource.kind === "ownPacks" ? [...seat.packSource.itemIds] : null,
     deadline: seat.deadline,
     deadlinePack: seat.deadlinePack,
     deadlinePick: seat.deadlinePick,
@@ -267,6 +285,9 @@ export function drizzleDraftRepository(db: DbExecutor): DraftRepository {
         status: draft.status,
         maxSeats: draft.maxSeats,
         secondsPerPick: draft.timer.kind === "on" ? draft.timer.secondsPerPick : null,
+        graceBudgetSeconds: draft.graceBudgetSeconds,
+        shrinkingTimer: draft.shrinkingTimer,
+        winstonState: draft.winstonState,
         entryFeeCents: draft.entryFee,
         round: draft.round,
         sequence: draft.sequence,
@@ -328,6 +349,9 @@ export function drizzleDraftRepository(db: DbExecutor): DraftRepository {
         row.secondsPerPick === null
           ? { kind: "off" }
           : { kind: "on", secondsPerPick: row.secondsPerPick },
+      graceBudgetSeconds: row.graceBudgetSeconds,
+      shrinkingTimer: row.shrinkingTimer,
+      winstonState: row.winstonState === null ? null : WinstonStateSchema.parse(row.winstonState),
       entryFee: Cents.of(row.entryFeeCents),
       round: row.round,
       sequence: row.sequence,
@@ -458,6 +482,7 @@ export function drizzleDraftRepository(db: DbExecutor): DraftRepository {
         watches: after.watches,
         deals: after.deals,
         dealDeadline: after.deals?.current?.deadline ?? null,
+        winstonState: after.winstonState,
       })
       .where(eq(drafts.id, after.id));
     await saveSeats(before, after);

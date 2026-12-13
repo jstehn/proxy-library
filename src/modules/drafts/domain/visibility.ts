@@ -4,6 +4,7 @@ import { sameCard, type CardRef, type Note } from "./abilities";
 import { sneakablePacks } from "./actions";
 import {
   cardAt,
+  cardsLeft,
   currentPack,
   poolOf,
   refOf,
@@ -13,6 +14,7 @@ import {
   type Draft,
   type Reveal,
 } from "./draft";
+import { canPassWinstonPile } from "./winston";
 import { dealWaitsFor } from "./deals";
 import { abilityOfCard, dredgerSeats, faceUpWith, owedColor, type StepContext } from "./steps";
 import type { Finish } from "@/shared/mtg";
@@ -90,11 +92,33 @@ export type DealSeen = Readonly<{
   deadline: Date | null;
 }>;
 
+export type RochesterPackSeen = Readonly<{
+  packNumber: number;
+  activeSeat: number;
+  cards: readonly SeenCard[];
+}>;
+
+export type WinstonSeen = Readonly<{
+  activeSeat: number;
+  stackCount: number;
+  piles: readonly [number, number, number];
+  /** Populated only for the active seat: the pile they are looking at right now. */
+  viewing: Readonly<{
+    pileIndex: 0 | 1 | 2;
+    cards: readonly SeenCard[];
+    canPass: boolean;
+  }> | null;
+}>;
+
 export type DraftSeen = Readonly<{
   seats: readonly SeatSeen[];
   reveals: readonly Reveal[];
   you: YouSeen | null;
   deal: DealSeen | null;
+  /** Center face-up pack in a Rochester draft: visible to everyone. */
+  rochesterPack: RochesterPackSeen | null;
+  /** Winston draft stack/pile counts, plus the active pile's cards for the active seat only. */
+  winston: WinstonSeen | null;
 }>;
 
 function seen(draft: Draft, ref: CardRef): SeenCard | null {
@@ -206,6 +230,50 @@ function dealSeen(draft: Draft, viewer: number | null): DealSeen | null {
   };
 }
 
+function rochesterPackSeen(draft: Draft): RochesterPackSeen | null {
+  if (draft.style !== "rochester" || draft.status !== "drafting") return null;
+  const activePack = draft.packs.find(
+    (pack) => pack.round === draft.round && pack.queuePosition >= 0 && cardsLeft(pack) > 0,
+  );
+  if (activePack === undefined) return null;
+  return {
+    packNumber: activePack.packNumber,
+    activeSeat: activePack.holderSeat,
+    cards: activePack.cards
+      .filter((card) => card.pick === null)
+      .map((card) => seenCard(refOf(activePack, card), card)),
+  };
+}
+
+function winstonSeen(draft: Draft, viewer: number | null): WinstonSeen | null {
+  if (draft.style !== "winston" || draft.status !== "drafting" || draft.winstonState === null) {
+    return null;
+  }
+  const state = draft.winstonState;
+  const piles: readonly [number, number, number] = [
+    state.piles[0].length,
+    state.piles[1].length,
+    state.piles[2].length,
+  ];
+  const viewing =
+    viewer === state.activeSeat
+      ? {
+          pileIndex: state.currentPileIndex,
+          cards: state.piles[state.currentPileIndex].flatMap((ref) => {
+            const card = seen(draft, ref);
+            return card === null ? [] : [card];
+          }),
+          canPass: canPassWinstonPile(state),
+        }
+      : null;
+  return {
+    activeSeat: state.activeSeat,
+    stackCount: state.stack.length,
+    piles,
+    viewing,
+  };
+}
+
 /** The draft as `viewer` may see it (null: someone not seated, watching). */
 export function visibleTo(draft: Draft, viewer: number | null, context: StepContext): DraftSeen {
   const seats = draft.seats.map((seat): SeatSeen => {
@@ -221,8 +289,10 @@ export function visibleTo(draft: Draft, viewer: number | null, context: StepCont
   const reveals = draft.reveals.filter(
     (each) => each.audience === null || each.audience === viewer,
   );
+  const rochesterPack = rochesterPackSeen(draft);
+  const winston = winstonSeen(draft, viewer);
   if (viewer === null || !draft.seats.some((seat) => seat.seatNumber === viewer)) {
-    return { seats, reveals, you: null, deal: dealSeen(draft, null) };
+    return { seats, reveals, you: null, deal: dealSeen(draft, null), rochesterPack, winston };
   }
 
   const seat = seatAt(draft, viewer);
@@ -276,5 +346,7 @@ export function visibleTo(draft: Draft, viewer: number | null, context: StepCont
       options: optionsFor(draft, viewer, context),
     },
     deal: dealSeen(draft, viewer),
+    rochesterPack,
+    winston,
   };
 }
