@@ -16,6 +16,7 @@ const jack = actor("jack");
 const sam = actor("sam");
 const ada = actor("ada", true);
 const deckId = DeckId.of(1);
+const otherDeckId = DeckId.of(2);
 const NOW = "2026-10-03T08:00:00Z";
 
 let repository: ReturnType<typeof inMemoryDeckSharing>;
@@ -31,6 +32,15 @@ beforeEach(() => {
       format: "commander",
       visibility: "private",
       firstSharedAt: null,
+      publicToken: null,
+    },
+    {
+      id: otherDeckId,
+      ownerId: sam.userId,
+      name: "Other",
+      format: "modern",
+      visibility: "shared",
+      firstSharedAt: new Date(NOW),
       publicToken: null,
     },
   ]);
@@ -130,6 +140,81 @@ describe("comments (design doc 21)", () => {
       ok: false,
       error: { kind: "CommentNotFound" },
     });
+  });
+
+  it("supports flat 1-level replies, rejects cross-deck parents, and notifies distinct parent authors", async () => {
+    await sharing.setVisibility(jack, { deckId, visibility: "shared" });
+    const root = await sharing.postComment(sam, { deckId, body: "Needs more ramp" });
+    expect(root).toEqual({ ok: true, value: CommentId.of(1) });
+
+    // Ada replies to Sam on Jack's deck: both Jack (owner) and Sam (parent author) are notified.
+    const eventsBeforeAda = events.recorded.length;
+    const reply = await sharing.postComment(ada, {
+      deckId,
+      body: "Agreed, add Sol Ring",
+      parentCommentId: CommentId.of(1),
+    });
+    expect(reply).toEqual({ ok: true, value: CommentId.of(2) });
+    expect(repository.comments[1]).toMatchObject({ parentCommentId: CommentId.of(1) });
+    expect(events.recorded.slice(eventsBeforeAda).map(({ event }) => event)).toEqual([
+      {
+        kind: "deckComment",
+        actorId: ada.userId,
+        otherId: jack.userId,
+        deckId: 1,
+        deckName: "Beza",
+      },
+      {
+        kind: "deckComment",
+        actorId: ada.userId,
+        otherId: sam.userId,
+        deckId: 1,
+        deckName: "Beza",
+      },
+    ]);
+
+    // Jack replies to Ada's reply: flattened to root (#1), and only Ada is notified (not Jack himself).
+    const eventsBeforeJack = events.recorded.length;
+    const nested = await sharing.postComment(jack, {
+      deckId,
+      body: "Good call!",
+      parentCommentId: CommentId.of(2),
+    });
+    expect(nested).toEqual({ ok: true, value: CommentId.of(3) });
+    expect(repository.comments[2]).toMatchObject({ parentCommentId: CommentId.of(1) });
+    expect(events.recorded.slice(eventsBeforeJack).map(({ event }) => event)).toEqual([
+      {
+        kind: "deckComment",
+        actorId: jack.userId,
+        otherId: ada.userId,
+        deckId: 1,
+        deckName: "Beza",
+      },
+    ]);
+
+    // Soft-deleting the root keeps its stub anchored so replies stay attached.
+    await sharing.deleteComment(sam, CommentId.of(1));
+    expect(repository.comments[0].deletedAt).not.toBeNull();
+    expect(repository.comments[1].parentCommentId).toBe(CommentId.of(1));
+
+    // Cross-deck and missing parents are rejected as CommentNotFound.
+    const otherComment = await sharing.postComment(sam, { deckId: otherDeckId, body: "Other" });
+    expect(otherComment.ok).toBe(true);
+    if (!otherComment.ok) return;
+    expect(
+      await sharing.postComment(sam, {
+        deckId,
+        body: "Cross-deck reply",
+        parentCommentId: otherComment.value,
+      }),
+    ).toEqual({ ok: false, error: { kind: "CommentNotFound" } });
+    expect(
+      await sharing.postComment(sam, {
+        deckId,
+        body: "Missing parent",
+        parentCommentId: CommentId.of(999),
+      }),
+    ).toEqual({ ok: false, error: { kind: "CommentNotFound" } });
   });
 });
 

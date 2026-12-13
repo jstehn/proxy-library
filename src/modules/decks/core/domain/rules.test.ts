@@ -3,6 +3,7 @@ import { UserId } from "@/shared/kernel";
 import { samplePrintingId } from "../testing/fakes";
 import { DeckId, withEntry, type Board, type Deck, type Format } from "./deck";
 import {
+  canBeBrawlCommander,
   canBeCommander,
   copyLimitFor,
   deckProblems,
@@ -21,6 +22,9 @@ const legalEverywhere = {
   vintage: "legal",
   commander: "legal",
   pauper: "legal",
+  historic: "legal",
+  brawl: "legal",
+  oathbreaker: "legal",
 };
 const CARDS: Record<string, CardRules> = {
   brago: {
@@ -73,6 +77,24 @@ const CARDS: Record<string, CardRules> = {
     typeLine: "Legendary Planeswalker",
     text: "Walker can be your commander.",
     colorIdentity: ["R"],
+    legalities: legalEverywhere,
+    isBasicLand: false,
+    hasPowerToughness: false,
+  },
+  plainWalker: {
+    name: "Chandra, Plain Walker",
+    typeLine: "Legendary Planeswalker — Chandra",
+    text: "+1: Deal 1 damage.",
+    colorIdentity: ["R"],
+    legalities: legalEverywhere,
+    isBasicLand: false,
+    hasPowerToughness: false,
+  },
+  blueInstant: {
+    name: "Counterspell",
+    typeLine: "Instant",
+    text: "Counter target spell.",
+    colorIdentity: ["U"],
     legalities: legalEverywhere,
     isBasicLand: false,
     hasPowerToughness: false,
@@ -490,6 +512,7 @@ describe("60-card helpers (design doc 44)", () => {
       "legacy",
       "vintage",
       "pauper",
+      "historic",
     ]);
 
     const fiveBolts = deck("casual", [
@@ -503,5 +526,90 @@ describe("60-card helpers (design doc 44)", () => {
       ["lotus", 2],
     ]);
     expect(legalFormatsForCards(twoLotuses, rules)).toEqual([]);
+  });
+});
+
+describe("historic, brawl, and oathbreaker formats", () => {
+  it("historic enforces 60+ cards, 15 sideboard, 4 copies, and historic legality", () => {
+    const legal = deck("historic", [
+      ["mountain", 56],
+      ["bolt", 4],
+    ]);
+    expect(deckProblems(legal, rules, ownAll)).toEqual([]);
+
+    const illegal = deck("historic", [
+      ["mountain", 59],
+      ["lotus", 1],
+    ]);
+    expect(deckProblems(illegal, rules, ownAll)).toEqual([
+      { kind: "NotLegal", name: "Black Lotus", status: "not_legal" },
+    ]);
+  });
+
+  it("brawl allows any planeswalker as commander, requires 100 exact singleton cards, and enforces color identity", () => {
+    expect(canBeCommander(rules("plainWalker"))).toBe(false);
+    expect(canBeBrawlCommander(rules("plainWalker"))).toBe(true);
+
+    const legal = deck("brawl", [
+      ["plainWalker", 1, "commander"],
+      ["mountain", 98],
+      ["bolt", 1],
+    ]);
+    expect(deckProblems(legal, rules, ownAll)).toEqual([]);
+
+    const wrongCommander = deck("brawl", [
+      ["sorcery", 1, "commander"],
+      ["mountain", 99],
+    ]);
+    expect(kinds(deckProblems(wrongCommander, rules, ownAll))).toContain("CommanderInvalid");
+
+    const offColor = deck("brawl", [
+      ["plainWalker", 1, "commander"],
+      ["mountain", 98],
+      ["blueInstant", 1],
+    ]);
+    expect(deckProblems(offColor, rules, ownAll)).toEqual([
+      { kind: "OutsideColorIdentity", name: "Counterspell" },
+    ]);
+  });
+
+  it("oathbreaker requires 1 planeswalker, 1 instant/sorcery signature spell within its color identity, and 60 exact singleton cards", () => {
+    const legal = deck("oathbreaker", [
+      ["plainWalker", 1, "commander"],
+      ["bolt", 1, "commander"],
+      ["mountain", 58],
+    ]);
+    expect(deckProblems(legal, rules, ownAll)).toEqual([]);
+
+    const missingSpell = deck("oathbreaker", [
+      ["plainWalker", 1, "commander"],
+      ["mountain", 59],
+    ]);
+    expect(deckProblems(missingSpell, rules, ownAll)).toEqual([{ kind: "SignatureSpellMissing" }]);
+
+    const missingWalker = deck("oathbreaker", [
+      ["bolt", 1, "commander"],
+      ["mountain", 59],
+    ]);
+    expect(deckProblems(missingWalker, rules, ownAll)).toEqual([{ kind: "OathbreakerMissing" }]);
+
+    const creatureInZone = deck("oathbreaker", [
+      ["ruby", 1, "commander"],
+      ["bolt", 1, "commander"],
+      ["mountain", 58],
+    ]);
+    expect(kinds(deckProblems(creatureInZone, rules, ownAll))).toEqual([
+      "OathbreakerMissing",
+      "CommanderInvalid",
+    ]);
+
+    const offColorSpell = deck("oathbreaker", [
+      ["plainWalker", 1, "commander"],
+      ["blueInstant", 1, "commander"],
+      ["mountain", 58],
+    ]);
+    expect(deckProblems(offColorSpell, rules, ownAll)).toEqual([
+      { kind: "OutsideColorIdentity", name: "Counterspell" },
+    ]);
   });
 });

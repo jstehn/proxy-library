@@ -13,6 +13,7 @@ import {
   smallint,
   text,
   uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 // Relative imports (not "@/…") because drizzle-kit loads this file outside the app.
 import { players } from "../../../accounts/infrastructure/schema";
@@ -97,7 +98,7 @@ export const decks = pgTable(
     ),
     check(
       "decks_format_known",
-      sql`${table.format} in ('casual', 'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'commander', 'limited')`,
+      sql`${table.format} in ('casual', 'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'pauper', 'historic', 'commander', 'brawl', 'oathbreaker', 'limited')`,
     ),
   ],
 );
@@ -159,6 +160,10 @@ export const deckComments = pgTable(
     deckId: bigint("deck_id", { mode: "number" })
       .notNull()
       .references(() => decks.id, { onDelete: "cascade" }),
+    parentCommentId: bigint("parent_comment_id", { mode: "number" }).references(
+      (): AnyPgColumn => deckComments.id,
+      { onDelete: "set null" },
+    ),
     authorId: text("author_id")
       .notNull()
       .references(() => players.userId),
@@ -169,6 +174,9 @@ export const deckComments = pgTable(
   },
   (table) => [
     index("deck_comments_deck_idx").on(table.deckId, table.createdAt),
+    index("deck_comments_parent_idx")
+      .on(table.deckId, table.parentCommentId)
+      .where(sql`${table.parentCommentId} is not null`),
     // A deleted comment keeps its row, but not its text.
     check(
       "deck_comments_body_length",

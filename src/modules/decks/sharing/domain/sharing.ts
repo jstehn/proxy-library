@@ -1,5 +1,10 @@
 import { err, ok, type Brand, type Result, type UserId } from "@/shared/kernel";
-import type { CommentInvalid, DeckId, Visibility } from "@/modules/decks/core/client";
+import type {
+  CommentInvalid,
+  CommentNotFound,
+  DeckId,
+  Visibility,
+} from "@/modules/decks/core/client";
 
 // Sharing decks with the playgroup, and comments on them (design doc 21, section 3).
 
@@ -27,9 +32,32 @@ export type DeckForSharing = Readonly<{
 export type DeckComment = Readonly<{
   id: CommentId;
   deckId: DeckId;
+  parentCommentId: CommentId | null;
   authorId: UserId;
   deletedAt: Date | null;
 }>;
+
+export type ResolvedReplyParent = Readonly<{
+  parentCommentId: CommentId;
+  parentAuthorId: UserId;
+}>;
+
+/**
+ * Flat 1-level threading: replying to a reply attaches to the same top-level parent so threads
+ * stay one level deep. Rejects missing parents or parents on a different deck.
+ */
+export function resolveReplyParent(
+  deckId: DeckId,
+  parent: Pick<DeckComment, "id" | "deckId" | "parentCommentId" | "authorId"> | null,
+): Result<ResolvedReplyParent, CommentNotFound> {
+  if (parent === null || parent.deckId !== deckId) {
+    return err({ kind: "CommentNotFound" });
+  }
+  return ok({
+    parentCommentId: parent.parentCommentId ?? parent.id,
+    parentAuthorId: parent.authorId,
+  });
+}
 
 export const MAX_COMMENT_LENGTH = 1000;
 

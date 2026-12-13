@@ -8,6 +8,7 @@ import { CommentId, type DeckForSharing } from "../domain/sharing";
 type StoredComment = {
   id: CommentId;
   deckId: DeckId;
+  parentCommentId: CommentId | null;
   authorId: UserId;
   body: string;
   deletedAt: Date | null;

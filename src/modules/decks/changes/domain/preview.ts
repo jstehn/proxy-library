@@ -120,6 +120,10 @@ function problemKey(problem: DeckProblem): string {
       return `NotLegal:${problem.name}:${problem.status}`;
     case "CommanderMissing":
       return "CommanderMissing";
+    case "OathbreakerMissing":
+      return "OathbreakerMissing";
+    case "SignatureSpellMissing":
+      return "SignatureSpellMissing";
     case "TooManyCommanders":
       return `TooManyCommanders:${problem.count}`;
     case "CommanderInvalid":

@@ -193,16 +193,27 @@ export const copyPublicDeckAction = formRedirect(
   },
 );
 
-/** Comments on a deck you can see. */
+/** Comments on a deck you can see, optionally replying to another comment. */
 export const postCommentAction = formRedirect(
-  z.object({ deckId: DeckIdField, body: z.string().default("") }),
-  async ({ actor, capabilities }, { deckId, body }) => {
+  z.object({
+    deckId: DeckIdField,
+    body: z.string().default(""),
+    parentCommentId: z.preprocess(
+      (value) => (value === "" || value === undefined || value === null ? undefined : value),
+      z.coerce.number().int().positive().optional(),
+    ),
+  }),
+  async ({ actor, capabilities }, { deckId, body, parentCommentId }) => {
     const result = await capabilities.deckSharing.postComment(actor, {
       deckId: DeckId.of(deckId),
       body,
+      parentCommentId: parentCommentId === undefined ? null : CommentId.of(parentCommentId),
     });
     if (!result.ok) {
       if (result.error.kind === "DeckNotFound") return DECKS_PATH;
+      if (result.error.kind === "CommentNotFound") {
+        return `${deckPath(deckId, "That comment can't be replied to.")}#comments`;
+      }
       return `${deckPath(deckId, `Write a comment of 1 to ${MAX_COMMENT_LENGTH} characters.`)}#comments`;
     }
     revalidateDeck(deckId);

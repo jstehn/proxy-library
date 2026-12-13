@@ -33,7 +33,10 @@ const FORMAT_NAMES: Readonly<Record<Format, string>> = {
   legacy: "Legacy",
   vintage: "Vintage",
   pauper: "Pauper",
+  historic: "Historic",
   commander: "Commander",
+  brawl: "Brawl",
+  oathbreaker: "Oathbreaker",
   limited: "Limited",
 };
 
