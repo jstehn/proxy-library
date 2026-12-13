@@ -10,6 +10,7 @@ export type DraftFull = Readonly<{ kind: "DraftFull"; maxSeats: number }>;
 export type AlreadyInADraft = Readonly<{ kind: "AlreadyInADraft"; draftId: number }>;
 export type NotSeated = Readonly<{ kind: "NotSeated" }>;
 export type NotHost = Readonly<{ kind: "NotHost" }>;
+export type CannotKickHost = Readonly<{ kind: "CannotKickHost" }>;
 export type TooFewPlayers = Readonly<{ kind: "TooFewPlayers"; minimum: number }>;
 /** The pick names a pack or card that isn't at the front of your queue any more (rule 5). */
 export type StalePick = Readonly<{ kind: "StalePick" }>;
@@ -23,8 +24,6 @@ export type TimerInvalid = Readonly<{ kind: "TimerInvalid"; minimum: number; max
 export type BoosterNotDraftable = Readonly<{ kind: "BoosterNotDraftable" }>;
 /** The store has no price for this booster, so there's no entry fee to charge. */
 export type PriceUnavailable = Readonly<{ kind: "PriceUnavailable" }>;
-/** Bots are a testing tool: only an admin hosting the lobby can add them. */
-export type BotsForAdminsOnly = Readonly<{ kind: "BotsForAdminsOnly" }>;
 export type BotNotFound = Readonly<{ kind: "BotNotFound" }>;
 /** A card drafted at random is waiting for the player's choices about it (Archdemon). */
 export type AwaitingChoices = Readonly<{ kind: "AwaitingChoices" }>;

@@ -6,6 +6,7 @@ import { SubmitButton } from "@/ui/form";
 import { CardPreviewGroup } from "@/app/_components/card-preview-group";
 import { CardTile } from "@/app/_components/card-tile";
 import { makeDraftDeckAction } from "../../actions";
+import { draftReplayPath } from "../../paths";
 import { basicCount, Picks, refKey } from "./pool-view";
 
 export function Finished(props: {
@@ -19,9 +20,14 @@ export function Finished(props: {
   return (
     <div className="flex flex-col gap-6">
       {you === null || seen === null ? (
-        <p className="text-muted text-sm">
-          {view.seats.map((seat) => seat.name).join(", ")} drafted this one.
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-muted text-sm">
+            {view.seats.map((seat) => seat.name).join(", ")} drafted this one.
+          </p>
+          <Link href={draftReplayPath(view.id)} className={buttonClass({ variant: "secondary" })}>
+            Pick-by-pick replay
+          </Link>
+        </div>
       ) : (
         <>
           <section className="border-border-subtle flex flex-wrap items-center gap-3 rounded-lg border p-4">
@@ -46,6 +52,9 @@ export function Finished(props: {
                 <SubmitButton>Make a deck from this draft</SubmitButton>
               </form>
             )}
+            <Link href={draftReplayPath(view.id)} className={buttonClass({ variant: "secondary" })}>
+              Pick-by-pick replay
+            </Link>
           </section>
           <Picks cards={seen.pool} printings={printings} />
           <section className="flex flex-col gap-2">

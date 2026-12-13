@@ -263,6 +263,32 @@ describe("hosting and joining", () => {
     // Bob was already refunded and gone: no second refund.
     expect(await balance(bob)).toBe(5000);
   });
+
+  it("lets the host kick a player from a lobby and refunds their entry fee", async () => {
+    const draftId = await host();
+    await drafts.joinDraft(bob, draftId);
+    const beforeVersion = draftOf(draftId).version;
+    expect(await drafts.kickPlayer(bob, { draftId, seatNumber: 1 })).toEqual({
+      ok: false,
+      error: { kind: "NotHost" },
+    });
+    expect(await drafts.kickPlayer(alice, { draftId, seatNumber: 0 })).toEqual({
+      ok: false,
+      error: { kind: "CannotKickHost" },
+    });
+    expect(await drafts.kickPlayer(alice, { draftId, seatNumber: 1 })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(await balance(bob)).toBe(5000);
+    expect(wallet.services.wallets.entriesFor(bob.userId).at(-1)).toMatchObject({
+      kind: "draft_refund",
+      ref: `draft:${draftId}`,
+      note: "Test Set draft",
+    });
+    expect(draftOf(draftId).seats.map((seat) => seat.userId)).toEqual(["alice"]);
+    expect(notifier.sent.at(-1)).toEqual({ draftId, version: beforeVersion + 1 });
+  });
 });
 
 describe("starting", () => {
@@ -478,39 +504,61 @@ describe("removeFromLobbies (a reset)", () => {
   });
 });
 
-describe("drafting with bots (an admin's test, rule 16)", () => {
-  const admin = actor("alice", true);
-
-  it("lets an admin host fill seats with bots, paying their fees", async () => {
+describe("drafting with bots (rule 16)", () => {
+  it("lets any host (including non-admins) fill seats with bots, paying their fees", async () => {
     const draftId = await host();
     expect(await drafts.addBot(bob, draftId)).toEqual({
       ok: false,
-      error: { kind: "BotsForAdminsOnly" },
+      error: { kind: "NotHost" },
     });
-    expect(await drafts.addBot(admin, draftId)).toEqual({ ok: true, value: undefined });
-    expect(await drafts.addBot(admin, draftId)).toEqual({ ok: true, value: undefined });
+    expect(await drafts.addBot(alice, draftId)).toEqual({ ok: true, value: undefined });
+    expect(await drafts.addBot(alice, draftId)).toEqual({ ok: true, value: undefined });
     expect(await balance(alice)).toBe(5000 - 3 * FEE);
     expect(wallet.services.wallets.entriesFor(alice.userId).at(-1)?.note).toBe(
       "Test Set draft (Bot 2)",
     );
 
-    expect(await drafts.removeBot(admin, { draftId, botNumber: 2 })).toEqual({
+    // Adding a third bot costs FEE, which exceeds Alice's remaining balance (5000 - 3*1647 = 59).
+    expect(await drafts.addBot(alice, draftId)).toMatchObject({
+      ok: false,
+      error: { kind: "InsufficientFunds" },
+    });
+
+    expect(await drafts.removeBot(alice, { draftId, botNumber: 2 })).toEqual({
       ok: true,
       value: undefined,
     });
     expect(await balance(alice)).toBe(5000 - 2 * FEE);
   });
 
-  it("drafts alone to the end: bots pick at once, and their cards go to the admin", async () => {
+  it("lets a non-admin host add and remove bots for free in a cube draft", async () => {
+    const created = await drafts.createDraft(alice, {
+      style: "cube",
+      deckId: 7,
+      maxSeats: 2,
+      secondsPerPick: 90,
+    });
+    if (!created.ok) throw new Error(created.error.kind);
+    const draftId = created.value;
+    expect(await drafts.addBot(alice, draftId)).toEqual({ ok: true, value: undefined });
+    expect(await balance(alice)).toBe(5000);
+    expect(await drafts.removeBot(alice, { draftId, botNumber: 1 })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(await balance(alice)).toBe(5000);
+  });
+
+  it("drafts alone to the end: bots pick at once, and their cards go to the host", async () => {
     const draftId = await host();
-    await drafts.addBot(admin, draftId);
-    await drafts.addBot(admin, draftId);
-    expect((await drafts.startDraft(admin, draftId)).ok).toBe(true);
+    await drafts.addBot(alice, draftId);
+    await drafts.addBot(alice, draftId);
+    expect((await drafts.startDraft(alice, draftId)).ok).toBe(true);
 
     for (let turn = 0; turn < 100 && draftOf(draftId).status === "drafting"; turn += 1) {
       const choice = firstChoice(draftId, alice);
       if (choice === null) throw new Error("the bots should never keep Alice waiting");
-      await drafts.makePick(admin, choice);
+      await drafts.makePick(alice, choice);
     }
     const draft = draftOf(draftId);
     expect(draft.status).toBe("finished");

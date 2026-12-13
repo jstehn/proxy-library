@@ -21,6 +21,7 @@ import {
   dealCube,
   isBot,
   joinDraft as joinTable,
+  kickPlayer as kickLobbyPlayer,
   leaveDraft as leaveTable,
   newDraft,
   removeBot as removeBotSeat,
@@ -37,7 +38,7 @@ import type {
   AlreadyInADraft,
   BoosterNotDraftable,
   BotNotFound,
-  BotsForAdminsOnly,
+  CannotKickHost,
   CardNoLongerOwned,
   CubeNotFound,
   CubeTooSmall,
@@ -154,9 +155,9 @@ export type PickForAwayError =
   DraftNotFound | NotHost | DraftNotRunning | NotAway | NothingToPick | CardNoLongerOwned;
 export type EndDealsError = DraftNotFound | NotHost | DraftNotRunning | CardNoLongerOwned;
 export type MakeDraftDeckError = DraftNotFound | NotSeated | DraftNotFinished | TooManyDecks;
-export type AddBotError =
-  DraftNotFound | BotsForAdminsOnly | NotHost | DraftNotOpen | DraftFull | InsufficientFunds;
+export type AddBotError = DraftNotFound | NotHost | DraftNotOpen | DraftFull | InsufficientFunds;
 export type RemoveBotError = DraftNotFound | NotHost | DraftNotOpen | BotNotFound;
+export type KickPlayerError = DraftNotFound | NotHost | DraftNotOpen | NotSeated | CannotKickHost;
 
 type TimerFailure = Readonly<{
   draftId: DraftId;
@@ -732,12 +733,12 @@ export function makeDrafts(dependencies: DraftsDependencies) {
   }
 
   /**
-   * An admin hosting a lobby adds a bot, paying its entry fee; its picks will go to them
-   * (rule 16). A testing tool: it lets one person try a whole draft.
+   * The host of a lobby adds a bot, paying its entry fee (free for a cube draft); its picks will
+   * go to the host (rule 16).
    */
   async function addBot(actor: Actor, draftId: DraftId): Promise<Result<void, AddBotError>> {
     return withDraft<void, AddBotError>(draftId, async (services, draft, now) => {
-      const added = addBotSeat(draft, actor, now);
+      const added = addBotSeat(draft, actor.userId, now);
       if (!added.ok) return added;
       const bot = added.value.seats[added.value.seats.length - 1];
       const paid = await chargeFee(services, draft, actor, now, ` (Bot ${bot.botNumber})`);
@@ -755,15 +756,40 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     return withDraft<void, RemoveBotError>(input.draftId, async (services, draft, now) => {
       const removed = removeBotSeat(draft, actor.userId, input.botNumber);
       if (!removed.ok) return removed;
-      await receive(services, {
-        userId: removed.value.refund.userId,
-        amount: removed.value.refund.amount,
-        kind: "draft_refund",
-        note: `${await tableName(services, draft)} (Bot ${input.botNumber})`,
-        ref: `draft:${draft.id}`,
-        now,
-      });
+      if (removed.value.refund.amount > 0) {
+        await receive(services, {
+          userId: removed.value.refund.userId,
+          amount: removed.value.refund.amount,
+          kind: "draft_refund",
+          note: `${await tableName(services, draft)} (Bot ${input.botNumber})`,
+          ref: `draft:${draft.id}`,
+          now,
+        });
+      }
       await settle(services, draft, removed.value.draft, now);
+      return ok();
+    });
+  }
+
+  /** The host kicks a human player from the lobby, refunding their entry fee. */
+  async function kickPlayer(
+    actor: Actor,
+    input: { draftId: DraftId; seatNumber: number },
+  ): Promise<Result<void, KickPlayerError>> {
+    return withDraft<void, KickPlayerError>(input.draftId, async (services, draft, now) => {
+      const kicked = kickLobbyPlayer(draft, actor.userId, input.seatNumber);
+      if (!kicked.ok) return kicked;
+      if (kicked.value.refund.amount > 0) {
+        await receive(services, {
+          userId: kicked.value.refund.userId,
+          amount: kicked.value.refund.amount,
+          kind: "draft_refund",
+          note: await tableName(services, draft),
+          ref: `draft:${draft.id}`,
+          now,
+        });
+      }
+      await settle(services, draft, kicked.value.draft, now);
       return ok();
     });
   }
@@ -797,6 +823,7 @@ export function makeDrafts(dependencies: DraftsDependencies) {
     makeDraftDeck,
     addBot,
     removeBot,
+    kickPlayer,
     view,
   };
 }

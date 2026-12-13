@@ -11,6 +11,7 @@ import {
   currentPack,
   dealCube,
   joinDraft,
+  kickPlayer,
   leaveDraft,
   poolOf,
   queueOf,
@@ -105,6 +106,27 @@ describe("the lobby", () => {
     expect(checkCanStart(running, alice)).toEqual({ ok: false, error: { kind: "DraftNotOpen" } });
     expect(joinDraft(running, UserId.of("carol"), at(61)).ok).toBe(false);
     expect(leaveDraft(running, bob)).toEqual({ ok: false, error: { kind: "DraftNotOpen" } });
+  });
+
+  it("lets the host kick a non-host human player with a refund, and rejects invalid targets", () => {
+    const lobby = unwrap(addBot(sampleLobby(["alice", "bob", "carol"]), alice, at(10)));
+    expect(kickPlayer(lobby, bob, 2)).toEqual({ ok: false, error: { kind: "NotHost" } });
+    expect(kickPlayer(lobby, alice, 0)).toEqual({ ok: false, error: { kind: "CannotKickHost" } });
+    // Bot seat (seatNumber 3) and missing seat (seatNumber 99) are not kickable human seats.
+    expect(kickPlayer(lobby, alice, 3)).toEqual({ ok: false, error: { kind: "NotSeated" } });
+    expect(kickPlayer(lobby, alice, 99)).toEqual({ ok: false, error: { kind: "NotSeated" } });
+
+    const kicked = unwrap(kickPlayer(lobby, alice, 1));
+    expect(kicked.refund).toEqual({ userId: bob, amount: 1647 });
+    expect(kicked.draft.seats.map((seat) => [seat.userId, seat.botNumber])).toEqual([
+      ["alice", null],
+      ["carol", null],
+      ["alice", 1],
+    ]);
+    expect(kicked.draft.version).toBe(lobby.version + 1);
+
+    const running = startDraft(lobby, samplePacks(4, 3), at(60));
+    expect(kickPlayer(running, alice, 1)).toEqual({ ok: false, error: { kind: "DraftNotOpen" } });
   });
 });
 
@@ -245,33 +267,27 @@ describe("any table, any order of picks", () => {
 });
 
 describe("bots (rule 16)", () => {
-  const admin = { userId: alice, isAdmin: true };
-
-  it("only an admin hosting the lobby can add them, while there's room", () => {
+  it("only the host of the lobby can add them, while there's room", () => {
     const lobby = sampleLobby(["alice", "bob"], { maxSeats: 3 });
-    expect(addBot(lobby, { userId: alice, isAdmin: false }, at(5))).toEqual({
-      ok: false,
-      error: { kind: "BotsForAdminsOnly" },
-    });
-    expect(addBot(lobby, { userId: bob, isAdmin: true }, at(5))).toEqual({
+    expect(addBot(lobby, bob, at(5))).toEqual({
       ok: false,
       error: { kind: "NotHost" },
     });
-    const withBot = unwrap(addBot(lobby, admin, at(5)));
+    const withBot = unwrap(addBot(lobby, alice, at(5)));
     expect(withBot.seats.map((seat) => [seat.userId, seat.botNumber])).toEqual([
       ["alice", null],
       ["bob", null],
       ["alice", 1],
     ]);
-    expect(addBot(withBot, admin, at(6))).toMatchObject({
+    expect(addBot(withBot, alice, at(6))).toMatchObject({
       ok: false,
       error: { kind: "DraftFull" },
     });
   });
 
-  it("belong to the admin, but don't count as the admin's own seat", () => {
+  it("belong to the host, but don't count as the host's own seat", () => {
     const lobby = unwrap(
-      addBot(unwrap(addBot(sampleLobby(["alice"]), admin, at(1))), admin, at(2)),
+      addBot(unwrap(addBot(sampleLobby(["alice"]), alice, at(1))), alice, at(2)),
     );
     expect(seatOf(lobby, alice)?.botNumber).toBeNull();
     expect(lobby.seats.map((seat) => seat.botNumber)).toEqual([null, 1, 2]);
@@ -279,7 +295,7 @@ describe("bots (rule 16)", () => {
 
   it("can be removed for a refund, and the host closing the lobby refunds them with their own fee", () => {
     const lobby = unwrap(
-      addBot(unwrap(addBot(sampleLobby(["alice", "bob"]), admin, at(1))), admin, at(2)),
+      addBot(unwrap(addBot(sampleLobby(["alice", "bob"]), alice, at(1))), alice, at(2)),
     );
     const removed = unwrap(removeBot(lobby, alice, 1));
     expect(removed.refund).toEqual({ userId: alice, amount: 1647 });
@@ -295,7 +311,7 @@ describe("bots (rule 16)", () => {
   });
 
   it("never get a deadline", () => {
-    const lobby = unwrap(addBot(sampleLobby(["alice"]), admin, at(1)));
+    const lobby = unwrap(addBot(sampleLobby(["alice"]), alice, at(1)));
     const draft = startDraft(lobby, samplePacks(2, 3), at(60));
     expect(draft.seats.map((seat) => seat.deadline)).toEqual([at(150), null]);
   });

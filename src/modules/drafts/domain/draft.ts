@@ -12,7 +12,7 @@ import {
 import { type Finish } from "@/shared/mtg";
 import type {
   BotNotFound,
-  BotsForAdminsOnly,
+  CannotKickHost,
   DraftFull,
   DraftNotOpen,
   NotHost,
@@ -405,16 +405,15 @@ export function leaveDraft(
 }
 
 /**
- * An admin hosting a lobby adds a bot to an empty seat (rule 16). The caller has charged the host
- * `draft.entryFee` for it.
+ * The host of a lobby adds a bot to an empty seat (rule 16). The caller has charged the host
+ * `draft.entryFee` for it (free for a cube draft).
  */
 export function addBot(
   draft: Draft,
-  actor: Readonly<{ userId: UserId; isAdmin: boolean }>,
+  hostId: UserId,
   now: Date,
-): Result<Draft, BotsForAdminsOnly | NotHost | DraftNotOpen | DraftFull> {
-  if (!actor.isAdmin) return err({ kind: "BotsForAdminsOnly" });
-  if (actor.userId !== draft.hostId) return err({ kind: "NotHost" });
+): Result<Draft, NotHost | DraftNotOpen | DraftFull> {
+  if (hostId !== draft.hostId) return err({ kind: "NotHost" });
   if (draft.status !== "lobby") return err({ kind: "DraftNotOpen" });
   if (draft.seats.length >= draft.maxSeats) {
     return err({ kind: "DraftFull", maxSeats: draft.maxSeats });
@@ -441,6 +440,27 @@ export function removeBot(
       version: draft.version + 1,
     },
     refund: { userId: bot.userId, amount: bot.feePaid },
+  });
+}
+
+/** The host removes a human player from the lobby, refunding their entry fee. */
+export function kickPlayer(
+  draft: Draft,
+  hostId: UserId,
+  targetSeatNumber: number,
+): Result<{ draft: Draft; refund: Refund }, NotHost | DraftNotOpen | NotSeated | CannotKickHost> {
+  if (hostId !== draft.hostId) return err({ kind: "NotHost" });
+  if (draft.status !== "lobby") return err({ kind: "DraftNotOpen" });
+  const target = draft.seats.find((seat) => seat.seatNumber === targetSeatNumber);
+  if (target === undefined || target.botNumber !== null) return err({ kind: "NotSeated" });
+  if (target.userId === draft.hostId) return err({ kind: "CannotKickHost" });
+  return ok({
+    draft: {
+      ...draft,
+      seats: draft.seats.filter((seat) => seat.seatNumber !== target.seatNumber),
+      version: draft.version + 1,
+    },
+    refund: { userId: target.userId, amount: target.feePaid },
   });
 }
 

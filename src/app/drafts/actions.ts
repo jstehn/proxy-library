@@ -264,7 +264,7 @@ export const makeDraftDeckAction = formRedirect(
   FORM_UNREADABLE,
 );
 
-/** An admin hosting a lobby adds a bot, paying its entry fee (a testing tool). */
+/** The host of a lobby adds a bot, paying its entry fee (free for a cube draft). */
 export const addBotAction = formRedirect(
   DraftForm,
   async ({ actor, capabilities }, { draftId }) => {
@@ -280,6 +280,18 @@ export const removeBotAction = formRedirect(
   z.object({ draftId: DraftIdField, botNumber: z.coerce.number() }),
   async ({ actor, capabilities }, { draftId, botNumber }) => {
     const result = await capabilities.drafts.removeBot(actor, { draftId, botNumber });
+    if (!result.ok) return backTo(draftPath(draftId), result.error);
+    revalidateDraft(draftId);
+    return undefined;
+  },
+  FORM_UNREADABLE,
+);
+
+/** The host kicks a human player from the lobby, refunding their entry fee. */
+export const kickPlayerAction = formRedirect(
+  z.object({ draftId: DraftIdField, seatNumber: z.coerce.number().int().nonnegative() }),
+  async ({ actor, capabilities }, { draftId, seatNumber }) => {
+    const result = await capabilities.drafts.kickPlayer(actor, { draftId, seatNumber });
     if (!result.ok) return backTo(draftPath(draftId), result.error);
     revalidateDraft(draftId);
     return undefined;

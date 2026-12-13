@@ -21,6 +21,7 @@ export function wireDraftCapabilities({ drafts }: Readonly<{ drafts: Drafts }>) 
       "makeDraftDeck",
       "addBot",
       "removeBot",
+      "kickPlayer",
       "peekWithSneak",
       "watchWithInformant",
       "markPresence",
