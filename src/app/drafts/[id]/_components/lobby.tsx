@@ -4,6 +4,7 @@ import { SubmitButton } from "@/ui/form";
 import {
   addBotAction,
   joinDraftAction,
+  kickPlayerAction,
   leaveDraftAction,
   removeBotAction,
   startDraftAction,
@@ -40,6 +41,15 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
                 </button>
               </form>
             )}
+            {seat.botNumber === null && !seat.isHost && view.isHost && (
+              <form action={kickPlayerAction} className="ml-auto">
+                {hidden("draftId", view.id)}
+                {hidden("seatNumber", seat.seatNumber)}
+                <button type="submit" className="text-xs underline">
+                  Kick (refund)
+                </button>
+              </form>
+            )}
           </li>
         ))}
       </ul>
@@ -57,7 +67,9 @@ export function Lobby(props: { view: DraftView; canAddBots: boolean }) {
           <form action={addBotAction}>
             {hidden("draftId", view.id)}
             <SubmitButton tone="secondary" pendingText="Adding…">
-              Add a bot ({Cents.format(view.entryFee)})
+              {view.entryFee > 0
+                ? `Add a bot (${Cents.format(view.entryFee)})`
+                : "Add a bot (free)"}
             </SubmitButton>
           </form>
         )}

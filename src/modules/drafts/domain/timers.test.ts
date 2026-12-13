@@ -136,7 +136,7 @@ describe("runBots (rule 16)", () => {
   it("lets bots pick as soon as a pack reaches them, until a person has to pick", () => {
     let lobby = sampleLobby(["alice"]);
     for (let i = 0; i < 3; i += 1) {
-      const added = addBot(lobby, { userId: alice, isAdmin: true }, at(i + 1));
+      const added = addBot(lobby, alice, at(i + 1));
       if (!added.ok) throw new Error(added.error.kind);
       lobby = added.value;
     }

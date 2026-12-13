@@ -9,6 +9,10 @@ export function draftPath(draftId: number): string {
   return `${DRAFTS_PATH}/${draftId}`;
 }
 
+export function draftReplayPath(draftId: number): string {
+  return `${draftPath(draftId)}/replay`;
+}
+
 /** Just the draft's own page, without refreshing the list or header (for mid-draft picks). */
 export function revalidateDraftOnly(draftId: number): void {
   revalidatePath(draftPath(draftId));

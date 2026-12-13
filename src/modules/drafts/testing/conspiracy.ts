@@ -81,11 +81,7 @@ export function conspiracyTable(
     packs.map((_, index) => `p${index}`).slice(0, packs.length - (options.bots ?? 0));
   let lobby = sampleLobby(players, { timer: options.timer ?? { kind: "off" } });
   for (let bot = 0; bot < (options.bots ?? 0); bot += 1) {
-    const added = addBot(
-      lobby,
-      { userId: UserId.of(players[0]), isAdmin: true },
-      atSecond(10 + bot),
-    );
+    const added = addBot(lobby, UserId.of(players[0]), atSecond(10 + bot));
     if (!added.ok) throw new Error(added.error.kind);
     lobby = added.value;
   }

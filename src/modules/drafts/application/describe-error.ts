@@ -5,6 +5,7 @@ import type {
   CreateDraftError,
   EndDealsError,
   JoinDraftError,
+  KickPlayerError,
   LeaveDraftError,
   MakeDraftDeckError,
   PickError,
@@ -27,7 +28,8 @@ export type DraftError =
   | EndDealsError
   | MakeDraftDeckError
   | AddBotError
-  | RemoveBotError;
+  | RemoveBotError
+  | KickPlayerError;
 
 export function describeDraftError(error: DraftError): string {
   switch (error.kind) {
@@ -47,6 +49,8 @@ export function describeDraftError(error: DraftError): string {
       return "You're not playing in that draft.";
     case "NotHost":
       return "Only the host can do that.";
+    case "CannotKickHost":
+      return "You can't kick yourself from a lobby. Close the lobby instead.";
     case "TooFewPlayers":
       return `This needs at least ${error.minimum} players.`;
     case "StalePick":
@@ -65,8 +69,6 @@ export function describeDraftError(error: DraftError): string {
       return "The store has no price for that booster, so there's no entry fee to charge.";
     case "InsufficientFunds":
       return `You have ${Cents.format(error.balance)}; the entry fee is ${Cents.format(error.required)}.`;
-    case "BotsForAdminsOnly":
-      return "Only an admin hosting the lobby can add bots.";
     case "BotNotFound":
       return "That bot has already left.";
     case "AwaitingChoices":

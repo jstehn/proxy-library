@@ -32,4 +32,5 @@ export type {
 } from "./domain/visibility";
 export type { Reveal } from "./domain/draft";
 export type { DraftSummary, DraftView, SeatView } from "./queries/drafts";
+export type { DraftReplayView, ReplayCardView, ReplayStepView } from "./queries/replay";
 export * as draftQueries from "./queries";

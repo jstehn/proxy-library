@@ -90,7 +90,7 @@ export default async function DraftPage(props: PageProps<"/drafts/[id]">) {
       </header>
       {typeof error === "string" && <Alert tone="error">{error}</Alert>}
 
-      {view.status === "lobby" && <Lobby view={view} canAddBots={actor.isAdmin && view.isHost} />}
+      {view.status === "lobby" && <Lobby view={view} canAddBots={view.isHost} />}
       {view.status === "drafting" && (
         <Drafting
           view={view}
