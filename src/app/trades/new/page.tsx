@@ -1,102 +1,14 @@
 import Link from "next/link";
-import { type PrintingCard } from "@/modules/catalog";
-import { type CollectionRow } from "@/modules/collection";
-import { Cents, UserId } from "@/shared/kernel";
-import { Alert } from "@/ui/form";
-import { draftHref, readDraft, type Draft, type DraftCard } from "../draft";
-import { DraftButton, DraftSync, DraftTextForm, ProposeForm } from "./draft-controls";
+import { UserId } from "@/shared/kernel";
 import { readPage } from "@/server/page-instance";
-import { Card } from "@/ui/card";
+import { Alert } from "@/ui/form";
 import { Page } from "@/ui/page";
-import { EmptyState } from "@/ui/empty-state";
+import { draftHref, readDraft } from "../draft";
+import { TradeBuilder } from "./trade-builder";
 
-// The trade builder (design doc 10, section 9). The draft lives in the URL, so the back button
-// undoes a change and a draft can be bookmarked. The buttons and forms (draft-controls.tsx) read
-// the URL when they're used, never a copy taken when the page was drawn.
-
-const FINISH = { nonfoil: "", foil: " (foil)", etched: " (etched)" };
-
-function cardName(card: DraftCard, cards: Map<string, PrintingCard>): string {
-  return `${cards.get(card.printingId)?.name ?? "Unknown card"}${FINISH[card.finish]}`;
-}
-
-/** One side's search results, each with a link that adds a copy to the draft. */
-function Offerable(props: {
-  rows: readonly CollectionRow[];
-  cards: Map<string, PrintingCard>;
-  draft: Draft;
-  side: "give" | "get";
-}) {
-  const { draft, side } = props;
-  if (props.rows.length === 0) return <EmptyState>No cards match.</EmptyState>;
-  return (
-    <ul className="flex flex-col gap-1 text-sm">
-      {props.rows.map((row) => {
-        const card = { printingId: row.printingId, finish: row.finish };
-        const chosen =
-          draft[side].find(
-            (item) => item.printingId === row.printingId && item.finish === row.finish,
-          )?.quantity ?? 0;
-        const canAdd = chosen < row.quantity;
-        return (
-          <li key={`${row.printingId}/${row.finish}`} className="flex items-center gap-2">
-            <span className="flex-1">
-              {cardName({ ...card, quantity: 1 }, props.cards)}{" "}
-              <span className="text-muted text-xs">
-                has {row.quantity}
-                {row.price !== null && ` · ${Cents.format(Cents.of(row.price))}`}
-              </span>
-            </span>
-            {canAdd && (
-              <DraftButton
-                side={side}
-                card={card}
-                delta={1}
-                label={`Add ${cardName({ ...card, quantity: 1 }, props.cards)}`}
-              >
-                + add
-              </DraftButton>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function Chosen(props: {
-  title: string;
-  cards: Map<string, PrintingCard>;
-  draft: Draft;
-  side: "give" | "get";
-}) {
-  const { draft, side } = props;
-  return (
-    <div className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">{props.title}</h3>
-      {draft[side].length === 0 ? (
-        <EmptyState>No cards yet.</EmptyState>
-      ) : (
-        <ul className="flex flex-col gap-1 text-sm">
-          {draft[side].map((card) => (
-            <li key={`${card.printingId}/${card.finish}`} className="flex items-center gap-2">
-              <span className="w-6 text-right tabular-nums">{card.quantity}</span>
-              <span className="flex-1">{cardName(card, props.cards)}</span>
-              <DraftButton
-                side={side}
-                card={card}
-                delta={-1}
-                label={`One fewer ${cardName(card, props.cards)}`}
-              >
-                −
-              </DraftButton>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+// The trade builder (design doc 10, section 9). Initial data is loaded on the server; card
+// additions, removals, money edits, and collection searches run client-side in `TradeBuilder`
+// while keeping the URL in sync via `history.replaceState`.
 
 export default async function NewTradePage(props: PageProps<"/trades/new">) {
   const { actor, capabilities, reads } = await readPage();
@@ -169,111 +81,14 @@ export default async function NewTradePage(props: PageProps<"/trades/new">) {
       </header>
       {error && <Alert tone="error">{error}</Alert>}
 
-      <div className="flex flex-col gap-6 md:flex-row">
-        {(["give", "get"] as const).map((side) => {
-          const isGive = side === "give";
-          const queryName = isGive ? "mine" : "theirs";
-          return (
-            <Card key={side} as="section" padding="lg" stack className="flex-1">
-              <h2 className="font-medium">
-                {isGive ? "You give" : `${partner.displayName} gives`}
-              </h2>
-              <Chosen title="Cards" cards={cards} draft={draft} side={side} />
-              <DraftTextForm
-                name={isGive ? "giveMoney" : "getMoney"}
-                label={isGive ? "Money you give" : "Money they give"}
-                prefix="Money $"
-                defaultValue={isGive ? draft.giveMoney : draft.getMoney}
-                placeholder="0.00"
-                button="Set"
-              />
-              <DraftTextForm
-                name={queryName}
-                label={isGive ? "Search your cards" : "Search their cards"}
-                defaultValue={isGive ? draft.mine : draft.theirs}
-                placeholder={isGive ? "Search your cards" : `Search ${partner.displayName}'s cards`}
-                button="Search"
-              />
-              <Offerable
-                rows={(isGive ? mine : theirs).rows}
-                cards={cards}
-                draft={draft}
-                side={side}
-              />
-            </Card>
-          );
-        })}
-      </div>
-
-      <DraftSync />
-      <ProposeForm isCounter={draft.replaces !== null} />
-
-      {partnerWishlist !== null && partnerWishlist.lines.length > 0 && (
-        <Card as="section" padding="lg" stack>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-medium">Cards {partner.displayName} wants</h2>
-            <Link
-              href={`/players/${partner.userId}/wishlist`}
-              className="text-muted text-xs underline"
-            >
-              Full wishlist
-            </Link>
-          </div>
-          <ul className="flex flex-col gap-2 text-sm">
-            {partnerWishlist.lines.map((line) => (
-              <li key={line.id} className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">
-                    {line.quantity}× {line.cardName}
-                  </span>
-                  <span className="text-muted text-xs">
-                    {line.setCode && line.collectorNumber
-                      ? `${line.setCode} #${line.collectorNumber}, ${line.finish}`
-                      : line.finish === "cheapest"
-                        ? "any printing"
-                        : `any printing, ${line.finish}`}
-                  </span>
-                </div>
-                {line.note !== "" && <p className="text-muted text-xs">{line.note}</p>}
-                {line.viewerOwned.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {line.viewerOwned.map((copy) => {
-                      const chosen =
-                        draft.give.find(
-                          (item) =>
-                            item.printingId === copy.printingId && item.finish === copy.finish,
-                        )?.quantity ?? 0;
-                      const canAdd = chosen < copy.quantity;
-                      const label = cardName({ ...copy, quantity: 1 }, cards);
-                      return (
-                        <span
-                          key={`${copy.printingId}/${copy.finish}`}
-                          className="flex items-center gap-1.5 text-xs"
-                        >
-                          <span className="text-success-text">
-                            you have {copy.quantity} ({cards.get(copy.printingId)?.setCode ?? ""}
-                            {copy.finish === "nonfoil" ? "" : ` ${copy.finish}`})
-                          </span>
-                          {canAdd && (
-                            <DraftButton
-                              side="give"
-                              card={{ printingId: copy.printingId, finish: copy.finish }}
-                              delta={1}
-                              label={`Add ${label}`}
-                            >
-                              + add
-                            </DraftButton>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <TradeBuilder
+        partner={partner}
+        initialDraft={draft}
+        initialMine={mine.rows}
+        initialTheirs={theirs.rows}
+        partnerWishlist={partnerWishlist}
+        initialCards={Object.fromEntries(cards)}
+      />
     </Page>
   );
 }

@@ -35,5 +35,5 @@ export {
   type WishDetails,
   type WishTarget,
 } from "./domain/wish";
-export type { SharedWishLine } from "./queries/wishlist";
+export type { SharedWishLine, SharedWishlist } from "./queries/wishlist";
 export * as wishlistQueries from "./queries";

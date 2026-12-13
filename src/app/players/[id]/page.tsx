@@ -5,6 +5,7 @@ import { ManaStylesheet } from "@/ui/mtg/mana";
 import { Page } from "@/ui/page";
 import { FriendButtons } from "./_components/friend-buttons";
 import { ProfileAbout } from "./_components/profile-about";
+import { ProfileHistory } from "./_components/profile-history";
 import { ProfileLists } from "./_components/profile-lists";
 import { ProfileShowcase } from "./_components/profile-showcase";
 import { ProfileStats } from "./_components/profile-stats";
@@ -23,11 +24,15 @@ export default async function PlayerProfilePage(props: PageProps<"/players/[id]"
 
   if (profile === null) notFound();
 
-  const isSharingReal = sharedReal.some((p) => p.userId === profile.userId);
-  const showcasePrintings =
+  const isSharingReal = sharedReal.some((player) => player.userId === profile.userId);
+  const [showcasePrintings, history] = await Promise.all([
     profile.showcaseCards.length > 0
-      ? await capabilities.printingDetails(profile.showcaseCards.map((c) => c.printingId))
-      : new Map();
+      ? capabilities.printingDetails(profile.showcaseCards.map((card) => card.printingId))
+      : Promise.resolve(new Map()),
+    profile.stats !== null
+      ? reads.activity.forPlayer(actor, profile.userId)
+      : Promise.resolve(null),
+  ]);
 
   return (
     <Page spacing="roomy">
@@ -50,6 +55,7 @@ export default async function PlayerProfilePage(props: PageProps<"/players/[id]"
       <ProfileAbout profile={profile} />
       <ProfileShowcase profile={profile} printings={showcasePrintings} />
       <ProfileStats profile={profile} />
+      <ProfileHistory items={history} />
       <ProfileLists profile={profile} />
     </Page>
   );

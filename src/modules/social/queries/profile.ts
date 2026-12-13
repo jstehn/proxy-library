@@ -31,6 +31,8 @@ export type ProfileStatsView = Readonly<{
   distinctCards: number;
   packsOpened: number;
   sharedDecks: number;
+  totalSpentCents: number;
+  selfFundedCents: number;
 }>;
 
 export type ProfileWishlistItem = Readonly<{
@@ -174,12 +176,30 @@ export async function playerProfile(
           distinct_cards: number;
           packs_opened: number;
           shared_decks: number;
+          spent_cents: number;
+          self_funded_cents: number;
         }>(sql`
           select
             coalesce((select sum(quantity)::int from collection_cards where user_id = ${target.user_id}), 0) as total_cards,
             coalesce((select count(*)::int from collection_cards where user_id = ${target.user_id}), 0) as distinct_cards,
             coalesce((select count(*)::int from sealed_items where owner_id = ${target.user_id} and content_kind = 'pack' and status = 'opened'), 0) as packs_opened,
-            coalesce((select count(*)::int from decks where owner_id = ${target.user_id} and visibility = 'shared'), 0) as shared_decks
+            coalesce((select count(*)::int from decks where owner_id = ${target.user_id} and visibility = 'shared'), 0) as shared_decks,
+            coalesce((
+              select -sum(le.amount_cents)
+                from wallet_accounts wa
+                join ledger_entries le on le.user_id = wa.user_id
+               where wa.user_id = ${target.user_id}
+                 and le.kind in ('purchase_sealed', 'purchase_single')
+                 and (wa.totals_since is null or le.effective_at > wa.totals_since)
+            ), 0) as spent_cents,
+            coalesce((
+              select sum(le.amount_cents)
+                from wallet_accounts wa
+                join ledger_entries le on le.user_id = wa.user_id
+               where wa.user_id = ${target.user_id}
+                 and le.kind = 'self_fund'
+                 and (wa.totals_since is null or le.effective_at > wa.totals_since)
+            ), 0) as self_funded_cents
         `)
       : Promise.resolve({ rows: [] }),
     showWishlist
@@ -251,6 +271,8 @@ export async function playerProfile(
           distinctCards: Number(statsData.distinct_cards),
           packsOpened: Number(statsData.packs_opened),
           sharedDecks: Number(statsData.shared_decks),
+          totalSpentCents: Number(statsData.spent_cents),
+          selfFundedCents: Number(statsData.self_funded_cents),
         }
       : null;
 
