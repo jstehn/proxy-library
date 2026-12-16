@@ -88,8 +88,8 @@ export function BracketPanel(props: {
       )}
 
       <p className="text-muted text-[10px]">
-        Game Changers come from Wizards&apos; list; land denial and extra turns are read from rules
-        text. {uncheckedText(estimate.unchecked)}
+        Game Changers and permanent fast mana come from Wizards&apos; list; land denial and extra
+        turns are read from rules text. {uncheckedText(estimate.unchecked)}
         {estimate.findings.length > 0 && " Click a reason to mark its cards in the list."}
       </p>
     </section>

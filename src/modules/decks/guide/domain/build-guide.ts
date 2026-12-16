@@ -157,7 +157,7 @@ export type GuideDocument = Readonly<{
   cardAnchors: ReadonlyMap<string, string>;
 }>;
 
-/** Formats an estimated bracket range the same way the deck builder does ("3 (Upgraded)" or "4–5"). */
+/** Formats an estimated bracket range the same way the deck builder does ("3 (Clash)" or "4–5"). */
 export function formatEstimatedBracket(range: BracketRange): string {
   return range.low === range.high
     ? `${range.low} (${BRACKET_NAMES[range.low]})`

@@ -206,6 +206,7 @@ export async function auditDeckView(db: DbExecutor, view: DeckView): Promise<Dec
             floor: estimate.floor,
             overTarget: warning !== null,
             gameChangers: estimate.gameChangers,
+            fastMana: estimate.fastMana,
             twoCardCombos: combos?.length ?? 0,
             reasons: bracketRuleReasons(estimate.findings),
           },

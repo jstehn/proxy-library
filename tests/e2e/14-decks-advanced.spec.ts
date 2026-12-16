@@ -84,7 +84,7 @@ test("the admin aims a Commander deck at a bracket and is warned when it goes ov
     .getByRole("button", { name: "Add to deck" })
     .click();
   await expect(page.getByText("Added 1 Banishing Light (now 1).")).toBeVisible();
-  await expect(bracket.getByText("Bracket 3 · Upgraded")).toBeVisible();
+  await expect(bracket.getByText("Bracket 3 · Clash")).toBeVisible();
   const problems = page.getByRole("region", { name: "Problems" });
   await expect(problems.getByText(/over your target of 2/)).toBeVisible();
   const deckList = page.getByRole("region", { name: "Deck list" });

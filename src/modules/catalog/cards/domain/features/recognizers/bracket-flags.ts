@@ -1,15 +1,41 @@
 // Bracket flags (design doc 31, section 3.1): what about a card matters to Wizards' Commander
-// Brackets. Land denial and extra turns are read from the rules text; Game Changers come from
-// Scryfall's own list, stored on the printing (Wizards changes the list, and the nightly Scryfall
-// pass keeps it current), so they are not a feature of the card's text. Heuristics: they explain an
+// Brackets (updated December 14, 2026). Land denial and extra turns are read from the rules text;
+// Permanent Fast Mana is Wizards' 12-card Game Changer subcategory; the full Game Changers list
+// comes from Scryfall's printing flag (kept current by nightly sync). Heuristics: they explain an
 // estimate, they never decide whether a deck is allowed. Moved from shared/card-search/brackets.ts.
 import { plainText, type BracketFlag } from "@/shared/mtg";
 import type { Recognizer } from "../types";
 
 const rule = (source: string) => new RegExp(source, "i");
 
+/**
+ * Wizards' official "Permanent Fast Mana" Game Changers subcategory (December 14, 2026 update).
+ * Banned in Bracket 3 (Clash), capped at 3 in Bracket 4 (High-Power), unlimited in Bracket 5.
+ */
+export const PERMANENT_FAST_MANA_CARDS = [
+  "Ancient Tomb",
+  "Chrome Mox",
+  "Gaea's Cradle",
+  "Gemstone Caverns",
+  "Grim Monolith",
+  "Lion's Eye Diamond",
+  "Mana Vault",
+  "Mishra's Workshop",
+  "Mox Amber",
+  "Mox Diamond",
+  "Mox Opal",
+  "Serra's Sanctum",
+] as const;
+
+const PERMANENT_FAST_MANA_SET: ReadonlySet<string> = new Set(
+  PERMANENT_FAST_MANA_CARDS.map((name) => name.toLowerCase()),
+);
+
 /** One text rule: the flag and the patterns that find it (reminder text removed). */
-type BracketTextRule = Readonly<{ flag: Exclude<BracketFlag, "gameChanger">; patterns: RegExp[] }>;
+type BracketTextRule = Readonly<{
+  flag: Exclude<BracketFlag, "gameChanger" | "fastMana">;
+  patterns: RegExp[];
+}>;
 
 const BRACKET_TEXT_RULES: readonly BracketTextRule[] = [
   {
@@ -40,14 +66,21 @@ const BRACKET_TEXT_RULES: readonly BracketTextRule[] = [
   },
 ];
 
-/** Text flags only: land denial and extra turns, in BRACKET_FLAGS order. */
+/** Permanent fast mana, land denial, and extra turns, in BRACKET_FLAGS order. */
 export const bracketFlags: Recognizer<"bracketFlags"> = {
   id: "bracket-flags",
   field: "bracketFlags",
   recognize(card) {
+    const flags: Exclude<BracketFlag, "gameChanger">[] = [];
+    if (card.faces.some((face) => PERMANENT_FAST_MANA_SET.has(face.name.toLowerCase()))) {
+      flags.push("fastMana");
+    }
     const texts = card.faces.map((face) => plainText(face.text));
-    return BRACKET_TEXT_RULES.filter((row) =>
-      texts.some((text) => row.patterns.some((pattern) => pattern.test(text))),
-    ).map((row) => row.flag);
+    for (const row of BRACKET_TEXT_RULES) {
+      if (texts.some((text) => row.patterns.some((pattern) => pattern.test(text)))) {
+        flags.push(row.flag);
+      }
+    }
+    return flags;
   },
 };

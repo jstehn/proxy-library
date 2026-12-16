@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 import { BRACKET_FLAGS, type BracketFlag } from "@/shared/mtg";
 import { bracketFlags as recognizer } from "./bracket-flags";
 
-type BracketFacts = Readonly<{ typeLine: string; text: string; isGameChanger: boolean }>;
+type BracketFacts = Readonly<{
+  name: string;
+  typeLine: string;
+  text: string;
+  isGameChanger: boolean;
+}>;
 
-/** A card's flags as a deck line shows them: Scryfall's Game Changer flag, then the text flags. */
+/** A card's flags as a deck line shows them: Scryfall's Game Changer flag, then feature flags. */
 const bracketFlags = (card: BracketFacts): BracketFlag[] => [
   ...(card.isGameChanger ? (["gameChanger"] as const) : []),
   ...recognizer.recognize({
@@ -12,12 +17,12 @@ const bracketFlags = (card: BracketFacts): BracketFlag[] => [
     producedMana: [],
     keywords: [],
     manaValue: 0,
-    faces: [{ name: "Test", typeLine: card.typeLine, text: card.text }],
+    faces: [{ name: card.name, typeLine: card.typeLine, text: card.text }],
   }),
 ];
 
 // Real Oracle text, quoted (design doc 31, invariant 5): matches and near-misses for each rule.
-type Example = Readonly<{ name: string } & BracketFacts>;
+type Example = BracketFacts;
 
 const card = (name: string, typeLine: string, text: string, isGameChanger = false) =>
   ({ name, typeLine, text, isGameChanger }) satisfies Example;
@@ -94,8 +99,23 @@ const EXAMPLES: ReadonlyArray<readonly [Example, readonly BracketFlag[]]> = [
       "Mana Vault doesn't untap during your untap step.\nAt the beginning of your upkeep, you may pay {4}. If you do, untap Mana Vault.\nAt the beginning of your draw step, if Mana Vault is tapped, it deals 1 damage to you.\n{T}: Add {C}{C}{C}.",
       true,
     ),
-    ["gameChanger"],
+    ["gameChanger", "fastMana"],
   ],
+  [
+    card("Ancient Tomb", "Land", "{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.", true),
+    ["gameChanger", "fastMana"],
+  ],
+  [
+    card(
+      "Mox Opal",
+      "Legendary Artifact",
+      "Metalcraft — {T}: Add one mana of any color. Activate only if you control three or more artifacts.",
+      true,
+    ),
+    ["gameChanger", "fastMana"],
+  ],
+  // Near-miss for Permanent Fast Mana: Sol Ring is not on the Game Changers / Permanent Fast Mana list.
+  [card("Sol Ring", "Artifact", "{T}: Add {C}{C}."), []],
   [card("Zuran Orb", "Artifact", "Sacrifice a land: You gain 2 life."), []],
   [
     card(

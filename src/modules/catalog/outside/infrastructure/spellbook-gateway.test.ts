@@ -100,7 +100,7 @@ describe("parseSpellbookVariantsJson", () => {
         produces: ["Infinite creature tokens"],
         bracketTag: "S",
         manaValue: 5,
-        forcesBracket: 3,
+        forcesBracket: 4,
       },
     ]);
   });

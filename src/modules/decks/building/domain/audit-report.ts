@@ -40,6 +40,7 @@ export type DeckAuditReport = Readonly<{
     floor: Bracket;
     overTarget: boolean;
     gameChangers: number;
+    fastMana: number;
     twoCardCombos: number;
     reasons: readonly BracketRuleReason[];
   } | null;

@@ -40,8 +40,8 @@ describe("cutReasonText", () => {
   });
 });
 
-describe("twoCardCombos labels", () => {
-  it("formats early-game and late-game two-card combo findings and unchecked text", () => {
+describe("bracket labels", () => {
+  it("formats two-card combo, fast mana, game changer, land denial, and extra turn findings", () => {
     expect(
       findingText({
         rule: "twoCardCombos",
@@ -49,15 +49,71 @@ describe("twoCardCombos labels", () => {
         count: 1,
         forces: 4,
       }),
-    ).toBe("Two-card combo (early-game: bracket 4)");
+    ).toBe("Two-card combo (bracket 4)");
     expect(
       findingWithCards({
         rule: "twoCardCombos",
         cards: ["Kiki-Jiki", "Zealous Conscripts"],
         count: 1,
-        forces: 3,
+        forces: 4,
       }),
-    ).toBe("Two-card combo (late-game only: bracket 3): Kiki-Jiki + Zealous Conscripts");
+    ).toBe("Two-card combo (bracket 4): Kiki-Jiki + Zealous Conscripts");
+    expect(
+      findingText({
+        rule: "fastMana",
+        cards: ["Ancient Tomb"],
+        count: 1,
+        forces: 4,
+      }),
+    ).toBe("1 permanent fast mana card (banned in bracket 3; up to 3 in bracket 4)");
+    expect(
+      findingText({
+        rule: "fastMana",
+        cards: ["Ancient Tomb", "Chrome Mox", "Mana Vault", "Mox Diamond"],
+        count: 4,
+        forces: 5,
+      }),
+    ).toBe("4 permanent fast mana cards (more than 3: bracket 5)");
+    expect(
+      findingText({
+        rule: "gameChangers",
+        cards: ["A", "B", "C", "D"],
+        count: 4,
+        forces: 4,
+      }),
+    ).toBe("4 Game Changers (4–6: bracket 4)");
+    expect(
+      findingText({
+        rule: "gameChangers",
+        cards: ["A", "B", "C", "D", "E", "F", "G"],
+        count: 7,
+        forces: 5,
+      }),
+    ).toBe("7 Game Changers (more than 6: bracket 5)");
+    expect(
+      findingText({
+        rule: "landDenial",
+        cards: ["Armageddon"],
+        count: 1,
+        forces: 5,
+      }),
+    ).toBe("1 mass land denial card (bracket 5)");
+    expect(
+      findingText({
+        rule: "extraTurns",
+        cards: ["Time Warp"],
+        count: 1,
+        forces: 1,
+      }),
+    ).toBe("1 extra-turn card (at most 1 in brackets 1–3)");
+    expect(
+      findingText({
+        rule: "extraTurns",
+        cards: ["Time Warp", "Nexus of Fate"],
+        count: 2,
+        forces: 4,
+      }),
+    ).toBe("2 extra-turn cards (multiple extra turns: bracket 4)");
     expect(uncheckedText(["intent"])).toBe("Not checked: how you play the deck.");
     expect(uncheckedText(["intent", "combos"])).toBe(
       "Not checked: two-card combos, and how you play the deck.",

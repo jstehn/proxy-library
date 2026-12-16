@@ -112,6 +112,7 @@ export function compactDeckPayload(
               target: bracket.target,
               estimate: bracket.summary,
               gameChangers: bracket.gameChangers,
+              ...(bracket.fastMana > 0 ? { fastMana: bracket.fastMana } : {}),
               ...(bracket.overTarget !== null ? { overTarget: bracket.overTarget } : {}),
               ...(bracket.findings.length > 0
                 ? { findings: bracket.findings.map((finding) => finding.text) }

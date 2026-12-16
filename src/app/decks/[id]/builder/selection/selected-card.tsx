@@ -21,6 +21,7 @@ import { Eyebrow } from "@/ui/eyebrow";
 
 const FLAG_LABELS: Readonly<Record<BracketFlag, string>> = {
   gameChanger: "Game Changer",
+  fastMana: "Permanent fast mana",
   landDenial: "Mass land denial",
   extraTurn: "Extra turn",
 };

@@ -41,13 +41,14 @@ export async function combosForDeck(
     id: row.id,
     cards: [row.cardNameA, row.cardNameB] as const,
     produces: row.produces,
-    forces: (row.forcesBracket >= 4 ? 4 : 3) as Bracket,
+    // As of Wizards' December 14, 2026 update, all two-card combos are disallowed in Brackets 1–3.
+    forces: 4 as Bracket,
   }));
 }
 
 /**
  * Finds cards not yet in the deck that form a Commander Spellbook two-card combo with a card
- * already in the deck, filtered to respect `targetBracket` (Brackets 1–2 allow none).
+ * already in the deck, filtered to respect `targetBracket` (Brackets 1–3 allow none).
  * Returns `Map<candidateOracleId, partnerCardNames[]>`.
  */
 export async function comboPartnersForDeck(
@@ -55,7 +56,7 @@ export async function comboPartnersForDeck(
   playedOracleIds: readonly string[],
   targetBracket: Bracket | null,
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  if (targetBracket !== null && targetBracket <= 2) return new Map();
+  if (targetBracket !== null && targetBracket <= 3) return new Map();
   const unique = Array.from(new Set(playedOracleIds));
   if (unique.length === 0) return new Map();
 

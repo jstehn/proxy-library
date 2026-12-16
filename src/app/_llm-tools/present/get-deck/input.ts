@@ -61,6 +61,7 @@ export function bracketView(report: DeckOverview["bracket"]) {
     range: estimate.range,
     summary: `${estimateLabel(estimate)} (at least, from the cards)`,
     gameChangers: estimate.gameChangers,
+    fastMana: estimate.fastMana,
     findings: estimate.findings.map((finding, idx) => ({
       rule: finding.rule,
       count: finding.count,

@@ -7,15 +7,15 @@ import type { Format } from "./deck";
 import { formatRules } from "./format-rules";
 
 export const BRACKETS = [1, 2, 3, 4, 5] as const;
-/** Wizards' Commander power bands: 1 Exhibition, 2 Core, 3 Upgraded, 4 Optimized, 5 cEDH. */
+/** Wizards' Commander power bands (Dec 2026): 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited. */
 export type Bracket = (typeof BRACKETS)[number];
 
 export const BRACKET_NAMES: Readonly<Record<Bracket, string>> = {
   1: "Exhibition",
-  2: "Core",
-  3: "Upgraded",
-  4: "Optimized",
-  5: "cEDH",
+  2: "Battlecruiser",
+  3: "Clash",
+  4: "High-Power",
+  5: "Unlimited",
 };
 
 export function isBracket(value: number): value is Bracket {
@@ -37,13 +37,16 @@ export type BracketSource = DeckCount &
 
 /**
  * A card's flags: Scryfall's Game Changer flag (Wizards changes the list, so it is read from the
- * printing, not the text), then the flags the catalog's card features found in the text.
+ * printing, not the text), then the flags the catalog's card features found. Every Permanent Fast
+ * Mana card is also a Game Changer, so `fastMana` implies `gameChanger`.
  */
 export function bracketFlagsOf(
   isGameChanger: boolean,
   textFlags: readonly BracketFlag[],
 ): BracketFlag[] {
-  return isGameChanger ? ["gameChanger", ...textFlags] : [...textFlags];
+  const gc = isGameChanger || textFlags.includes("fastMana");
+  const rest = textFlags.filter((flag) => flag !== "gameChanger");
+  return gc ? ["gameChanger", ...rest] : rest;
 }
 
 /** A deck line as the estimate reads it, with its flags worked out by the one rule table. */
@@ -51,11 +54,17 @@ export function bracketLine(line: BracketSource): BracketLine {
   return { name: line.name, quantity: line.quantity, board: line.board, flags: line.bracketFlags };
 }
 
-export const BRACKET_FLAG_RULE_NAMES = ["gameChangers", "landDenial", "extraTurns"] as const;
+export const BRACKET_FLAG_RULE_NAMES = [
+  "gameChangers",
+  "fastMana",
+  "landDenial",
+  "extraTurns",
+] as const;
 export type BracketFlagRule = (typeof BRACKET_FLAG_RULE_NAMES)[number];
 
 export const BRACKET_RULE_NAMES = [
   "gameChangers",
+  "fastMana",
   "landDenial",
   "extraTurns",
   "twoCardCombos",
@@ -84,30 +93,32 @@ export type BracketFinding = Readonly<{
 export type BracketRange = Readonly<{ low: Bracket; high: Bracket }>;
 
 export type BracketEstimate = Readonly<{
-  /** The highest bracket any finding forces, or 1 with none. Never 5 (cEDH is intent). */
+  /** The highest bracket any finding forces, or 1 with none. */
   floor: Bracket;
   /** What the deck could be, given how it's played: floor 1 → 1–2, floor 4 → 4–5. */
   range: BracketRange;
   findings: readonly BracketFinding[];
   gameChangers: number;
+  fastMana: number;
   /** What the estimate can't see. */
   unchecked: readonly ("intent" | "combos")[];
 }>;
 
 /**
- * The rules, as of Wizards' 9 February 2026 update (tutors stopped counting in October 2025).
+ * The rules, as of Wizards' 14 December 2026 update.
  * Each rule maps a number of copies to the lowest bracket it allows; 0 copies never forces one.
  */
 export const BRACKET_RULES: Readonly<
   Record<BracketFlagRule, Readonly<{ flag: BracketFlag; forces: (count: number) => Bracket }>>
 > = {
-  // None in 1–2, up to three in 3, any in 4–5.
-  gameChangers: { flag: "gameChanger", forces: (count) => (count <= 3 ? 3 : 4) },
-  // Mass land denial: only in 4–5.
-  landDenial: { flag: "landDenial", forces: () => 4 },
-  // "Few, never chained" in 1–2; chaining is banned in 3, and three or more cards count as
-  // chaining (design doc 31, decision 4), so those decks are at least 4.
-  extraTurns: { flag: "extraTurn", forces: (count) => (count <= 2 ? 2 : 4) },
+  // None in 1–2, up to 3 in 3 (Clash), up to 6 in 4 (High-Power), 7+ forces 5 (Unlimited).
+  gameChangers: { flag: "gameChanger", forces: (count) => (count <= 3 ? 3 : count <= 6 ? 4 : 5) },
+  // Permanent fast mana (Game Changers subcategory): none in 1–3, up to 3 in 4, 4+ forces 5.
+  fastMana: { flag: "fastMana", forces: (count) => (count <= 3 ? 4 : 5) },
+  // Mass land denial: banned in 1–4, allowed only in 5 (Unlimited).
+  landDenial: { flag: "landDenial", forces: () => 5 },
+  // At most 1 intentional extra-turn card in 1–3; 2+ (multiple extra turns) forces 4.
+  extraTurns: { flag: "extraTurn", forces: (count) => (count <= 1 ? 1 : 4) },
 };
 
 function rangeFor(floor: Bracket): BracketRange {
@@ -148,9 +159,10 @@ export function estimateBracket(
     1,
   );
   const gameChangers = findings.find((finding) => finding.rule === "gameChangers")?.count ?? 0;
+  const fastMana = findings.find((finding) => finding.rule === "fastMana")?.count ?? 0;
   const unchecked: readonly ("intent" | "combos")[] =
     combos !== undefined ? ["intent"] : ["intent", "combos"];
-  return { floor, range: rangeFor(floor), findings, gameChangers, unchecked };
+  return { floor, range: rangeFor(floor), findings, gameChangers, fastMana, unchecked };
 }
 
 /** The cards go over the bracket the owner chose. A warning, never a deck problem. */
@@ -220,15 +232,23 @@ export type BracketRuleReason = Readonly<{
 function thresholdForFinding(finding: BracketFinding): string {
   switch (finding.rule) {
     case "gameChangers":
+      if (finding.count <= 3) {
+        return "1–3 Game Changers allows Bracket 3 (0 for 1–2; 4–6 forces 4; 7+ forces 5)";
+      }
+      if (finding.count <= 6) {
+        return "4–6 Game Changers forces Bracket 4 (7+ forces 5)";
+      }
+      return "7+ Game Changers forces Bracket 5";
+    case "fastMana":
       return finding.count <= 3
-        ? "1–3 Game Changers allows Bracket 3 (0 for 1–2; 4+ forces 4)"
-        : "4+ Game Changers forces Bracket 4";
+        ? "1–3 permanent fast mana cards forces Bracket 4 (0 for 1–3; 4+ forces 5)"
+        : "4+ permanent fast mana cards forces Bracket 5";
     case "landDenial":
-      return "Any mass land denial forces Bracket 4";
+      return "Any mass land denial forces Bracket 5";
     case "extraTurns":
-      return finding.count <= 2
-        ? "1–2 extra-turn spells allows Bracket 2 (3+ forces 4)"
-        : "3+ extra-turn spells forces Bracket 4";
+      return finding.count <= 1
+        ? "1 extra-turn spell allows Brackets 1–3 (2+ forces 4)"
+        : "2+ extra-turn spells forces Bracket 4";
     case "twoCardCombos":
       return `Two-card combo forces Bracket ${finding.forces}`;
   }

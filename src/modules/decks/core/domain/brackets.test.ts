@@ -22,6 +22,11 @@ const line = (
 const gameChangers = (count: number) =>
   Array.from({ length: count }, (_, index) => line(`Game Changer ${index + 1}`, ["gameChanger"]));
 
+const fastManaCards = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    line(`Fast Mana ${index + 1}`, ["gameChanger", "fastMana"]),
+  );
+
 const floorOf = (lines: readonly BracketLine[]) => estimateBracket("commander", lines)?.floor;
 
 const flags = fc.subarray([...BRACKET_FLAGS]);
@@ -47,6 +52,7 @@ describe("estimateBracket", () => {
       range: { low: 1, high: 2 },
       findings: [],
       gameChangers: 0,
+      fastMana: 0,
       unchecked: ["intent", "combos"],
     });
   });
@@ -59,19 +65,32 @@ describe("estimateBracket", () => {
     [1, 3],
     [3, 3],
     [4, 4],
+    [6, 4],
+    [7, 5],
   ])("puts a deck with %i Game Changers at %i or above", (count, floor) => {
     expect(floorOf(gameChangers(count))).toBe(floor);
   });
 
-  it("puts any land denial at 4, with the range 4–5", () => {
-    const estimate = estimateBracket("commander", [line("Blood Moon", ["landDenial"])]);
-    expect(estimate?.floor).toBe(4);
-    expect(estimate?.range).toEqual({ low: 4, high: 5 });
+  it.each([
+    [1, 4],
+    [3, 4],
+    [4, 5],
+  ])("puts a deck with %i permanent fast mana cards at %i or above", (count, floor) => {
+    const estimate = estimateBracket("commander", fastManaCards(count));
+    expect(estimate?.floor).toBe(floor);
+    expect(estimate?.fastMana).toBe(count);
+    expect(estimate?.gameChangers).toBe(count);
   });
 
-  it("allows a few extra turns in 2, and treats three or more as chaining (4)", () => {
-    expect(floorOf([line("Time Warp", ["extraTurn"]), line("Nexus", ["extraTurn"])])).toBe(2);
-    expect(floorOf([line("Time Warp", ["extraTurn"], { quantity: 3 })])).toBe(4);
+  it("puts any land denial at 5 (Unlimited)", () => {
+    const estimate = estimateBracket("commander", [line("Blood Moon", ["landDenial"])]);
+    expect(estimate?.floor).toBe(5);
+    expect(estimate?.range).toEqual({ low: 5, high: 5 });
+  });
+
+  it("allows one extra-turn spell in 1–3, and treats two or more as bracket 4", () => {
+    expect(floorOf([line("Time Warp", ["extraTurn"])])).toBe(1);
+    expect(floorOf([line("Time Warp", ["extraTurn"]), line("Nexus", ["extraTurn"])])).toBe(4);
   });
 
   it("ignores the sideboard and counts the commander (invariant 4)", () => {
@@ -136,13 +155,13 @@ describe("estimateBracket", () => {
     expect(early?.floor).toBe(4);
   });
 
-  it("never lowers the floor when a card is added, and never reaches 5 (invariants 2, 3)", () => {
+  it("never lowers the floor when a card is added, and stays within 1..5 (invariants 2, 3)", () => {
     fc.assert(
       fc.property(fc.array(lineArbitrary, { maxLength: 12 }), lineArbitrary, (lines, added) => {
         const before = floorOf(lines) ?? 1;
         const after = floorOf([...lines, added]) ?? 1;
         expect(after).toBeGreaterThanOrEqual(before);
-        expect(after).toBeLessThan(5);
+        expect(after).toBeLessThanOrEqual(5);
       }),
     );
   });
@@ -186,22 +205,27 @@ describe("bracketWarning", () => {
 describe("fitsTarget", () => {
   const card = (flags: readonly BracketFlag[]) => ({ name: "Candidate", flags });
 
-  it("allows a third Game Changer in bracket 3 but not a fourth", () => {
+  it("allows a third Game Changer in bracket 3, a sixth in bracket 4, and blocks permanent fast mana in bracket 3", () => {
     expect(fitsTarget(gameChangers(2), card(["gameChanger"]), 3)).toBe(true);
     expect(fitsTarget(gameChangers(3), card(["gameChanger"]), 3)).toBe(false);
+    expect(fitsTarget(gameChangers(5), card(["gameChanger"]), 4)).toBe(true);
+    expect(fitsTarget(gameChangers(6), card(["gameChanger"]), 4)).toBe(false);
+    expect(fitsTarget([], card(["gameChanger", "fastMana"]), 3)).toBe(false);
+    expect(fitsTarget(fastManaCards(2), card(["gameChanger", "fastMana"]), 4)).toBe(true);
+    expect(fitsTarget(fastManaCards(3), card(["gameChanger", "fastMana"]), 4)).toBe(false);
   });
 
-  it("allows no Game Changers or land denial in bracket 2, and extra turns up to two", () => {
+  it("allows no Game Changers or fast mana in bracket 2, no land denial in 1–4, and at most one extra turn in 1–3", () => {
     expect(fitsTarget([], card(["gameChanger"]), 2)).toBe(false);
-    expect(fitsTarget([], card(["landDenial"]), 3)).toBe(false);
-    expect(fitsTarget([line("Time Warp", ["extraTurn"])], card(["extraTurn"]), 2)).toBe(true);
-    expect(
-      fitsTarget([line("Time Warp", ["extraTurn"], { quantity: 2 })], card(["extraTurn"]), 3),
-    ).toBe(false);
+    expect(fitsTarget([], card(["landDenial"]), 4)).toBe(false);
+    expect(fitsTarget([], card(["extraTurn"]), 1)).toBe(true);
+    expect(fitsTarget([line("Time Warp", ["extraTurn"])], card(["extraTurn"]), 3)).toBe(false);
   });
 
-  it("leaves nothing out in bracket 4 or 5", () => {
-    expect(fitsTarget(gameChangers(9), card(["gameChanger", "landDenial"]), 4)).toBe(true);
+  it("leaves nothing out in bracket 5 (Unlimited)", () => {
+    expect(fitsTarget(gameChangers(9), card(["gameChanger", "fastMana", "landDenial"]), 5)).toBe(
+      true,
+    );
   });
 
   it("doesn't blame a card for what's already over the target", () => {
@@ -247,10 +271,13 @@ describe("fitsTarget", () => {
 
 describe("flagsOverTarget", () => {
   it("names the flags a card can't have in a deck with this target", () => {
-    expect(flagsOverTarget([], 1)).toEqual(["gameChanger", "landDenial", "extraTurn"]);
-    expect(flagsOverTarget([], 2)).toEqual(["gameChanger", "landDenial"]);
-    expect(flagsOverTarget(gameChangers(3), 3)).toEqual(["gameChanger", "landDenial"]);
-    expect(flagsOverTarget([], 4)).toEqual([]);
+    expect(flagsOverTarget([], 1)).toEqual(["gameChanger", "fastMana", "landDenial"]);
+    expect(flagsOverTarget([], 2)).toEqual(["gameChanger", "fastMana", "landDenial"]);
+    expect(flagsOverTarget(gameChangers(3), 3)).toEqual(["gameChanger", "fastMana", "landDenial"]);
+    expect(flagsOverTarget([], 4)).toEqual(["landDenial"]);
+    expect(flagsOverTarget(fastManaCards(3), 4)).toEqual(["fastMana", "landDenial"]);
+    expect(flagsOverTarget(gameChangers(6), 4)).toEqual(["gameChanger", "landDenial"]);
+    expect(flagsOverTarget([], 5)).toEqual([]);
   });
 
   it("agrees with fitsTarget for cards with several flags", () => {
@@ -283,7 +310,12 @@ describe("bracketRuleReasons", () => {
       bracketFloor: 4,
       count: 4,
     });
-    expect(reasons[0]?.threshold).toContain("4+ Game Changers");
+    expect(reasons[0]?.threshold).toContain("4–6 Game Changers");
+    expect(reasons[1]).toMatchObject({
+      rule: "landDenial",
+      bracketFloor: 5,
+      count: 1,
+    });
     expect(reasons[1]?.summary).toContain("Armageddon");
   });
 });

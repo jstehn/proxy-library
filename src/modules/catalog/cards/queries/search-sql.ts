@@ -771,6 +771,8 @@ function isCondition(value: string, context: SearchContext): SQL {
     case "gamechanger":
     case "gc":
       return sql`p.is_game_changer`;
+    case "fastmana":
+      return hasFeature("bracket_flags", "fastMana");
     case "landdenial":
       return hasFeature("bracket_flags", "landDenial");
     case "extraturn":

@@ -75,12 +75,12 @@ export function problemText(problem: DeckProblem): string {
   }
 }
 
-/** "Bracket 3 · Upgraded" (design doc 31). */
+/** "Bracket 3 · Clash" (design doc 31). */
 function bracketLabel(bracket: Bracket): string {
   return `Bracket ${bracket} · ${BRACKET_NAMES[bracket]}`;
 }
 
-/** The estimate's headline: "Bracket 1–2", "Bracket 3 · Upgraded", "Bracket 4–5". */
+/** The estimate's headline: "Bracket 1–2", "Bracket 3 · Clash", "Bracket 4–5", "Bracket 5 · Unlimited". */
 export function estimateLabel(estimate: BracketEstimate): string {
   const { low, high } = estimate.range;
   return low === high ? bracketLabel(low) : `Bracket ${low}–${high}`;
@@ -92,19 +92,25 @@ const copies = (count: number, one: string, many: string) => `${count} ${count =
 export function findingText(finding: BracketFinding): string {
   switch (finding.rule) {
     case "gameChangers":
-      return finding.forces === 3
-        ? `${copies(finding.count, "Game Changer", "Game Changers")} (up to 3 in bracket 3)`
-        : `${finding.count} Game Changers (more than 3: bracket 4)`;
+      if (finding.forces === 3) {
+        return `${copies(finding.count, "Game Changer", "Game Changers")} (up to 3 in bracket 3)`;
+      }
+      if (finding.forces === 4) {
+        return `${finding.count} Game Changers (4–6: bracket 4)`;
+      }
+      return `${finding.count} Game Changers (more than 6: bracket 5)`;
+    case "fastMana":
+      return finding.forces === 4
+        ? `${copies(finding.count, "permanent fast mana card", "permanent fast mana cards")} (banned in bracket 3; up to 3 in bracket 4)`
+        : `${finding.count} permanent fast mana cards (more than 3: bracket 5)`;
     case "landDenial":
-      return `${copies(finding.count, "mass land denial card", "mass land denial cards")} (bracket 4)`;
+      return `${copies(finding.count, "mass land denial card", "mass land denial cards")} (bracket 5)`;
     case "extraTurns":
-      return finding.forces === 2
-        ? `${copies(finding.count, "extra-turn card", "extra-turn cards")} (a few are fine in bracket 2)`
-        : `${finding.count} extra-turn cards (3 or more is chaining: bracket 4)`;
+      return finding.forces === 1
+        ? `${copies(finding.count, "extra-turn card", "extra-turn cards")} (at most 1 in brackets 1–3)`
+        : `${finding.count} extra-turn cards (multiple extra turns: bracket 4)`;
     case "twoCardCombos":
-      return finding.forces >= 4
-        ? `Two-card combo (early-game: bracket ${finding.forces})`
-        : "Two-card combo (late-game only: bracket 3)";
+      return `Two-card combo (bracket ${finding.forces})`;
     default:
       return assertNever(finding.rule);
   }
@@ -230,6 +236,7 @@ export function cardFitChangeText(netCardRatingGain: number): string {
 /** Bracket flags in words, for a cut's reason. */
 const FLAG_WORDS: Readonly<Record<BracketFlag, string>> = {
   gameChanger: "a Game Changer",
+  fastMana: "permanent fast mana",
   landDenial: "mass land denial",
   extraTurn: "an extra turn",
 };

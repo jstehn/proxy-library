@@ -100,6 +100,6 @@ export type SignalKind = (typeof SIGNAL_KINDS)[number];
 /** The themes a card makes and the themes it uses, for matching a card to the deck it plays in. */
 export type SignalIO = Readonly<{ makes: readonly Theme[]; uses: readonly Theme[] }>;
 
-export const BRACKET_FLAGS = ["gameChanger", "landDenial", "extraTurn"] as const;
+export const BRACKET_FLAGS = ["gameChanger", "fastMana", "landDenial", "extraTurn"] as const;
 /** A reason a card counts against a bracket. A card can have several, or none. */
 export type BracketFlag = (typeof BRACKET_FLAGS)[number];

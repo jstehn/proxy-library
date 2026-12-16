@@ -184,7 +184,7 @@ export const IS_DESCRIPTIONS: Readonly<Record<(typeof IS_GROUPS)[number], string
     "frame era (old, new, modern, future) and frame effects (inverted, nyxtouched, tombstone, colorshifted)",
   kind: "kinds of card (brawler, companion, partner, vanilla, frenchvanilla, bear, modal, party, outlaw, hybrid, phyrexian, etb, reprint, firstprint, reserved, funny, acorn)",
   bracket:
-    "Commander brackets (gamechanger or gc: on Wizards' Game Changer list; landdenial: mass land denial, including Blood Moon and Back to Basics; extraturn: takes an extra turn). -is:gc leaves Game Changers out",
+    "Commander brackets (gamechanger or gc: on Wizards' Game Changer list; fastmana: permanent fast mana Game Changers, banned in bracket 3 and capped at 3 in bracket 4; landdenial: mass land denial, including Blood Moon and Back to Basics; extraturn: takes an extra turn). -is:gc leaves Game Changers out",
   land: "land cycles (fetchable, dual, shockland, fetchland, checkland, fastland, slowland, bondland, painland, filterland, horizonland, tangoland, shadowland, bounceland, scryland, surveilland, gainland, verge, triome, triland, cycleland, storageland, manland, pathway, tapland)",
 };
 
