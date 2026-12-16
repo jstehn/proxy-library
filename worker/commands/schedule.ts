@@ -9,19 +9,24 @@ export { isTransientDatabaseError };
 
 const logger = createLogger("worker.schedule");
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const DEFAULT_DB_PATIENCE_MS = 3 * 60 * 1000;
 const DEFAULT_DB_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
 // Bounded retries when a nightly prices sync fails (5m, 15m, 1h), instead of waiting 24 hours.
 const DEFAULT_NIGHTLY_RETRY_BACKOFF_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
 // Low-priority background batch size so newly enabled sets warm steadily without blocking syncs.
 const WARM_IMAGES_BATCH_LIMIT = 50;
+// Once every enabled printing's image is already cached, wait an hour before re-scanning (a
+// completed sync re-arms warming immediately).
+const DEFAULT_WARM_IMAGES_IDLE_INTERVAL_MS = HOUR_MS;
 
 type ScheduleTiming = Readonly<{
   sleep?: (milliseconds: number) => Promise<void>;
   dbPatienceMs?: number;
   dbBackoffMs?: readonly number[];
   nightlyRetryBackoffMs?: readonly number[];
+  warmImagesIdleIntervalMs?: number;
 }>;
 
 type JobOptions = Readonly<{
@@ -193,7 +198,10 @@ async function syncLoop(
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
   const nightlyRetry = makeNightlyRetryTracker(timing);
+  const warmImagesIdleIntervalMs =
+    timing.warmImagesIdleIntervalMs ?? DEFAULT_WARM_IMAGES_IDLE_INTERVAL_MS;
   let lastPrunedAt = 0;
+  let nextWarmImagesAtMs = 0;
   while (!isStopping()) {
     // A failed sync ends the loop: the worker exits and Docker restarts it, rather than running on
     // without its database pool. Transient DB restarts wait patiently before escalating.
@@ -228,6 +236,8 @@ async function syncLoop(
           kind: result.run.kind,
           status: result.status,
         });
+        // A sync may have enabled sets or added printings, so re-arm image warming right away.
+        nextWarmImagesAtMs = 0;
         if (result.status === "succeeded") {
           resetNightlyRetry(nightlyRetry);
         } else if (result.run.kind === "prices") {
@@ -326,7 +336,7 @@ async function syncLoop(
       if (pruneOutcome === "deferred") continue;
       lastPrunedAt = clock.now().getTime();
     }
-    if (!isStopping()) {
+    if (!isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {
       const warmOutcome = await runJob(
         container,
         "warm-images",
@@ -342,6 +352,8 @@ async function syncLoop(
               skipped: warmed.skipped,
               failed: warmed.failed,
             });
+          } else if (warmed.failed === 0 && !isStopping()) {
+            nextWarmImagesAtMs = clock.now().getTime() + warmImagesIdleIntervalMs;
           }
           return warmed.downloaded > 0;
         },

@@ -368,6 +368,46 @@ describe("schedule", () => {
     expect(captured).toContain("job:warm-images");
   });
 
+  it("backs off image warming once caught up and re-arms after a sync finishes", async () => {
+    let nowMs = Date.parse("2026-12-10T10:00:00Z");
+    let syncTicks = 0;
+    const warmCallTicks: number[] = [];
+
+    const container = fakeContainer({
+      now: () => new Date(nowMs),
+      queueNightlyIfDue: async () => {
+        syncTicks += 1;
+        if (syncTicks > 6) throw new Error("stop test");
+        return false;
+      },
+      runNextQueuedSync: async () => {
+        // Trigger a completed sync on tick 4 to verify warming re-arms immediately.
+        if (syncTicks === 4) {
+          return { run: { id: 1, kind: "prices" }, status: "succeeded", summary: null };
+        }
+        return null;
+      },
+      warmCardImages: async () => {
+        warmCallTicks.push(syncTicks);
+        return { checked: 100, downloaded: 0, skipped: 100, failed: 0 };
+      },
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+    });
+
+    await expect(
+      runSchedule(container, {
+        warmImagesIdleIntervalMs: 60 * 60_000,
+        sleep: async (milliseconds) => {
+          nowMs += milliseconds;
+        },
+      }),
+    ).rejects.toThrow("stop test");
+
+    // Tick 1 warms and finds nothing left -> ticks 2 & 3 skip (still within 1h idle window) ->
+    // tick 4 runs a sync which re-arms warming -> ticks 5 & 6 skip again.
+    expect(warmCallTicks).toEqual([1, 4]);
+  });
+
   it("expires stale trades and sends wishlist price alerts in the sync loop", async () => {
     let syncTicks = 0;
     const recorded: Array<{ label: string; outcome: string }> = [];

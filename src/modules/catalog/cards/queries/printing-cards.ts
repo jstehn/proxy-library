@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { DbExecutor } from "@/shared/db";
+import { latestPricesByFinish, type DbExecutor } from "@/shared/db";
 import { Cents } from "@/shared/kernel";
 import type { CardFace, Finish } from "../domain/types";
 
@@ -56,12 +56,8 @@ export const PRINTING_CARD_COLUMNS = sql`
   p.image_uris is not null as has_image,
   coalesce(jsonb_typeof(p.image_uris->'back') = 'object', false) as has_back_image,
   p.faces, p.artist, p.set_code, p.layout, p.colors, p.produced_mana,
-  -- For each finish, the newest snapshot's price ("distinct on" keeps the first row per finish).
-  (select jsonb_object_agg(latest.finish, latest.usd_cents)
-     from (select distinct on (s.finish) s.finish, s.usd_cents
-             from price_snapshots s
-            where s.printing_id = p.id
-            order by s.finish, s.day desc) latest) as prices`;
+  -- For each finish, the newest snapshot's price.
+  ${latestPricesByFinish("p.id")} as prices`;
 
 export function toPrintingCard(row: PrintingCardRow): PrintingCard {
   return {
