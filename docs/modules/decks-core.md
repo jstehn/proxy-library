@@ -11,8 +11,8 @@ where there is one. A rule is a product rule: changing it is a decision, not a r
 1. **Ownership counts every copy, in every deck (unless strict mode is on).** For each card, the
    copies across a deck's boards may not exceed the copies the player owns in any printing and
    finish. Basic lands are exempt. By default (`strictOwnership = false`), another deck using the
-   same card does not mark it short; contested cards (combined demand across 2+ active decks >
-   owned) are highlighted with `"Used in N decks (own M)"`. When a deck enables **strict ownership**
+   same card does not mark it short, and the deck page doesn't flag it as contested (the badges were
+   removed on 2026-12-13); a selected card still lists the other decks that use it. When a deck enables **strict ownership**
    (`strictOwnership = true`), copies used by other non-archived decks are excluded (`available =
 free`), so contested copies show up as `Short`. (doc 09 §4 rule 1, doc 14, doc 81 §4;
    `ownedCardCheck`, `free-copies.test.ts`, `contested.test.ts`)
@@ -36,9 +36,9 @@ free`), so contested copies show up as `Short`. (doc 09 §4 rule 1, doc 14, doc 
 
 Every difference between formats is one row of `FORMAT_RULES` (`format-rules.ts`); no file compares
 a format's name (lint rule, refactor P10). The offered formats are casual, standard, pioneer,
-modern, legacy, vintage, pauper, commander and limited.
+modern, legacy, vintage, pauper, historic, commander, brawl, oathbreaker and limited.
 
-7. **60-card formats** (standard, pioneer, modern, legacy, vintage, pauper): at least 60 cards in
+7. **60-card formats** (standard, pioneer, modern, legacy, vintage, pauper, historic): at least 60 cards in
    the main deck, sideboard at most 15, at most 4 copies of a card counting main and side together,
    except basic lands and "any number" cards; every card legal, a restricted card limited to 1.
    (doc 09 §4 rule 2, doc 44 §3.2; `rules.test.ts`)
@@ -56,11 +56,19 @@ modern, legacy, vintage, pauper, commander and limited.
     sealed): 40 cards minimum, any number of copies, any card; a conspiracy in the main deck does
     not count toward the size (CR 905.4). (doc 09 §4 rule 4, doc 17 §4; `FORMAT_RULES`,
     `rules.test.ts`)
-11. **Role targets exist for Commander (10 ramp, 10 draw, 8 removal, 3 wipe) and for the 60-card
-    formats (4, 7, 7, 0); Limited has none.** Guides, not rules; see "Role targets (sources)".
+11. **Role targets exist for Commander and Brawl (10 ramp, 10 draw, 8 removal, 3 wipe) and for the
+    60-card formats and Oathbreaker (4, 7, 7, 0); Limited has none.** Guides, not rules; see "Role targets (sources)".
     (doc 19 §13.2, doc 44 §4 rule 1; `FORMAT_RULES`)
 12. **"Which 60-card formats is this legal in"** counts main plus sideboard against each of
-    standard, pioneer, modern, legacy, vintage and pauper. (doc 44 §3.2; `rules.test.ts`)
+    standard, pioneer, modern, legacy, vintage, pauper and historic. (doc 44 §3.2; `rules.test.ts`)
+
+13. **Brawl** (Arena's 100-card kind) follows Commander's rules (8 and 9), except that any planeswalker
+    can also be the commander and brackets don't apply. (Project #42; `canBeBrawlCommander`,
+    `rules.test.ts`, `format-rules.test.ts`)
+14. **Oathbreaker:** exactly 60 cards including one planeswalker (the Oathbreaker) and one instant or
+    sorcery (its Signature Spell) in the command zone; singleton like Commander; every card, the
+    Signature Spell too, inside the Oathbreaker's colour identity and legal. No sideboard limit, no
+    brackets. (Project #42; `rules.test.ts`, `format-rules.test.ts`)
 
 ## Printings
 
@@ -114,8 +122,10 @@ modern, legacy, vintage, pauper, commander and limited.
 
 23. **Playgroup sharing:** only the owner changes visibility; a deck is announced in the feed once,
     the first time it is shared. Comments need a deck the author can see now, are plain text 1-1,000
-    characters, no edits, no replies; the author, the deck's owner or an admin deletes one, once;
-    commenting on another player's deck records one feed event. The feed shows a deck's events only
+    characters, no edits; **replies** go one level deep (a reply to a reply joins the same thread), and a
+    deleted comment keeps its place without its text; the author, the deck's owner or an admin deletes one, once;
+    commenting on another player's deck records one feed event, and a reply records one more for the
+    author replied to, unless that is the replier or the deck's owner. The feed shows a deck's events only
     while it exists and is shared. Viewers get the list as text, not the owner's export or proxy
     pages. (doc 21 §4 and §13; `sharing.test.ts`)
 24. **Cards to get** is, per card (never basic lands), the most any one deck needs minus copies

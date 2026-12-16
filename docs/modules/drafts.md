@@ -1,19 +1,23 @@
 # Drafts
 
-Live booster drafts between players, with an optional pick timer, bots for an admin's testing, and
-Conspiracy cards that change how a draft works; Sealed and cube drafts (doc 77). Code: `src/modules/drafts/`; the 40-card `limited`
+Live booster drafts between players, with an optional pick timer, bots to fill seats, and Conspiracy
+cards that change how a draft works; also Sealed, cube (doc 77), Rochester and Winston drafts, and a
+replay of every finished draft. Code: `src/modules/drafts/`; the 40-card `limited`
 deck rules are in `decks-core.md` (rule 10). Checked against `refactor/main` (2026-11-20) by the
-tests named in brackets.
+tests named in brackets; rules 1, 2, 8, 9, 11 and 18-21 against `main` on 2026-12-15 (Project #43).
 
 ## The table
 
 1. **At most one seat in an unfinished draft per player.** A draft takes 2 to 8 players (Sealed 1 to
-   8); only the host starts or cancels; the host picks a format (`DRAFT_STYLES`: booster draft,
-   Sealed, cube), a booster or a cube deck, a seat count and a timer of 30-300 seconds or off (default
-   90; Sealed has none). (doc 17 §4 rules 1 and 3, §14.2-3, doc 77; `drafts.test.ts`, `draft.test.ts`)
+   8, Winston exactly 2); only the host starts or cancels; the host picks a format (`DRAFT_STYLES`:
+   booster draft, Sealed, cube, Rochester, Winston), a booster or a cube deck, a seat count, a timer of
+   30-300 seconds or off (default 90; Sealed has none), whether it shrinks (rule 8) and the grace
+   budget (rule 9). (doc 17 §4 rules 1 and 3, §14.2-3, doc 77; `drafts.test.ts`, `draft.test.ts`)
 2. **Every seat pays the entry fee:** the style's packs at store price (3 for a draft, 6 for Sealed;
-   see `economy.md` rule 6); a cube draft is free. Leaving a lobby refunds that seat, the host leaving
-   refunds everyone, and once the draft starts there are no refunds. (doc 17 §4 rule 2, doc 77;
+   see `economy.md` rule 6); a cube draft is free, and so is a seat that brings its own packs (rule 20).
+   Leaving a lobby refunds that seat, the host leaving refunds everyone, and the host may kick another
+   player from the lobby, which refunds them too (a bot is removed instead, and the host can't kick
+   themselves). Once the draft starts there are no refunds. (doc 17 §4 rule 2, doc 77;
    `drafts.test.ts`)
 3. **At start seats are renumbered 0..n-1 in join order** and each seat gets its packs, opened with
    fresh seeds. Passing is left in rounds 1 and 3 and right in round 2 (with two players, the same
@@ -37,20 +41,24 @@ tests named in brackets.
 
 8. **With the timer on, a seat's deadline is the pick time after a pack reaches the front of its queue;**
    a seat with no pack has none; off means no deadlines and no automatic picks (the host can pick for
-   an away seat). (doc 17 §4 rule 9; `timers.test.ts`)
-9. **A seat with no heartbeat for 40 seconds is away.** At its deadline an away seat gets 2 minutes of
-   grace while it has used less than 5 minutes of grace in the draft; otherwise (or if present but not
-   picking) the server auto-picks. (doc 17 §4 rule 10, §14.3; `timers.test.ts`, `AWAY_AFTER_SECONDS`)
+   an away seat). With the **shrinking timer** (off by default) the pick time falls with the cards left
+   in the pack: the host's seconds x cards left / 15, at least 10 seconds and never more than the
+   host's number. (doc 17 §4 rule 9; `pickSecondsFor`, `timers.test.ts`)
+9. **A seat with no heartbeat for 40 seconds is away.** At its deadline an away seat gets up to
+   2 minutes of grace at a time, until it has used the draft's grace budget: 5 minutes by default, set by
+   the host from 0 (no grace) to 30 minutes. After that (or if present but not picking) the server
+   auto-picks. (doc 17 §4 rule 10, §14.3; `timers.test.ts`, `AWAY_AFTER_SECONDS`)
 10. **Auto-pick is deterministic:** it ranks by the card's 17Lands GIH WR against its set when the set
     has ratings (500+ games in hand; a cube uses the set each card was most played in), else by rarity
     nudged by price (in a cube, price alone); basics are worth nothing. It commits
     to colours slowly (nothing for three picks, fully by pick 13), keeps a second colour open and penalises
     a third, wants creatures and a smooth curve, and a tie goes to the earliest slot; the same logic
     builds the suggested deck. (doc 17 §4 rule 11, §14.4; `auto-pick.test.ts`)
-11. **Bots are an admin's testing tool:** only an admin hosting a lobby adds them, paying each fee; a bot
-    picks the moment a pack reaches it, never has a deadline, is never away; its picks go to the admin's
-    collection; bots get no deck and a draft with bots posts nothing to the feed. (doc 17 §4 rule 16;
-    `draft.test.ts`, `drafts.test.ts`)
+11. **Any host can fill seats with bots,** paying each one's entry fee (free in a cube draft), refunded if
+    the bot is removed before the start. A bot picks the moment a pack reaches it, never has a deadline,
+    is never away; its picks go to the host's collection (except in a cube draft, rule 16); bots get no
+    deck and a draft with bots posts nothing to the feed. (doc 17 §4 rule 16, which had bots for admins
+    only until 2026-12-13; `draft.test.ts`, `drafts.test.ts`)
 
 ## Finishing
 
@@ -74,6 +82,38 @@ tests named in brackets.
 17. **17Lands gets credit:** whenever bots and auto-pick use 17Lands ratings, the draft page says so at
     the top with a link (ADR 0032).
 
+## Rochester and Winston
+
+18. **Rochester: one pack at a time, face up for everyone.** Three packs a player, as in a booster
+    draft, but only one is open at once, in the middle of the table. Players pick one card each in snake
+    order, starting with the player whose pack it is and turning back at the end (0, 1, 2, 2, 1, 0); when
+    it is empty the next pack opens. The cards left and every pick are public, the exception to rule 7.
+    (`rochesterHolder`, `draft.test.ts`)
+19. **Winston: two players, three piles.** Both players' packs (six in all) are shuffled into one
+    face-down stack, with one card dealt to each of three piles. On a turn a player looks at the piles in
+    order, skipping empty ones. Taking a pile drafts all of it, starts a new one with a card from the
+    stack and ends the turn; passing adds a card from the stack to it and moves on. Passing the last pile
+    drafts the top card of the stack unseen. With the stack empty, the last pile left to look at must be
+    taken. The draft ends when the stack and the piles are empty. Only the player whose turn it is sees
+    the pile they are looking at; pile sizes are public. An auto-pick, or a bot, takes the current
+    pile. (`winston.ts`, `winston.test.ts`, `timers.ts` `actFor`)
+
+## Bringing your own packs
+
+20. **A player may pay with unopened packs** from their inventory instead of the entry fee, in every
+    format but cube: exactly as many as the format opens (3, or 6 for Sealed), all of the draft's set and
+    booster type. They are **reserved** while the lobby waits, so they can't be opened elsewhere;
+    leaving, being kicked, the lobby closing or a reset gives them back unopened, and the start opens
+    them into the draft. Players who pay and players who bring packs can share a table.
+    (`reservePacksForDraft`, `drafts.test.ts`, `inventory.test.ts`; `economy.md` rule 18)
+
+## Replay
+
+21. **A finished draft can be replayed pick by pick,** at `/drafts/[id]/replay`: for every seat, what was
+    in the pack at each pick, what was taken, and whether it was an auto-pick. Any signed-in player may
+    watch it. An unfinished draft has no replay, so hidden cards can't leak. It is worked out from the
+    stored packs and picks; nothing extra is saved. (`reconstructReplay`, `replay.test.ts`)
+
 ## Conspiracy drafts
 
 14. **The draft-matters cards follow CR 905,** built in full to emulate a real draft: the order players
@@ -87,5 +127,6 @@ tests named in brackets.
 
 ## Open decisions (found while writing this page)
 
-- `FREE_BASICS_CAP`, the timer constants and the away threshold are constants, not host settings
-  (doc 17 §14.3); doc 17 does not give the 40-second away threshold, the code does.
+- `FREE_BASICS_CAP`, the 2-minute length of one grace extension and the away threshold are constants,
+  not host settings (doc 17 §14.3; the grace budget became one on 2026-12-13); doc 17 does not give
+  the 40-second away threshold, the code does.

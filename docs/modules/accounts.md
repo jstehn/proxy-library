@@ -45,7 +45,9 @@ Who a player is, how they sign in, what an admin controls, and profiles and frie
     friendship may unfriend; disabled players cannot send or accept and do not appear in the player
     directory. (doc 48-social §4 rules 1-5 and 9; `social.test.ts`)
 11. **Each profile section has a visibility** of everyone, friends or only me. Stats default to
-    everyone and the wishlist to friends. `/players/[username]` is the primary URL and also resolves a
+    everyone and the wishlist to friends. The stats section also shows the player's **total spent** (sealed
+    and singles) and **self-funded** money, both counted from their latest reset, and their **recent
+    activity**, so hiding stats hides those too. `/players/[username]` is the primary URL and also resolves a
     case-insensitive username or a user id. (doc 48-social §13.1-2; `profile.test.ts`)
 
 ## Open decisions

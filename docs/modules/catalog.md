@@ -41,8 +41,10 @@ brackets.
 10. **Politeness.** Requests per second: Scryfall 8, MTGJSON 4, card images 10, WPN pages 1,
     EDHREC 1, Commander Spellbook 1, Comprehensive Rules 1, 17Lands 1, with a descriptive `User-Agent`; the
     Scryfall bulk file is downloaded at most once per Scryfall update and cached on disk; card
-    images are fetched once, when first viewed (owner, 2026-11-20), and then served from disk. (doc 04 §4 rule 10, doc 13 §4 rule 3, doc 45
-    §4 rule 5, ADR 0007; `core.ts` `politeFetch`)
+    images are fetched once and then served from disk: when first viewed (owner, 2026-11-20), or ahead of
+    time by the worker, which **warms** the small images of enabled sets, newest set first, up to 50 per
+    pass with a pause between them (`pnpm worker warm-images [limit]` does it by hand). (doc 04 §4 rule 10, doc 13 §4 rule 3, doc 45
+    §4 rule 5, ADR 0007; `core.ts` `politeFetch`, `warm-images.test.ts`)
 11. **Embeddings** (for semantic search and similarity) are computed by the worker, incrementally:
     only cards with no row or a stale `(model, text version)`. (doc 53 §5 rule 4; `embed.test.ts`)
 12. **Contents MTGJSON lacks can come from our own files** (`data/sealed-contents/<SET>.json`,

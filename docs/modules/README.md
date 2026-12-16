@@ -5,13 +5,14 @@ test or constant that holds it. They replace reading 60-odd design docs in order
 are the record of **why** ([../design/README.md](../design/README.md) lists each with its status);
 when a rule changes, change it here and in the code together.
 
-Every rule was checked against the code on 2026-11-20 (`refactor/main`). Where the code and a doc, or
+Every rule was checked against the code on 2026-11-20 (`refactor/main`); rules added or changed since
+then were checked when they were written. Where the code and a doc, or
 two docs, disagree, the page says so under its "Disagreements" or "Open decisions" heading and does not
 pick a side silently.
 
 | Page                                     | Responsibility (code)                                                                                              | Rules |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----- |
-| [decks-core.md](decks-core.md)           | the deck: boards, formats, ownership, printings, text, headings, sharing, brackets (`decks/core`)                  | 29    |
+| [decks-core.md](decks-core.md)           | the deck: boards, formats, ownership, printings, text, headings, sharing, brackets (`decks/core`)                  | 32    |
 | [decks-scoring.md](decks-scoring.md)     | the one scorer, suggestions, cuts, swaps, replacements, optimizer (`decks/scoring`)                                | 20    |
 | [decks-building.md](decks-building.md)   | browsing, mana base, commanders you can build, draft-a-deck, deck search (`decks/building`)                        | 17    |
 | [decks-play.md](decks-play.md)           | test hands, odds, the cast simulator (`decks/play`)                                                                | 13    |
@@ -21,9 +22,10 @@ pick a side silently.
 | [catalog.md](catalog.md)                 | cards, sets, prices, images and the outside data synced into them (`catalog`)                                      | 17    |
 | [economy.md](economy.md)                 | wallet, prices, store, packs, inventory, opening (`wallet`, `store`, `packs`, `inventory`, `app/inventory/opened`) | 20    |
 | [game-collection.md](game-collection.md) | cards owned in the game, trades, wishlist, reset, activity, exports                                                | 14    |
-| [real-collection.md](real-collection.md) | cards owned for real, kept apart from the game's money                                                             | 9     |
-| [drafts.md](drafts.md)                   | live booster drafts and Conspiracy drafts (`drafts`)                                                               | 14    |
+| [real-collection.md](real-collection.md) | cards owned for real, kept apart from the game's money                                                             | 10    |
+| [drafts.md](drafts.md)                   | live drafts (booster, Sealed, cube, Rochester, Winston, Conspiracy) and replays (`drafts`)                         | 21    |
 | [accounts.md](accounts.md)               | accounts, invites, Authentik sign-in, profiles and friends (`accounts`, `social`)                                  | 11    |
+| [notifications.md](notifications.md)     | webhook messages about trades and wishlist prices (`notifications`)                                                | 7     |
 | [platform.md](platform.md)               | Docker start-up and the PWA                                                                                        | 4     |
 | [diagnostics.md](diagnostics.md)         | grouped server and worker errors, Admin → Diagnostics (`diagnostics`)                                              | 8     |
 

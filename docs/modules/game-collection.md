@@ -15,7 +15,8 @@ cards never touch the game's money (owner answers, 2026-11-19). Checked against 
    `cards.test.ts`)
 2. **Ownership counts by card, not by printing,** for decks: pinning or showing a printing you do not
    own never makes an owned card show as short. (doc 24 §4 rule 5, ADR 0011)
-3. **Serialized cards are ordinary stacks** for now. (doc 07 §13.1, owner review 2026-10-06)
+3. **Serialized cards are ordinary stacks** in the game collection; only the real collection tracks each
+   copy's number (`real-collection.md` rule 6). (doc 07 §13.1, owner review 2026-10-06)
 4. **Exports** are Moxfield CSV, a plain text list with foil markers, and a full CSV with values in
    dollars; values are quoted only when needed and quotes doubled; Moxfield rows say condition "Near
    Mint" and language "English", which the app does not track. (doc 11 §7.4, doc 16 §14.5;
@@ -28,15 +29,21 @@ cards never touch the game's money (owner answers, 2026-11-19). Checked against 
    proposal and the original is closed. (doc 10 §5 rule 1, §12.4; `trade.test.ts`, `trades.test.ts`)
 6. **You cannot trade with yourself or a disabled player;** a stranger sees a trade as not found.
    Only the recipient accepts, declines or counters; only the proposer cancels; a trade is decided once.
-   (doc 10 §5 rules 2 and 6; `trade.test.ts`)
+   A player has at most 10 open proposals of their own, counter-offers included (`TooManyOpenTrades`).
+   (doc 10 §5 rules 2 and 6; `MAX_OPEN_PROPOSALS`, `trade.test.ts`, `trades.test.ts`)
 7. **Nothing is reserved while a proposal waits.** It is checked at proposal (a friendly early check)
    and again inside the acceptance transaction; if either side is short of cards or money the
    acceptance is refused (`NoLongerPossible`, saying who and what), nothing moves and the trade stays
-   proposed. Proposals do not expire. (doc 10 §5 rules 3-4, §12.1 and 3; `trades.test.ts`)
+   proposed. **A proposal expires after 7 days:** from then on nobody can decide it, and the worker marks it
+   `expired`. Proposals made before 2026-12-13 have no expiry. (doc 10 §5 rules 3-4, §12.1 and 3, whose
+   "do not expire" this replaces; `TRADE_EXPIRY_DAYS`, `trade.test.ts`, `trades.test.ts`)
 8. **Acceptance is one transaction:** both wallets are locked in a fixed order (by user id), money moves
    (`trade_out` / `trade_in`, referencing the trade) and then cards (acquisitions with source `trade`).
-   Collections are visible to other players in the trade builder. (doc 10 §5 rule 5, §12.2;
-   `trades.test.ts`)
+   Collections are visible to other players in the trade builder, which keeps the offer in the browser
+   until it is proposed; the server checks it then (rule 7). (doc 10 §5 rule 5, §12.2; `trades.test.ts`,
+   `draft.test.ts`)
+
+Messages outside the app about trades and wishlist prices are in `notifications.md`.
 
 ## Wishlist
 
@@ -50,7 +57,7 @@ cards never touch the game's money (owner answers, 2026-11-19). Checked against 
     shows "You own this". (doc 26 §4 rules 5-8; `wishlist.test.ts`)
 11. **A shared wishlist shows cards, preference, quantity and notes, never the wallet, allowance,
     payday countdown or target and saved prices.** Who may see it is the player's wishlist visibility
-    (everyone, friends or only me; default friends, see `accounts.md` rule 13); the trade builder shows
+    (everyone, friends or only me; default friends, see `accounts.md` rule 11); the trade builder shows
     "Cards {partner} wants" when the partner's visibility allows. (doc 51 §4 rule 3 and §11, doc 48-social
     §13.2; `profile.ts` `canViewSection`, `profile.test.ts`) See the disagreement below.
 

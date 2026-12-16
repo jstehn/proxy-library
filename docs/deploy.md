@@ -35,7 +35,8 @@ downloads Scryfall's card data (about 80 MB) and MTGJSON's files for the current
   update that raises the features version, the next sync recomputes them, or run
   `pnpm worker sync features` now.
 - **Card images** are fetched from Scryfall the first time someone views a card, then served from
-  the `images` volume.
+  the `images` volume. The worker also fetches the small images of enabled sets in the background,
+  50 at a time.
 - **Updating the app:** `git pull && docker compose up -d --build`. Migrations run automatically
   before the new version starts.
 

@@ -6,6 +6,12 @@
 - **Lesson:** no
 - **Module page:** `docs/modules/real-collection.md`, `docs/modules/decks-core.md`
 
+> **Changed since (2026-12-13):** the contested-card badges, tooltips and deck-page summary (item 2
+> below) were built and then removed the same day (`e8b7e2f0`). The `contestedCards` query and the pure
+> functions behind it are still in the code, but no page uses them. Locations, strict ownership and
+> "Wish for the maybeboard" are as described. Current rules: `decks-core.md` rule 1 and
+> `real-collection.md` rule 3.
+
 ## 1. Purpose & scope
 
 This feature adds four cohesive ownership and physical-tracking capabilities across the real collection and deck builder:

@@ -87,8 +87,9 @@ Money is integer cents everywhere (`Cents`).
 
 ## Inventory and opening
 
-18. **Items only move forward** (`unopened -> opened`); opening an opened item, or someone else's, is
-    refused and the row is locked so a double click cannot open twice. A box opens its packs parents
+18. **An opened item stays opened.** An unopened pack may be `reserved` for a draft lobby and go back to
+    `unopened` if its player leaves (`drafts.md` rule 20). Opening an opened item, one reserved for a
+    draft, or someone else's is refused, and the row is locked so a double click cannot open twice. A box opens its packs parents
     first; a bundle unpacks one level into packs, a deck and extras; a variable product picks the same
     option for the same seed; a product that gives nothing stays unopened. (doc 06 §4 rule 5;
     `inventory.test.ts`, `unpack.test.ts`)
