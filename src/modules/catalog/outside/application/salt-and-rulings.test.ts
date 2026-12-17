@@ -44,6 +44,7 @@ describe("makeSaltLookup", () => {
 
     expect(result.errors).toEqual([]);
     expect(fake.cardCalls).toEqual(["blood-moon", "vandalblast"]);
+    expect(cache.upsertBatchCalls).toBe(1);
     expect(result.salts.get("o-sol-ring")?.salt).toBe(0.42);
     expect(result.salts.get("o-blood-moon")?.salt).toBe(2.45);
     expect(result.salts.get("o-vandalblast")?.salt).toBe(1.18);

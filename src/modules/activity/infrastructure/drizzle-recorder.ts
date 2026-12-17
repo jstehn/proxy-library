@@ -10,6 +10,15 @@ export function drizzleEventRecorder(db: DbExecutor): EventRecorder {
     const { kind, actorId, ...payload } = event;
     await db.insert(activityEvents).values({ kind, actorId, occurredAt: at, payload });
   }
+  async function recordMany(events: readonly ActivityEvent[], at: Date): Promise<void> {
+    if (events.length === 0) return;
+    await db.insert(activityEvents).values(
+      events.map((event) => {
+        const { kind, actorId, ...payload } = event;
+        return { kind, actorId, occurredAt: at, payload };
+      }),
+    );
+  }
   async function forgetLibraryEvents(actorId: UserId): Promise<number> {
     const deleted = await db
       .delete(activityEvents)
@@ -23,5 +32,5 @@ export function drizzleEventRecorder(db: DbExecutor): EventRecorder {
     return deleted.length;
   }
 
-  return { record, forgetLibraryEvents };
+  return { record, recordMany, forgetLibraryEvents };
 }

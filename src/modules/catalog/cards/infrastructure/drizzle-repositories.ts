@@ -413,5 +413,14 @@ export function drizzleCatalogRepository(db: DbExecutor): CatalogRepository {
         images: row.imageUris as ImageUris,
       }));
     },
+
+    async pruneOldPriceSnapshots(olderThanDay) {
+      const result = await db.execute(sql`
+        delete from price_snapshots
+         where day < ${olderThanDay}::date
+           and extract(isodow from day) <> 1
+      `);
+      return result.rowCount ?? 0;
+    },
   };
 }

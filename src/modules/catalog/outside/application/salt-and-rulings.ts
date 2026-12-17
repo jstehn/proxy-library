@@ -8,6 +8,7 @@ import {
   SALT_CARD_TTL_MS,
   SALT_TOP100_TTL_MS,
   SCRYFALL_RULINGS_TTL_MS,
+  type CachedCardRulings,
   type CardSalt,
   type ExternalDataError,
   type SaltTop100Snapshot,
@@ -48,6 +49,28 @@ export type SaltLookupService = Readonly<{
   getTop100Salt(options?: Readonly<{ cacheOnly?: boolean }>): Promise<SaltTop100Result>;
 }>;
 
+const MAX_SALT_FETCH_CONCURRENCY = 6;
+
+async function mapWithConcurrency<Item, Output>(
+  items: readonly Item[],
+  concurrency: number,
+  work: (item: Item) => Promise<Output>,
+): Promise<Output[]> {
+  const results = new Array<Output>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await work(items[index]);
+      }
+    }),
+  );
+  return results;
+}
+
 /** Build a cached EDHREC salt lookup service (7d per-card TTL, 24h Top 100 TTL). */
 export function makeSaltLookup(dependencies: SaltLookupDependencies): SaltLookupService {
   const { cache, gateway, clock } = dependencies;
@@ -82,9 +105,18 @@ export function makeSaltLookup(dependencies: SaltLookupDependencies): SaltLookup
       return { salts, errors };
     }
 
-    for (const card of missingOrStale) {
-      const slug = commanderSlug(card.cardName);
-      const fetched = await gateway.cardSalt(slug, card.cardName);
+    const outcomes = await mapWithConcurrency(
+      missingOrStale,
+      MAX_SALT_FETCH_CONCURRENCY,
+      async (card) => {
+        const slug = commanderSlug(card.cardName);
+        const fetched = await gateway.cardSalt(slug, card.cardName);
+        return { card, slug, fetched };
+      },
+    );
+
+    const entriesToStore: CardSalt[] = [];
+    for (const { card, slug, fetched } of outcomes) {
       if (!fetched.ok) {
         errors.push(fetched.error);
         continue;
@@ -96,8 +128,12 @@ export function makeSaltLookup(dependencies: SaltLookupDependencies): SaltLookup
         salt: clampSalt(fetched.value),
         fetchedAt: clock.now(),
       };
-      await cache.upsertCardSalt(entry);
+      entriesToStore.push(entry);
       salts.set(card.oracleId, entry);
+    }
+
+    if (entriesToStore.length > 0) {
+      await cache.upsertCardSalts(entriesToStore);
     }
 
     return { salts, errors };
@@ -199,18 +235,23 @@ export function makeRulingsLookup(dependencies: RulingsLookupDependencies): Ruli
       return { rulingsByOracleId, errors };
     }
 
+    const rulingsToStore: CachedCardRulings[] = [];
     for (const card of missingOrStale) {
       const fetched = await gateway.rulingsForCard(card.scryfallId, card.cardName);
       if (!fetched.ok) {
         errors.push(fetched.error);
         continue;
       }
-      await cache.upsertRulings({
+      rulingsToStore.push({
         oracleId: card.oracleId,
         rulings: fetched.value,
         fetchedAt: clock.now(),
       });
       rulingsByOracleId.set(card.oracleId, sortRecentRulings(fetched.value, maxPerCard));
+    }
+
+    if (rulingsToStore.length > 0) {
+      await cache.upsertRulingsBatch(rulingsToStore);
     }
 
     return { rulingsByOracleId, errors };

@@ -83,11 +83,15 @@ export function inMemoryEdhrecSaltGateway(options: InMemoryEdhrecSaltGatewayOpti
 export function inMemorySaltCacheRepository(
   initialCards: readonly CardSalt[] = [],
   initialTop100: SaltTop100Snapshot | null = null,
-): SaltCacheRepository {
+): SaltCacheRepository & Readonly<{ upsertBatchCalls: number }> {
   const cards = new Map<string, CardSalt>(initialCards.map((entry) => [entry.oracleId, entry]));
   let top100: SaltTop100Snapshot | null = initialTop100;
+  let upsertBatchCalls = 0;
 
   return {
+    get upsertBatchCalls() {
+      return upsertBatchCalls;
+    },
     async findCardsByOracleIds(oracleIds) {
       const found = new Map<string, CardSalt>();
       for (const oracleId of oracleIds) {
@@ -96,8 +100,12 @@ export function inMemorySaltCacheRepository(
       }
       return found;
     },
-    async upsertCardSalt(entry) {
-      cards.set(entry.oracleId, entry);
+    async upsertCardSalts(entries) {
+      if (entries.length === 0) return;
+      upsertBatchCalls += 1;
+      for (const entry of entries) {
+        cards.set(entry.oracleId, entry);
+      }
     },
     async getTop100() {
       return top100;
@@ -160,8 +168,10 @@ export function inMemoryRulingsCacheRepository(
       }
       return found;
     },
-    async upsertRulings(entry) {
-      entries.set(entry.oracleId, entry);
+    async upsertRulingsBatch(batch) {
+      for (const entry of batch) {
+        entries.set(entry.oracleId, entry);
+      }
     },
   };
 }

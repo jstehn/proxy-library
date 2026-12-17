@@ -8,6 +8,11 @@ export function inMemoryEventRecorder() {
     async record(event, at) {
       recorded.push({ event, at });
     },
+    async recordMany(events, at) {
+      for (const event of events) {
+        recorded.push({ event, at });
+      }
+    },
     async forgetLibraryEvents(actorId) {
       const before = recorded.length;
       const kept = recorded.filter(

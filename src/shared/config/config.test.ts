@@ -20,6 +20,7 @@ describe("loadConfig", () => {
       syncCacheDir: "/tmp/cache",
       sealedContentsDir: "data/sealed-contents",
       syncTime: { hour: 4, minute: 0 },
+      warmImagesEnabled: false,
       logging: { level: "silent", output: "json" },
       build: "dev",
     });
@@ -27,6 +28,7 @@ describe("loadConfig", () => {
 
   it("logs readable lines in development and JSON at info in production (design doc 78)", () => {
     expect(loadConfig(validEnv).logging).toEqual({ level: "info", output: "pretty" });
+    expect(loadConfig({ ...validEnv, WARM_IMAGES_ENABLED: "true" }).warmImagesEnabled).toBe(true);
     expect(loadConfig({ ...validEnv, NODE_ENV: "production" }).logging).toEqual({
       level: "info",
       output: "json",

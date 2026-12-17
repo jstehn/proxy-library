@@ -16,14 +16,17 @@ function fakeContainer(overrides: {
     limit?: number;
     isStopping?: () => boolean;
   }) => Promise<{ checked: number; downloaded: number; skipped: number; failed: number }>;
+  prunePriceSnapshots?: () => Promise<number>;
   expireStaleTrades?: () => Promise<number>;
   sendWishlistPriceAlerts?: () => Promise<{ alerted: number; cleared: number; failed: number }>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
   capture?: (thrown: unknown, context: { label: string }) => void;
   recordOperation?: (event: { label: string; outcome: { kind: string } }) => void;
   now?: () => Date;
+  warmImagesEnabled?: boolean;
 }): WorkerContainer {
   return {
+    config: { warmImagesEnabled: overrides.warmImagesEnabled ?? true },
     clock: { now: overrides.now ?? (() => new Date("2026-12-02T10:00:00Z")) },
     errorRecorder: { capture: overrides.capture ?? (() => undefined), flush: async () => {} },
     operationRecorder: {
@@ -40,6 +43,7 @@ function fakeContainer(overrides: {
       warmCardImages:
         overrides.warmCardImages ??
         (async () => ({ checked: 0, downloaded: 0, skipped: 0, failed: 0 })),
+      prunePriceSnapshots: overrides.prunePriceSnapshots ?? (async () => 0),
     },
     store: { valueProductsIfStale: async () => null },
     trades: { expireStaleTrades: overrides.expireStaleTrades ?? (async () => 0) },
@@ -406,6 +410,34 @@ describe("schedule", () => {
     // Tick 1 warms and finds nothing left -> ticks 2 & 3 skip (still within 1h idle window) ->
     // tick 4 runs a sync which re-arms warming -> ticks 5 & 6 skip again.
     expect(warmCallTicks).toEqual([1, 4]);
+  });
+
+  it("skips image warming completely when warmImagesEnabled is false", async () => {
+    let syncTicks = 0;
+    const warmCardImages = vi.fn(async () => ({
+      checked: 0,
+      downloaded: 0,
+      skipped: 0,
+      failed: 0,
+    }));
+    const container = fakeContainer({
+      warmImagesEnabled: false,
+      queueNightlyIfDue: async () => {
+        syncTicks += 1;
+        if (syncTicks > 2) throw new Error("stop test");
+        return false;
+      },
+      warmCardImages,
+      runTimers: async () => ({ drafts: 0, autoPicks: 0, extensions: 0 }),
+    });
+
+    await expect(
+      runSchedule(container, {
+        sleep: async () => {},
+      }),
+    ).rejects.toThrow("stop test");
+
+    expect(warmCardImages).not.toHaveBeenCalled();
   });
 
   it("expires stale trades and sends wishlist price alerts in the sync loop", async () => {

@@ -198,6 +198,7 @@ async function syncLoop(
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
   const nightlyRetry = makeNightlyRetryTracker(timing);
+  const warmImagesEnabled = container.config?.warmImagesEnabled ?? false;
   const warmImagesIdleIntervalMs =
     timing.warmImagesIdleIntervalMs ?? DEFAULT_WARM_IMAGES_IDLE_INTERVAL_MS;
   let lastPrunedAt = 0;
@@ -334,9 +335,22 @@ async function syncLoop(
         { onFailure: "continue", isStopping, patience, sleep },
       );
       if (pruneOutcome === "deferred") continue;
+      const prunePricesOutcome = await runJob(
+        container,
+        "prune-price-snapshots",
+        async () => {
+          const pruned = await catalog.prunePriceSnapshots();
+          if (pruned > 0) {
+            logger.info("downsampled old price snapshots", { snapshots: pruned });
+          }
+          return pruned > 0;
+        },
+        { onFailure: "continue", isStopping, patience, sleep },
+      );
+      if (prunePricesOutcome === "deferred") continue;
       lastPrunedAt = clock.now().getTime();
     }
-    if (!isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {
+    if (warmImagesEnabled && !isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {
       const warmOutcome = await runJob(
         container,
         "warm-images",
