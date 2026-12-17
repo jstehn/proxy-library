@@ -127,6 +127,7 @@ export default async function OpenGraphImage(props: { params: Promise<{ token: s
             </span>
             <span
               style={{
+                display: "flex",
                 fontSize: 18,
                 color: "#e2e8f0",
                 background: "rgba(148, 163, 184, 0.2)",
@@ -134,7 +135,7 @@ export default async function OpenGraphImage(props: { params: Promise<{ token: s
                 borderRadius: 999,
               }}
             >
-              {FORMAT_LABELS[deck.format]} · {cardCount} cards
+              {`${FORMAT_LABELS[deck.format]} · ${cardCount} cards`}
             </span>
           </div>
 
@@ -184,7 +185,9 @@ export default async function OpenGraphImage(props: { params: Promise<{ token: s
               })}
             </div>
           )}
-          <div style={{ fontSize: 22, color: "#94a3b8" }}>Shared by {ownerName}</div>
+          <div style={{ display: "flex", fontSize: 22, color: "#94a3b8" }}>
+            {`Shared by ${ownerName}`}
+          </div>
         </div>
       </div>
 

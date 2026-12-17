@@ -430,6 +430,7 @@ export function SharedDeckView(props: {
             </label>
             <Input
               id="shared-deck-filter"
+              name="shared-deck-filter"
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
