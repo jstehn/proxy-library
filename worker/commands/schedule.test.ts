@@ -16,6 +16,7 @@ function fakeContainer(overrides: {
     limit?: number;
     isStopping?: () => boolean;
   }) => Promise<{ checked: number; downloaded: number; skipped: number; failed: number }>;
+  prunePriceSnapshots?: () => Promise<number>;
   expireStaleTrades?: () => Promise<number>;
   sendWishlistPriceAlerts?: () => Promise<{ alerted: number; cleared: number; failed: number }>;
   runTimers: () => Promise<{ drafts: number; autoPicks: number; extensions: number }>;
@@ -42,6 +43,7 @@ function fakeContainer(overrides: {
       warmCardImages:
         overrides.warmCardImages ??
         (async () => ({ checked: 0, downloaded: 0, skipped: 0, failed: 0 })),
+      prunePriceSnapshots: overrides.prunePriceSnapshots ?? (async () => 0),
     },
     store: { valueProductsIfStale: async () => null },
     trades: { expireStaleTrades: overrides.expireStaleTrades ?? (async () => 0) },

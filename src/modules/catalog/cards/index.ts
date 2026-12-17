@@ -2,6 +2,7 @@
 // images, artwork, the sync and the reads on them.
 export type { SetSetEnabledError } from "./application/admin";
 export { makeCatalogAdmin } from "./application/admin";
+export { makePrunePriceSnapshots } from "./application/prune-prices";
 export { makeSync } from "./application/sync";
 export { makeWarmCardImages } from "./application/warm-images";
 export type { CardsDependencies, CardsServices, MtgjsonGateway } from "./application/ports";

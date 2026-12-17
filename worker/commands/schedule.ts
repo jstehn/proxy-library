@@ -335,6 +335,19 @@ async function syncLoop(
         { onFailure: "continue", isStopping, patience, sleep },
       );
       if (pruneOutcome === "deferred") continue;
+      const prunePricesOutcome = await runJob(
+        container,
+        "prune-price-snapshots",
+        async () => {
+          const pruned = await catalog.prunePriceSnapshots();
+          if (pruned > 0) {
+            logger.info("downsampled old price snapshots", { snapshots: pruned });
+          }
+          return pruned > 0;
+        },
+        { onFailure: "continue", isStopping, patience, sleep },
+      );
+      if (prunePricesOutcome === "deferred") continue;
       lastPrunedAt = clock.now().getTime();
     }
     if (warmImagesEnabled && !isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {

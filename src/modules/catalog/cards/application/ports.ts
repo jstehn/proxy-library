@@ -144,6 +144,11 @@ export interface CatalogRepository {
   /** Every printing we hold, keyed by Scryfall id, for matching bulk-file prices and images. */
   printingsForPricing(): Promise<Map<string, PricingPrinting>>;
   savePriceSnapshots(snapshots: readonly PriceSnapshot[]): Promise<void>;
+  /**
+   * Deletes daily price snapshots strictly older than `olderThanDay` (YYYY-MM-DD), keeping weekly
+   * Monday snapshots so long-term price history stays intact while bounding table size.
+   */
+  pruneOldPriceSnapshots(olderThanDay: string): Promise<number>;
   saveCardExtras(extras: readonly CardExtras[]): Promise<void>;
   /**
    * Replaces the stored tokens and token links with these (design doc 25). Tokens no longer
