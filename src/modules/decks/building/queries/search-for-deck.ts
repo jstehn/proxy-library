@@ -321,10 +321,11 @@ export async function searchForDeck(
   userId: UserId,
   input: SearchForDeckInput,
 ): Promise<SearchForDeck | null> {
-  const browse = await deckBrowseContext(db, userId, input.deckId);
-  if (browse === null) return null;
-  const view = await deckView(db, userId, input.deckId);
-  if (view === null) return null;
+  const [browse, view] = await Promise.all([
+    deckBrowseContext(db, userId, input.deckId),
+    deckView(db, userId, input.deckId),
+  ]);
+  if (browse === null || view === null) return null;
   const target = view.deck.targetBracket;
   const overTarget = target === null ? [] : flagsOverTarget(view.lines.map(bracketLine), target);
   const context: Context = { ...browse, deckId: input.deckId, userId, overTarget };

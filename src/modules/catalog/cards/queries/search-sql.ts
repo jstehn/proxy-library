@@ -545,8 +545,15 @@ const SELF_WORDS = String.raw`this (creature|artifact|enchantment|land|planeswal
 function oracleCondition(term: SearchTerm, options: { withReminders: boolean }): SQL {
   const text = faceText(options.withReminders);
   if (!term.value.includes("~")) {
-    return sql`exists (select 1 from jsonb_array_elements(p.faces) face
+    const perFace = sql`exists (select 1 from jsonb_array_elements(p.faces) face
                         where ${textMatch(text, term)})`;
+    // Plain substring queries narrow candidates through the GIN trigram index on
+    // `printing_faces_text(p.faces)` first; every per-face match is guaranteed to match the
+    // joined face text, so the exact per-face check only runs on a tiny candidate set.
+    if (term.isPattern !== true && term.value.length >= 3) {
+      return sql`(public.printing_faces_text(p.faces) ilike ${containing(term.value)} and ${perFace})`;
+    }
+    return perFace;
   }
   const source = term.isPattern === true ? forPostgres(term.value) : escapeForPattern(term.value);
   const faceName = sql`coalesce(face->>'name', p.name)`;

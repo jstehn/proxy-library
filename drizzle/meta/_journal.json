@@ -533,6 +533,13 @@
       "when": 1797192926545,
       "tag": "0075_real_boosters_and_serialized",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1797465870000,
+      "tag": "0076_trgm_search_indexes",
+      "breakpoints": true
     }
   ]
 }
