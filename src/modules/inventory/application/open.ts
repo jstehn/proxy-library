@@ -1,5 +1,5 @@
 import type { Actor } from "@/modules/accounts";
-import { isNotable, recordEvent } from "@/modules/activity";
+import { isNotable, recordEvent, recordEvents, type ActivityEvent } from "@/modules/activity";
 import {
   receiveCardBatches,
   receiveCards,
@@ -73,6 +73,7 @@ type OpenBatch = {
   boosterCache: Map<string, LoadedBooster | null>;
   cardBatches: CardGainBatch[];
   openedItems: OpenedItemRecord[];
+  pullEvents: ActivityEvent[];
 };
 
 async function getBooster(
@@ -94,6 +95,7 @@ async function recordPull(
   pack: Pack,
   facts: FactsLookup,
   now: Date,
+  batch?: OpenBatch,
 ): Promise<void> {
   const cards = pack.cards.flatMap((card) => {
     const printing = facts(card.printingId);
@@ -106,11 +108,18 @@ async function recordPull(
     };
     return isNotable(pulled) ? [pulled] : [];
   });
-  await recordEvent(
-    services,
-    { kind: "pull", actorId: item.ownerId, itemId: item.id, itemName: item.name, cards },
-    now,
-  );
+  const event: ActivityEvent = {
+    kind: "pull",
+    actorId: item.ownerId,
+    itemId: item.id,
+    itemName: item.name,
+    cards,
+  };
+  if (batch !== undefined) {
+    if (cards.length > 0) batch.pullEvents.push(event);
+    return;
+  }
+  await recordEvent(services, event, now);
 }
 
 async function saveOpening(
@@ -169,7 +178,7 @@ async function openContent(
         },
         batch,
       );
-      await recordPull(services, item, pack, loaded.facts, now);
+      await recordPull(services, item, pack, loaded.facts, now, batch);
       return ok({ kind: "pack", item, pack });
     }
 
@@ -281,6 +290,7 @@ export function makeOpenAll(dependencies: InventoryDependencies) {
         boosterCache: new Map(),
         cardBatches: [],
         openedItems: [],
+        pullEvents: [],
       };
       const lockedItems = await services.items.lockMany(itemIds.slice(0, OPEN_ALL_LIMIT));
       const openings: Opening[] = [];
@@ -304,6 +314,7 @@ export function makeOpenAll(dependencies: InventoryDependencies) {
       }
       await receiveCardBatches(services, actor.userId, batch.cardBatches);
       await services.items.markOpenedMany(batch.openedItems);
+      await recordEvents(services, batch.pullEvents, now);
       return ok(openings);
     });
   }

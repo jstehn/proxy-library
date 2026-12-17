@@ -109,7 +109,7 @@ export interface EdhrecSaltGateway {
 /** Postgres cache for EDHREC per-card salt (7d TTL) and Top 100 salt list (24h TTL). */
 export interface SaltCacheRepository {
   findCardsByOracleIds(oracleIds: readonly string[]): Promise<ReadonlyMap<string, CardSalt>>;
-  upsertCardSalt(entry: CardSalt): Promise<void>;
+  upsertCardSalts(entries: readonly CardSalt[]): Promise<void>;
   getTop100(): Promise<SaltTop100Snapshot | null>;
   replaceTop100(snapshot: SaltTop100Snapshot): Promise<void>;
 }
@@ -125,7 +125,7 @@ export interface ScryfallRulingsGateway {
 /** Postgres cache for Scryfall card rulings (24h TTL). */
 export interface RulingsCacheRepository {
   findByOracleIds(oracleIds: readonly string[]): Promise<ReadonlyMap<string, CachedCardRulings>>;
-  upsertRulings(entry: CachedCardRulings): Promise<void>;
+  upsertRulingsBatch(entries: readonly CachedCardRulings[]): Promise<void>;
 }
 
 /** What the outside syncs read and write. Each repository is optional: a host may leave one out. */

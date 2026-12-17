@@ -15,6 +15,17 @@ export async function recordEvent(
   await services.events.record(event, at);
 }
 
+/** Records many events in one batch inside the caller's transaction, dropping empty pulls. */
+export async function recordEvents(
+  services: ActivityServices,
+  events: readonly ActivityEvent[],
+  at: Date,
+): Promise<void> {
+  const nonEmpty = events.filter((event) => event.kind !== "pull" || event.cards.length > 0);
+  if (nonEmpty.length === 0) return;
+  await services.events.recordMany(nonEmpty, at);
+}
+
 /**
  * Deletes a player's pulls, purchases and shared decks from the feed, inside the caller's
  * transaction (a reset: the feed shouldn't boast about cards or decks that are gone). Trades,

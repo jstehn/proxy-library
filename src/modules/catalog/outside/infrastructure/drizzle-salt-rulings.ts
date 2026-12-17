@@ -1,5 +1,5 @@
 // Drizzle repositories for cached EDHREC salt scores and Scryfall rulings (design doc 80).
-import { asc, inArray } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import type { DbExecutor } from "@/shared/db";
 import type { RulingsCacheRepository, SaltCacheRepository } from "../application/ports";
 import {
@@ -34,23 +34,26 @@ export function drizzleSaltCacheRepository(db: DbExecutor): SaltCacheRepository 
       );
     },
 
-    async upsertCardSalt(entry: CardSalt): Promise<void> {
+    async upsertCardSalts(entries: readonly CardSalt[]): Promise<void> {
+      if (entries.length === 0) return;
       await db
         .insert(edhrecCardSalt)
-        .values({
-          oracleId: entry.oracleId,
-          cardName: entry.cardName,
-          slug: entry.slug,
-          salt: entry.salt,
-          fetchedAt: entry.fetchedAt,
-        })
-        .onConflictDoUpdate({
-          target: edhrecCardSalt.oracleId,
-          set: {
+        .values(
+          entries.map((entry) => ({
+            oracleId: entry.oracleId,
             cardName: entry.cardName,
             slug: entry.slug,
             salt: entry.salt,
             fetchedAt: entry.fetchedAt,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: edhrecCardSalt.oracleId,
+          set: {
+            cardName: sql`excluded.card_name`,
+            slug: sql`excluded.slug`,
+            salt: sql`excluded.salt`,
+            fetchedAt: sql`excluded.fetched_at`,
           },
         });
     },
@@ -111,19 +114,22 @@ export function drizzleRulingsCacheRepository(db: DbExecutor): RulingsCacheRepos
       );
     },
 
-    async upsertRulings(entry: CachedCardRulings): Promise<void> {
+    async upsertRulingsBatch(entries: readonly CachedCardRulings[]): Promise<void> {
+      if (entries.length === 0) return;
       await db
         .insert(scryfallCardRulings)
-        .values({
-          oracleId: entry.oracleId,
-          rulingsJson: entry.rulings,
-          fetchedAt: entry.fetchedAt,
-        })
+        .values(
+          entries.map((entry) => ({
+            oracleId: entry.oracleId,
+            rulingsJson: entry.rulings,
+            fetchedAt: entry.fetchedAt,
+          })),
+        )
         .onConflictDoUpdate({
           target: scryfallCardRulings.oracleId,
           set: {
-            rulingsJson: entry.rulings,
-            fetchedAt: entry.fetchedAt,
+            rulingsJson: sql`excluded.rulings_json`,
+            fetchedAt: sql`excluded.fetched_at`,
           },
         });
     },

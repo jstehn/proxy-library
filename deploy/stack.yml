@@ -15,6 +15,7 @@ x-app: &app
     SYNC_CACHE_DIR: /data/cache
     HF_HOME: /data/cache/huggingface
     SYNC_TIME: ${SYNC_TIME:-04:00}
+    WARM_IMAGES_ENABLED: ${WARM_IMAGES_ENABLED:-false}
     TZ: ${TZ:-UTC}
     # How much the app and worker log (debug, info, warn, error). Lines are JSON (design doc 78).
     LOG_LEVEL: ${LOG_LEVEL:-info}

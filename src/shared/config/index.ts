@@ -28,6 +28,12 @@ const EnvSchema = z
       .string()
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "must be a 24-hour time like 04:00")
       .default("04:00"),
+    // Proactively pre-download small card images for all enabled sets (off by default to save
+    // bandwidth; card images are always cached on demand when viewed).
+    WARM_IMAGES_ENABLED: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     REDDIT_CLIENT_ID: z.string().optional(),
     REDDIT_CLIENT_SECRET: z.string().optional(),
     BRAVE_SEARCH_API_KEY: z.string().optional(),
@@ -81,6 +87,8 @@ export type Config = Readonly<{
   sealedContentsDir: string;
   /** When the nightly sync runs, in the server's time zone. */
   syncTime: Readonly<{ hour: number; minute: number }>;
+  /** Whether the worker proactively pre-downloads small card images for enabled sets. */
+  warmImagesEnabled: boolean;
   /** Optional Reddit OAuth app credentials for oauth.reddit.com. */
   redditClientId?: string;
   redditClientSecret?: string;
@@ -145,6 +153,7 @@ export function loadConfig(
       hour: Number(parsed.data.SYNC_TIME.slice(0, 2)),
       minute: Number(parsed.data.SYNC_TIME.slice(3, 5)),
     },
+    warmImagesEnabled: parsed.data.WARM_IMAGES_ENABLED,
     ...(parsed.data.REDDIT_CLIENT_ID ? { redditClientId: parsed.data.REDDIT_CLIENT_ID } : {}),
     ...(parsed.data.REDDIT_CLIENT_SECRET
       ? { redditClientSecret: parsed.data.REDDIT_CLIENT_SECRET }

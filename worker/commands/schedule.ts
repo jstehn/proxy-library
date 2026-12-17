@@ -198,6 +198,7 @@ async function syncLoop(
   const sleep = timing.sleep ?? realSleep;
   const patience = makePatienceTracker(timing);
   const nightlyRetry = makeNightlyRetryTracker(timing);
+  const warmImagesEnabled = container.config?.warmImagesEnabled ?? false;
   const warmImagesIdleIntervalMs =
     timing.warmImagesIdleIntervalMs ?? DEFAULT_WARM_IMAGES_IDLE_INTERVAL_MS;
   let lastPrunedAt = 0;
@@ -336,7 +337,7 @@ async function syncLoop(
       if (pruneOutcome === "deferred") continue;
       lastPrunedAt = clock.now().getTime();
     }
-    if (!isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {
+    if (warmImagesEnabled && !isStopping() && clock.now().getTime() >= nextWarmImagesAtMs) {
       const warmOutcome = await runJob(
         container,
         "warm-images",
