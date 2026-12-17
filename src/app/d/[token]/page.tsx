@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { EXPORTERS } from "@/modules/decks";
+import { EXPORTERS, guideOptionsFrom, renderGuideMarkdown } from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
 import { Alert } from "@/ui/form";
 import { ManaStylesheet } from "@/ui/mtg/mana";
@@ -40,7 +40,18 @@ export default async function PublicDeckPage(props: PageProps<"/d/[token]">) {
 
   const { view, ownerName } = found;
   const { deck } = view;
-  const [cards, tokens] = await Promise.all([
+  const guideOptions = guideOptionsFrom({
+    oracle: "1",
+    notes: "1",
+    plan: "1",
+    primer: "1",
+    combos: "1",
+    stats: "1",
+    tokens: "1",
+    sideboard: "1",
+    toc: "1",
+  });
+  const [cards, tokens, guideResult] = await Promise.all([
     capabilities.printingDetails(view.lines.map((line) => line.printingId)),
     reads.decks.publicDeckTokens(
       token,
@@ -51,18 +62,32 @@ export default async function PublicDeckPage(props: PageProps<"/d/[token]">) {
         board: line.board,
       })),
     ),
+    capabilities.publicDeckGuide(token, guideOptions),
   ]);
+  const guide = guideResult.ok
+    ? {
+        document: {
+          ...guideResult.value,
+          cardAnchors: Object.fromEntries(guideResult.value.cardAnchors),
+        },
+        options: guideOptions,
+        markdown: renderGuideMarkdown(guideResult.value),
+        basePath: `/d/${token}/guide`,
+        downloadPath: `/d/${token}/guide/download`,
+        backHref: `/d/${token}`,
+      }
+    : undefined;
 
   return (
     <Page width="7xl" spacing="tight">
       <ManaStylesheet />
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold">{deck.name}</h1>
           <p className="text-muted text-sm">
             {FORMAT_LABELS[deck.format]} · shared by {ownerName} ·{" "}
             <Link href={`/d/${token}/guide`} className="underline">
-              Deck guide
+              Printable guide
             </Link>
           </p>
         </div>
@@ -86,6 +111,8 @@ export default async function PublicDeckPage(props: PageProps<"/d/[token]">) {
         grouping={deck.grouping}
         headings={deck.headings}
         tokens={tokens}
+        guide={guide}
+        initialTab={searchParams.tab === "guide" ? "guide" : "deck"}
       />
     </Page>
   );

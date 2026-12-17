@@ -5,6 +5,7 @@ import type { CardFace, PrintingCard } from "@/modules/catalog";
 import { resolveFoilTreatment } from "@/modules/catalog/client";
 import type { Finish } from "@/shared/mtg";
 import { Dialog } from "@/ui/dialog";
+import { Button } from "@/ui/button";
 import { FoilOverlay } from "@/ui/mtg/foil-overlay";
 import {
   resolveCardFace,
@@ -32,12 +33,31 @@ const ALIGN_CLASSES = {
   right: "right-0",
 };
 
+/** Deck-specific context shown alongside Oracle text in hover and modal card previews. */
+export type CardPreviewContext = Readonly<{
+  note?: string | null;
+  role?: string | null;
+  tags?: readonly string[];
+}>;
+
+function hasDeckContext(
+  context: CardPreviewContext | null | undefined,
+): context is CardPreviewContext {
+  if (context === null || context === undefined) return false;
+  return (
+    (context.note !== null && context.note !== undefined && context.note.trim() !== "") ||
+    (context.role !== null && context.role !== undefined && context.role.trim() !== "") ||
+    (context.tags !== undefined && context.tags.length > 0)
+  );
+}
+
 export function EnlargedCard(props: {
   printing: PrintingCard;
   align: "center" | "left" | "right";
   finish?: Finish;
+  deckContext?: CardPreviewContext | null;
 }) {
-  const { printing, finish = "nonfoil" } = props;
+  const { printing, finish = "nonfoil", deckContext } = props;
   const foilTreatment = resolveFoilTreatment(finish, printing.promoTypes);
   return (
     <div
@@ -65,6 +85,29 @@ export function EnlargedCard(props: {
             <FaceText key={index} face={face} isBackFace={index > 0} />
           ))}
           {printing.faces.length === 0 && <p className="font-semibold">{printing.name}</p>}
+          {hasDeckContext(deckContext) && (
+            <div className="flex flex-col gap-1 border-t border-white/25 pt-1.5 text-[11px]">
+              {(deckContext.role || (deckContext.tags && deckContext.tags.length > 0)) && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {deckContext.role && (
+                    <span className="rounded bg-white/15 px-1.5 py-0.5 font-medium text-white/95">
+                      {deckContext.role}
+                    </span>
+                  )}
+                  {deckContext.tags?.map((tag) => (
+                    <span key={tag} className="rounded bg-white/10 px-1.5 py-0.5 text-white/80">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {deckContext.note && (
+                <p className="leading-snug text-amber-100 italic">
+                  <ManaText text={deckContext.note} />
+                </p>
+              )}
+            </div>
+          )}
           <p className="text-[10px] text-white/60">
             {printing.variantLabel && `${printing.variantLabel} · `}
             {printing.artist && `Illustrated by ${printing.artist}`}
@@ -144,8 +187,18 @@ export function CardPreviewDialog(props: {
   stepping?: CardStepping | null;
   href?: string;
   variants?: readonly CardPreviewVariant[];
+  deckContext?: CardPreviewContext | null;
 }) {
-  const { printing, finish = "nonfoil", open, onClose, stepping = null, href, variants } = props;
+  const {
+    printing,
+    finish = "nonfoil",
+    open,
+    onClose,
+    stepping = null,
+    href,
+    variants,
+    deckContext,
+  } = props;
   const variantsLabelId = useId();
   const [faceSelection, setFaceSelection] = useState<FaceSelection | null>(null);
   const [variantSelection, setVariantSelection] = useState<{
@@ -239,6 +292,29 @@ export function CardPreviewDialog(props: {
         layout="responsive"
         desktopImage="wide"
       >
+        {hasDeckContext(deckContext) && (
+          <div className="border-border-subtle bg-surface-raised/60 flex flex-col gap-1.5 rounded-md border p-2.5 text-xs">
+            {(deckContext.role || (deckContext.tags && deckContext.tags.length > 0)) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {deckContext.role && (
+                  <span className="bg-surface border-line rounded border px-1.5 py-0.5 font-medium">
+                    {deckContext.role}
+                  </span>
+                )}
+                {deckContext.tags?.map((tag) => (
+                  <span key={tag} className="text-muted bg-surface rounded px-1.5 py-0.5">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
+            {deckContext.note && (
+              <p className="leading-snug italic">
+                <ManaText text={deckContext.note} />
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-muted">
             {displayed.setCode.toUpperCase()} #{displayed.collectorNumber} · {displayed.rarity}
@@ -250,6 +326,31 @@ export function CardPreviewDialog(props: {
             </Link>
           )}
         </div>
+        {stepping !== null && stepping.total > 1 && (
+          <div className="border-border-subtle flex items-center justify-between gap-2 border-t pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={stepping.onPrevious}
+              disabled={stepping.canGoPrevious === false}
+            >
+              <span aria-hidden="true">‹</span> Previous
+            </Button>
+            <span className="text-muted text-xs tabular-nums">
+              {stepping.position} / {stepping.total}
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={stepping.onNext}
+              disabled={stepping.canGoNext === false}
+            >
+              Next <span aria-hidden="true">›</span>
+            </Button>
+          </div>
+        )}
         {activeVariant?.note && (
           <p className="text-xs text-sky-700 dark:text-sky-400">{activeVariant.note}</p>
         )}
@@ -301,8 +402,9 @@ export function CardWithPreview(props: {
   caption?: string;
   /** Optional override when clicking/tapping (e.g. to open a deck-wide carousel). */
   onOpenPreview?: () => void;
+  deckContext?: CardPreviewContext | null;
 }) {
-  const { printing, onOpenPreview } = props;
+  const { printing, onOpenPreview, deckContext } = props;
   const previewGroup = useCardPreviewGroup();
   const [isOpen, setIsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -368,12 +470,13 @@ export function CardWithPreview(props: {
         )}
       </button>
       {props.caption && <p className="text-muted mt-1 text-xs">{props.caption}</p>}
-      {isOpen && <EnlargedCard printing={printing} align={align} />}
+      {isOpen && <EnlargedCard printing={printing} align={align} deckContext={deckContext} />}
       {onOpenPreview === undefined && previewGroup === null && isDialogOpen && (
         <CardPreviewDialog
           printing={printing}
           open={isDialogOpen}
           onClose={() => setIsDialogOpen(false)}
+          deckContext={deckContext}
         />
       )}
     </div>
@@ -395,6 +498,7 @@ export function NamePreview(props: {
   name: string;
   onSelect?: () => void;
   className?: string;
+  deckContext?: CardPreviewContext | null;
 }) {
   const [spot, setSpot] = useState<PreviewSpot | null>(null);
   const nameRef = useRef<HTMLButtonElement>(null);
@@ -410,7 +514,11 @@ export function NamePreview(props: {
       box.left - PREVIEW_WIDTH - 12 >= 8
         ? box.left - PREVIEW_WIDTH - 12
         : Math.min(box.right + 12, window.innerWidth - PREVIEW_WIDTH - 8);
-    const top = Math.max(8, Math.min(box.top - 40, window.innerHeight - PREVIEW_HEIGHT - 8));
+    const extraHeight = hasDeckContext(props.deckContext) ? 84 : 0;
+    const top = Math.max(
+      8,
+      Math.min(box.top - 40, window.innerHeight - PREVIEW_HEIGHT - extraHeight - 8),
+    );
     setSpot({ left, top });
   }
 
@@ -431,6 +539,8 @@ export function NamePreview(props: {
     }
   }
 
+  const deckContext = hasDeckContext(props.deckContext) ? props.deckContext : null;
+
   return (
     <>
       <button
@@ -448,17 +558,55 @@ export function NamePreview(props: {
       >
         {props.name}
       </button>
-      {spot && props.printing?.hasImage && (
-        <CardImage
-          src={`/api/images/${props.printing.id}/normal/front`}
-          decorative
+      {spot && props.printing && (
+        <div
           aria-hidden
           data-card-preview
-          width={PREVIEW_WIDTH}
-          height={PREVIEW_HEIGHT}
-          className="pointer-events-none fixed z-50 rounded-[4.5%] shadow-2xl ring-1 ring-black/30"
+          className="pointer-events-none fixed z-50 overflow-hidden rounded-[4.5%] bg-neutral-950 shadow-2xl"
           style={{ left: spot.left, top: spot.top, width: PREVIEW_WIDTH }}
-        />
+        >
+          {props.printing.hasImage ? (
+            <CardImage
+              src={`/api/images/${props.printing.id}/normal/front`}
+              decorative
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              className="aspect-[488/680] w-full"
+            />
+          ) : (
+            <div className="flex flex-col gap-2 p-3 text-xs text-white">
+              {props.printing.faces.map((face, index) => (
+                <FaceText key={index} face={face} isBackFace={index > 0} />
+              ))}
+              {props.printing.faces.length === 0 && (
+                <p className="font-semibold">{props.printing.name}</p>
+              )}
+            </div>
+          )}
+          {deckContext !== null && (
+            <div className="flex flex-col gap-1 border-t border-white/15 bg-black/90 p-2.5 text-[11px] text-white">
+              {(deckContext.role || (deckContext.tags && deckContext.tags.length > 0)) && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {deckContext.role && (
+                    <span className="rounded bg-white/15 px-1.5 py-0.5 font-medium text-white/95">
+                      {deckContext.role}
+                    </span>
+                  )}
+                  {deckContext.tags?.map((tag) => (
+                    <span key={tag} className="rounded bg-white/10 px-1.5 py-0.5 text-white/80">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {deckContext.note && (
+                <p className="leading-snug text-amber-100 italic">
+                  <ManaText text={deckContext.note} />
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </>
   );

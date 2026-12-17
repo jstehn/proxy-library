@@ -96,7 +96,7 @@ export async function SiteHeader() {
 
   return (
     <>
-      <header className="border-border-subtle bg-header theme-header-chrome border-b">
+      <header className="border-border-subtle bg-header theme-header-chrome border-b print:hidden">
         <nav
           aria-label="Primary"
           className="mx-auto flex w-full max-w-6xl items-center gap-x-3 px-4 py-3 text-sm"
@@ -141,7 +141,9 @@ export async function SiteHeader() {
         </nav>
       </header>
       {actor !== null && (
-        <MobileBottomNav draftId={draft?.id ?? null} draftStatus={draft?.status ?? null} />
+        <div className="print:hidden">
+          <MobileBottomNav draftId={draft?.id ?? null} draftStatus={draft?.status ?? null} />
+        </div>
       )}
     </>
   );

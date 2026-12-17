@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EXPORTERS, FORMATS, listAndFingerprint } from "@/modules/decks";
+import {
+  EXPORTERS,
+  FORMATS,
+  guideOptionsFrom,
+  listAndFingerprint,
+  renderGuideMarkdown,
+} from "@/modules/decks";
 import { readPage } from "@/server/page-instance";
 import { Alert } from "@/ui/form";
 import { ManaStylesheet } from "@/ui/mtg/mana";
@@ -56,24 +62,51 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
   );
 
   if (!viewed.isOwner) {
-    const shared = await capabilities.deckOverview(actor, {
-      deckId: deck.id,
-      asViewer: true,
-      view,
-      parts: { printings: true, tokens: true },
+    const guideOptions = guideOptionsFrom({
+      oracle: "1",
+      notes: "1",
+      plan: "1",
+      primer: "1",
+      combos: "1",
+      stats: "1",
+      tokens: "1",
+      sideboard: "1",
+      toc: "1",
     });
+    const [shared, guideResult] = await Promise.all([
+      capabilities.deckOverview(actor, {
+        deckId: deck.id,
+        asViewer: true,
+        view,
+        parts: { printings: true, tokens: true },
+      }),
+      capabilities.deckGuide(actor, deck.id, guideOptions),
+    ]);
     if (!shared.ok) notFound();
     const { printings, tokens, combos } = shared.value;
+    const guide = guideResult.ok
+      ? {
+          document: {
+            ...guideResult.value,
+            cardAnchors: Object.fromEntries(guideResult.value.cardAnchors),
+          },
+          options: guideOptions,
+          markdown: renderGuideMarkdown(guideResult.value),
+          basePath: `/decks/${deck.id}/guide`,
+          downloadPath: `/decks/${deck.id}/guide/download`,
+          backHref: `/decks/${deck.id}`,
+        }
+      : undefined;
     return (
       <Page width="7xl" spacing="tight">
         <ManaStylesheet />
-        <header className="flex flex-wrap items-start justify-between gap-3">
+        <header className="flex flex-wrap items-start justify-between gap-3 print:hidden">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold">{deck.name}</h1>
             <p className="text-muted text-sm">
               {FORMAT_LABELS[deck.format]} · shared by {viewed.ownerName} ·{" "}
               <Link href={`/decks/${deck.id}/guide`} className="underline">
-                Deck guide
+                Printable guide
               </Link>{" "}
               ·{" "}
               <Link href="/decks/shared" className="underline">
@@ -101,8 +134,10 @@ export default async function DeckPage(props: PageProps<"/decks/[id]">) {
           combos={combos}
           headings={deck.headings}
           tokens={[...(tokens ?? [])]}
+          guide={guide}
+          initialTab={searchParams.tab === "guide" ? "guide" : "deck"}
         />
-        {commentSection}
+        <div className="print:hidden">{commentSection}</div>
       </Page>
     );
   }

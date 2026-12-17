@@ -5,6 +5,7 @@ import { readPage } from "@/server/page-instance";
 import { ManaStylesheet } from "@/ui/mtg/mana";
 import { Page } from "@/ui/page";
 import { DeckGuideView } from "../../_components/deck-guide-view";
+import { buildGuideCardsByName } from "../../_components/guide-cards";
 
 export async function generateMetadata(props: PageProps<"/decks/[id]/guide">): Promise<Metadata> {
   const { actor, capabilities } = await readPage();
@@ -18,17 +19,25 @@ export async function generateMetadata(props: PageProps<"/decks/[id]/guide">): P
 }
 
 export default async function DeckGuidePage(props: PageProps<"/decks/[id]/guide">) {
-  const { actor, capabilities } = await readPage();
+  const { actor, capabilities, reads } = await readPage();
   const { id } = await props.params;
   const deckId = Number(id);
   if (!Number.isSafeInteger(deckId) || deckId <= 0) notFound();
 
   const options = guideOptionsFrom(await props.searchParams);
-  const result = await capabilities.deckGuide(actor, deckId, options);
+  const [result, viewed] = await Promise.all([
+    capabilities.deckGuide(actor, deckId, options),
+    reads.decks.deckForViewer(actor, deckId),
+  ]);
   if (!result.ok) notFound();
 
   const guide = result.value;
   const markdown = renderGuideMarkdown(guide);
+  const cards =
+    viewed !== null
+      ? await capabilities.printingDetails(viewed.view.lines.map((line) => line.printingId))
+      : new Map();
+  const cardsByName = viewed !== null ? buildGuideCardsByName(viewed.view.lines, cards) : undefined;
 
   return (
     <Page width="5xl" spacing="tight">
@@ -40,6 +49,7 @@ export default async function DeckGuidePage(props: PageProps<"/decks/[id]/guide"
         basePath={`/decks/${deckId}/guide`}
         downloadPath={`/decks/${deckId}/guide/download`}
         backHref={`/decks/${deckId}`}
+        cardsByName={cardsByName}
       />
     </Page>
   );

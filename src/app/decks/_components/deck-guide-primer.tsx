@@ -1,11 +1,24 @@
 "use client";
+import { NamePreview, type CardPreviewContext } from "@/app/_components/card-preview";
+import type { PrintingCard } from "@/modules/catalog";
 import type { PrimerBlock, PrimerInline } from "@/modules/decks/client";
 import { assertNever } from "@/shared/kernel";
 import { ManaText } from "@/ui/mtg/mana";
 
+export type GuideCardPreviewItem = Readonly<{
+  printing: PrintingCard;
+  deckContext?: CardPreviewContext | null;
+}>;
+
+export type GuideCardPreviewHandler = Readonly<{
+  byName: Readonly<Record<string, GuideCardPreviewItem>>;
+  onSelectName: (name: string) => void;
+}>;
+
 function InlineRuns(props: {
   runs: readonly PrimerInline[];
   cardAnchors: Readonly<Record<string, string>>;
+  cardPreview?: GuideCardPreviewHandler;
 }) {
   return (
     <>
@@ -52,7 +65,21 @@ function InlineRuns(props: {
               </a>
             );
           case "card": {
-            const anchor = props.cardAnchors[run.name.toLowerCase()];
+            const key = run.name.toLowerCase();
+            const previewItem = props.cardPreview?.byName[key];
+            if (previewItem !== undefined && props.cardPreview !== undefined) {
+              return (
+                <NamePreview
+                  key={index}
+                  printing={previewItem.printing}
+                  name={run.name}
+                  deckContext={previewItem.deckContext}
+                  onSelect={() => props.cardPreview?.onSelectName(run.name)}
+                  className="inline font-medium underline decoration-dotted underline-offset-2 print:no-underline"
+                />
+              );
+            }
+            const anchor = props.cardAnchors[key];
             return anchor !== undefined ? (
               <a key={index} href={`#${anchor}`} className="font-medium underline">
                 {run.name}
@@ -75,6 +102,7 @@ export function PrimerBlocksView(props: {
   blocks: readonly PrimerBlock[];
   headingIds: readonly string[];
   cardAnchors: Readonly<Record<string, string>>;
+  cardPreview?: GuideCardPreviewHandler;
 }) {
   const headingIdByBlockIndex = new Map<number, string>();
   let nextHeading = 0;
@@ -94,18 +122,30 @@ export function PrimerBlocksView(props: {
             const id = headingIdByBlockIndex.get(index);
             return block.level <= 2 ? (
               <h3 key={index} id={id} className="mt-1.5 text-sm font-semibold">
-                <InlineRuns runs={block.content} cardAnchors={props.cardAnchors} />
+                <InlineRuns
+                  runs={block.content}
+                  cardAnchors={props.cardAnchors}
+                  cardPreview={props.cardPreview}
+                />
               </h3>
             ) : (
               <h4 key={index} id={id} className="mt-1 text-xs font-semibold">
-                <InlineRuns runs={block.content} cardAnchors={props.cardAnchors} />
+                <InlineRuns
+                  runs={block.content}
+                  cardAnchors={props.cardAnchors}
+                  cardPreview={props.cardPreview}
+                />
               </h4>
             );
           }
           case "paragraph":
             return (
               <p key={index} className="text-sm leading-snug">
-                <InlineRuns runs={block.content} cardAnchors={props.cardAnchors} />
+                <InlineRuns
+                  runs={block.content}
+                  cardAnchors={props.cardAnchors}
+                  cardPreview={props.cardPreview}
+                />
               </p>
             );
           case "list":
@@ -113,7 +153,11 @@ export function PrimerBlocksView(props: {
               <ol key={index} className="list-decimal space-y-0.5 pl-5 text-sm leading-snug">
                 {block.items.map((item, itemIndex) => (
                   <li key={itemIndex}>
-                    <InlineRuns runs={item} cardAnchors={props.cardAnchors} />
+                    <InlineRuns
+                      runs={item}
+                      cardAnchors={props.cardAnchors}
+                      cardPreview={props.cardPreview}
+                    />
                   </li>
                 ))}
               </ol>
@@ -121,7 +165,11 @@ export function PrimerBlocksView(props: {
               <ul key={index} className="list-disc space-y-0.5 pl-5 text-sm leading-snug">
                 {block.items.map((item, itemIndex) => (
                   <li key={itemIndex}>
-                    <InlineRuns runs={item} cardAnchors={props.cardAnchors} />
+                    <InlineRuns
+                      runs={item}
+                      cardAnchors={props.cardAnchors}
+                      cardPreview={props.cardPreview}
+                    />
                   </li>
                 ))}
               </ul>
@@ -142,7 +190,11 @@ export function PrimerBlocksView(props: {
                 className="border-border-subtle text-muted border-l-2 pl-3 text-sm leading-snug"
               >
                 <p>
-                  <InlineRuns runs={block.content} cardAnchors={props.cardAnchors} />
+                  <InlineRuns
+                    runs={block.content}
+                    cardAnchors={props.cardAnchors}
+                    cardPreview={props.cardPreview}
+                  />
                 </p>
               </blockquote>
             );

@@ -3,7 +3,7 @@ import type { DeckLine } from "@/modules/decks";
 import { sanitizeSharedLines } from "./shared-lines";
 
 describe("sanitizeSharedLines", () => {
-  it("strips owner collection counts, private deck references, and notes", () => {
+  it("strips owner collection counts and private deck references while preserving card notes", () => {
     const line = {
       oracleId: "o1",
       printingId: "p1",
@@ -14,7 +14,7 @@ describe("sanitizeSharedLines", () => {
       ownedReal: 2,
       free: 1,
       otherDecks: [{ deckId: 99, name: "Secret Brew", quantity: 1, available: 1 }],
-      note: "Borrow from binder before Friday",
+      note: "Ramp on turn 1",
     } as unknown as DeckLine;
 
     const [sanitized] = sanitizeSharedLines([line]);
@@ -24,6 +24,6 @@ describe("sanitizeSharedLines", () => {
     expect(sanitized.ownedReal).toBe(0);
     expect(sanitized.free).toBe(0);
     expect(sanitized.otherDecks).toEqual([]);
-    expect(sanitized.note).toBeNull();
+    expect(sanitized.note).toBe("Ramp on turn 1");
   });
 });

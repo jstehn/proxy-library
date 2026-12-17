@@ -1,9 +1,11 @@
 "use client";
+import { Fragment } from "react";
+import { NamePreview } from "@/app/_components/card-preview";
 import { GUIDE_ROLE_LABELS, type GuideCardEntry, type GuideSection } from "@/modules/decks/client";
 import { assertNever } from "@/shared/kernel";
 import { COLORS, curveSlotLabel, TAGS } from "@/shared/mtg";
 import { ManaText } from "@/ui/mtg/mana";
-import { PrimerBlocksView } from "./deck-guide-primer";
+import { PrimerBlocksView, type GuideCardPreviewHandler } from "./deck-guide-primer";
 
 // Renders each section of a printable Deck Guide (design doc 79).
 
@@ -11,17 +13,33 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function CardRow(props: { entry: GuideCardEntry }) {
-  const { entry } = props;
+function CardRow(props: {
+  entry: GuideCardEntry;
+  cardPreview?: GuideCardPreviewHandler;
+  showOracleText?: boolean;
+  showCardNotes?: boolean;
+}) {
+  const { entry, cardPreview, showOracleText = true, showCardNotes = true } = props;
+  const previewItem = cardPreview?.byName[entry.name.toLowerCase()];
   return (
     <li
       id={entry.anchorId}
       className="border-border-subtle flex break-inside-avoid flex-col border-b py-0.5 text-xs last:border-b-0"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-1.5">
+        <div className="flex min-w-0 items-baseline gap-1.5">
           <span className="text-muted w-5 shrink-0 tabular-nums">{entry.quantity}x</span>
-          <span className="font-medium">{entry.name}</span>
+          {previewItem !== undefined && cardPreview !== undefined ? (
+            <NamePreview
+              printing={previewItem.printing}
+              name={entry.name}
+              deckContext={previewItem.deckContext ?? (entry.note ? { note: entry.note } : null)}
+              onSelect={() => cardPreview.onSelectName(entry.name)}
+              className="min-w-0 font-medium print:no-underline"
+            />
+          ) : (
+            <span className="font-medium">{entry.name}</span>
+          )}
         </div>
         {entry.manaCost !== "" ? (
           <span className="shrink-0">
@@ -36,7 +54,7 @@ function CardRow(props: { entry: GuideCardEntry }) {
           </span>
         ) : null}
       </div>
-      {entry.oracleText !== null && (
+      {showOracleText && entry.oracleText !== null && (
         <p className="text-muted pl-6 text-[11px] leading-snug">
           <span className="font-medium">
             {entry.typeLine}
@@ -46,7 +64,7 @@ function CardRow(props: { entry: GuideCardEntry }) {
           <ManaText text={entry.oracleText.replace(/\s*\n\s*/g, " · ")} />
         </p>
       )}
-      {entry.note !== null && (
+      {showCardNotes && entry.note !== null && (
         <p className="text-muted pl-6 text-[11px] leading-tight italic">
           <ManaText text={entry.note} />
         </p>
@@ -55,7 +73,12 @@ function CardRow(props: { entry: GuideCardEntry }) {
   );
 }
 
-function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<string, string>>) {
+function renderSectionBody(
+  section: GuideSection,
+  cardAnchors: Readonly<Record<string, string>>,
+  cardPreview?: GuideCardPreviewHandler,
+  rowVisibility?: Readonly<{ showOracleText: boolean; showCardNotes: boolean }>,
+) {
   switch (section.kind) {
     case "plan":
       return (
@@ -82,10 +105,20 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
               <h3 className="mb-1 font-semibold">Key Cards</h3>
               <ul className="list-disc space-y-1 pl-5">
                 {section.keyCards.map((item, index) => {
-                  const anchor = cardAnchors[item.cardName.toLowerCase()];
+                  const key = item.cardName.toLowerCase();
+                  const previewItem = cardPreview?.byName[key];
+                  const anchor = cardAnchors[key];
                   return (
-                    <li key={index}>
-                      {anchor !== undefined ? (
+                    <li key={index} className="break-inside-avoid">
+                      {previewItem !== undefined && cardPreview !== undefined ? (
+                        <NamePreview
+                          printing={previewItem.printing}
+                          name={item.cardName}
+                          deckContext={previewItem.deckContext}
+                          onSelect={() => cardPreview.onSelectName(item.cardName)}
+                          className="inline font-semibold underline decoration-dotted underline-offset-2 print:no-underline"
+                        />
+                      ) : anchor !== undefined ? (
                         <a href={`#${anchor}`} className="font-semibold underline">
                           {item.cardName}
                         </a>
@@ -128,6 +161,7 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
           blocks={section.blocks}
           headingIds={section.headingIds}
           cardAnchors={cardAnchors}
+          cardPreview={cardPreview}
         />
       );
     case "combos":
@@ -150,8 +184,28 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
               <h3 className="mb-1 font-semibold">Detected Two-Card Combos</h3>
               <ul className="list-disc space-y-1 pl-5">
                 {section.detected.map((combo) => (
-                  <li key={combo.id}>
-                    <strong>{combo.cards.join(" + ")}</strong>
+                  <li key={combo.id} className="break-inside-avoid">
+                    <strong>
+                      {combo.cards.map((cardName, cardIndex) => {
+                        const previewItem = cardPreview?.byName[cardName.toLowerCase()];
+                        return (
+                          <Fragment key={`${combo.id}-${cardName}`}>
+                            {cardIndex > 0 && " + "}
+                            {previewItem !== undefined && cardPreview !== undefined ? (
+                              <NamePreview
+                                printing={previewItem.printing}
+                                name={cardName}
+                                deckContext={previewItem.deckContext}
+                                onSelect={() => cardPreview.onSelectName(cardName)}
+                                className="inline font-semibold underline decoration-dotted underline-offset-2 print:no-underline"
+                              />
+                            ) : (
+                              cardName
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </strong>
                     {combo.produces.length > 0 && (
                       <>
                         {" — "}
@@ -175,7 +229,13 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
               </h3>
               <ul>
                 {section.commanders.map((commander) => (
-                  <CardRow key={commander.anchorId} entry={commander} />
+                  <CardRow
+                    key={commander.anchorId}
+                    entry={commander}
+                    cardPreview={cardPreview}
+                    showOracleText={rowVisibility?.showOracleText}
+                    showCardNotes={rowVisibility?.showCardNotes}
+                  />
                 ))}
               </ul>
             </div>
@@ -190,7 +250,13 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
               </h3>
               <ul>
                 {group.lines.map((entry) => (
-                  <CardRow key={`${group.id}-${entry.anchorId}`} entry={entry} />
+                  <CardRow
+                    key={`${group.id}-${entry.anchorId}`}
+                    entry={entry}
+                    cardPreview={cardPreview}
+                    showOracleText={rowVisibility?.showOracleText}
+                    showCardNotes={rowVisibility?.showCardNotes}
+                  />
                 ))}
               </ul>
             </div>
@@ -340,16 +406,22 @@ function renderSectionBody(section: GuideSection, cardAnchors: Readonly<Record<s
 export function GuideSectionView(props: {
   section: GuideSection;
   cardAnchors: Readonly<Record<string, string>>;
+  cardPreview?: GuideCardPreviewHandler;
+  showOracleText?: boolean;
+  showCardNotes?: boolean;
 }) {
   return (
     <section className="flex flex-col gap-3">
       <h2
         id={props.section.id}
-        className="border-border-subtle border-b pb-1 text-lg font-semibold"
+        className="border-border-subtle break-after-avoid border-b pb-1 text-lg font-semibold"
       >
         {props.section.title}
       </h2>
-      {renderSectionBody(props.section, props.cardAnchors)}
+      {renderSectionBody(props.section, props.cardAnchors, props.cardPreview, {
+        showOracleText: props.showOracleText ?? true,
+        showCardNotes: props.showCardNotes ?? true,
+      })}
     </section>
   );
 }

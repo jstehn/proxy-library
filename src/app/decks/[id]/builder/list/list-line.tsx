@@ -37,6 +37,7 @@ export function ListLine(props: {
           printing={props.cards[line.printingId]}
           name={line.name}
           onSelect={() => props.onSelect(line)}
+          deckContext={{ note: line.note, role: line.role, tags: line.tags }}
           className="min-w-0 flex-1"
         />
         {line.finish !== "nonfoil" && (

@@ -10,6 +10,8 @@ import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
 export type PreviewStepping = Readonly<{
   /** The card being previewed, or null when the preview is closed. */
   card: PrintingCard | null;
+  /** The deck line being previewed, or null when the preview is closed. */
+  line: DeckLine | null;
   stepping: CardStepping | null;
   open: (line: DeckLine) => void;
   close: () => void;
@@ -41,5 +43,5 @@ export function usePreviewStepping(
     setIndex(null);
   }
 
-  return { card, stepping, open, close };
+  return { card, line, stepping, open, close };
 }

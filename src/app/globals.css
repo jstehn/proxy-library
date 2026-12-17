@@ -1421,3 +1421,84 @@ dialog::backdrop {
     animation: none;
   }
 }
+
+/* Printer-friendly reset: strip dark/plane themes, backdrops, shadows, and app chrome so
+   window.print() on Deck Guides produces a clean black-on-white handout. */
+@page {
+  margin: 0.6in;
+}
+
+@media print {
+  html,
+  html[data-theme],
+  html[data-color-scheme] {
+    color-scheme: light !important;
+    --background: #ffffff !important;
+    --foreground: #111827 !important;
+    --muted: #4b5563 !important;
+    --surface: #ffffff !important;
+    --surface-raised: #f9fafb !important;
+    --surface-muted: #f3f4f6 !important;
+    --field: #ffffff !important;
+    --border-subtle: #d1d5db !important;
+    --line: #9ca3af !important;
+    --accent: #111827 !important;
+    --accent-foreground: #ffffff !important;
+    --canvas-bg: #ffffff !important;
+    --panel-bg: #ffffff !important;
+    --panel-blur: 0px !important;
+    --card-bg: #ffffff !important;
+    --header-bg: #ffffff !important;
+    --theme-card-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .theme-backdrop-art,
+  [data-card-preview],
+  body > footer {
+    display: none !important;
+  }
+
+  html[data-backdrop="active"] .theme-page-panel,
+  html[data-backdrop="active"] #main-content > main,
+  html[data-theme] #main-content > main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    border: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  html[data-backdrop="active"] .theme-page-panel::before,
+  html[data-backdrop="active"] #main-content > main::before,
+  html[data-theme] #main-content h1::after {
+    display: none !important;
+    content: none !important;
+  }
+
+  html[data-theme] #main-content h1,
+  html[data-theme] #main-content h2,
+  html[data-theme] #main-content h3,
+  html[data-theme] #main-content h4 {
+    color: #111827 !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  p,
+  li {
+    orphans: 3;
+    widows: 3;
+  }
+}

@@ -80,15 +80,17 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       style={themeStyle}
       className={`${FONT_VARIABLES} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
-        <ThemeBackdrop themeId={theme.id} backdrop={backdrop} />
-        <a href="#main-content" className={SKIP_LINK}>
+      <body className="flex min-h-full flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))] md:pb-0 print:pb-0">
+        <div className="print:hidden">
+          <ThemeBackdrop themeId={theme.id} backdrop={backdrop} />
+        </div>
+        <a href="#main-content" className={`${SKIP_LINK} print:hidden`}>
           Skip to content
         </a>
         <PwaRegistration />
         <Suspense
           fallback={
-            <header className="border-border-subtle bg-header theme-header-chrome border-b">
+            <header className="border-border-subtle bg-header theme-header-chrome border-b print:hidden">
               <nav
                 aria-label="Primary"
                 className="mx-auto flex w-full max-w-6xl items-center gap-x-3 px-4 py-3 text-sm"

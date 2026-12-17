@@ -1,6 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { NamePreview } from "@/app/_components/card-preview";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CardPreviewDialog,
+  CardWithPreview,
+  NamePreview,
+  type CardPreviewContext,
+} from "@/app/_components/card-preview";
 import type { PrintingCard } from "@/modules/catalog";
 import type { DeckLine, Format } from "@/modules/decks";
 import {
@@ -17,6 +22,7 @@ import { seededRng } from "@/shared/kernel";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { Eyebrow } from "@/ui/eyebrow";
+import { wrapIndex, type CardStepping } from "@/ui/mtg/card-art-logic";
 import { CardImage } from "@/ui/mtg/card-image";
 
 // The test hand (design doc 19, section 5.2): deal an opening hand from the deck, mulligan, draw,
@@ -29,7 +35,7 @@ export function TestHandPanel(props: {
   /** From the server, so shuffles need no Math.random (ADR 0008's implementation note). */
   seed: string;
   cards: Readonly<Record<string, PrintingCard>>;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const cards = library(props.lines);
   // Each shuffle gets its own seed: the page's seed and a running count.
@@ -41,18 +47,70 @@ export function TestHandPanel(props: {
   const [hand, setHand] = useState<HandState>(() =>
     dealHand(cards, seededRng(`${props.seed}:start`), freeFirstMulligan),
   );
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
+  const contextByPrintingId = useMemo(() => {
+    const map = new Map<string, CardPreviewContext>();
+    for (const line of props.lines) {
+      if (!map.has(line.printingId)) {
+        map.set(line.printingId, { note: line.note, role: line.role, tags: line.tags });
+      }
+    }
+    return map;
+  }, [props.lines]);
+
+  const previewableHand = useMemo(
+    () =>
+      hand.hand
+        .map((card) => ({
+          card,
+          printing: props.cards[card.printingId],
+          deckContext: contextByPrintingId.get(card.printingId) ?? null,
+        }))
+        .filter(
+          (
+            entry,
+          ): entry is {
+            card: LibraryCard;
+            printing: PrintingCard;
+            deckContext: CardPreviewContext | null;
+          } => entry.printing !== undefined,
+        ),
+    [hand.hand, props.cards, contextByPrintingId],
+  );
+
+  const activePreview = previewIndex !== null ? (previewableHand[previewIndex] ?? null) : null;
+  const previewStepping: CardStepping | null =
+    previewIndex !== null && previewableHand.length > 1
+      ? {
+          position: previewIndex + 1,
+          total: previewableHand.length,
+          onPrevious: () =>
+            setPreviewIndex((current) => wrapIndex(current ?? 0, -1, previewableHand.length)),
+          onNext: () =>
+            setPreviewIndex((current) => wrapIndex(current ?? 0, 1, previewableHand.length)),
+        }
+      : null;
+
+  function openPreview(cardKey: string) {
+    const found = previewableHand.findIndex((entry) => entry.card.key === cardKey);
+    if (found !== -1) setPreviewIndex(found);
+  }
 
   /** A fresh hand from the deck as it is now (cards may have changed since the last one). */
   function newHand(free = freeMulligan) {
+    setPreviewIndex(null);
     setHand(dealHand(cards, nextRng(), free));
   }
   function mulligan() {
+    setPreviewIndex(null);
     setHand((current) => nextHand(current, { kind: "mulligan", rng: nextRng() }));
   }
   function draw() {
     setHand((current) => nextHand(current, { kind: "draw" }));
   }
   function bottom(card: LibraryCard) {
+    setPreviewIndex(null);
     setHand((current) => nextHand(current, { kind: "bottom", key: card.key }));
   }
 
@@ -93,9 +151,11 @@ export function TestHandPanel(props: {
           {" · "}
           {hand.library.length} in library
         </p>
-        <button type="button" onClick={props.onClose} className="text-xs underline">
-          Close
-        </button>
+        {props.onClose && (
+          <button type="button" onClick={props.onClose} className="text-xs underline">
+            Close
+          </button>
+        )}
       </div>
 
       {cards.length === 0 ? (
@@ -108,28 +168,42 @@ export function TestHandPanel(props: {
             </p>
           )}
           <ul aria-label="Cards in hand" className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-            {hand.hand.map((card) => (
-              <li key={card.key} className="flex flex-col gap-1">
-                <button
-                  type="button"
-                  disabled={hand.toBottom === 0}
-                  onClick={() => bottom(card)}
-                  aria-label={hand.toBottom > 0 ? `Put ${card.name} on the bottom` : card.name}
-                  className="block w-full enabled:cursor-pointer enabled:hover:opacity-70"
-                >
-                  <CardImage
-                    src={`/api/images/${card.printingId}/small/front`}
-                    decorative
-                    className="bg-surface-raised aspect-[146/204] w-full rounded-[4.5%]"
+            {hand.hand.map((card) => {
+              const printing = props.cards[card.printingId];
+              const deckContext = contextByPrintingId.get(card.printingId) ?? null;
+              return (
+                <li key={card.key} className="flex flex-col gap-1">
+                  {hand.toBottom > 0 || printing === undefined ? (
+                    <button
+                      type="button"
+                      disabled={hand.toBottom === 0}
+                      onClick={() => bottom(card)}
+                      aria-label={hand.toBottom > 0 ? `Put ${card.name} on the bottom` : card.name}
+                      className="block w-full enabled:cursor-pointer enabled:hover:opacity-70"
+                    >
+                      <CardImage
+                        src={`/api/images/${card.printingId}/small/front`}
+                        decorative
+                        className="bg-surface-raised aspect-[146/204] w-full rounded-[4.5%]"
+                      />
+                    </button>
+                  ) : (
+                    <CardWithPreview
+                      printing={printing}
+                      deckContext={deckContext}
+                      onOpenPreview={() => openPreview(card.key)}
+                    />
+                  )}
+                  <NamePreview
+                    printing={printing}
+                    name={card.name}
+                    deckContext={deckContext}
+                    onSelect={printing !== undefined ? () => openPreview(card.key) : undefined}
+                    className="truncate text-[11px]"
                   />
-                </button>
-                <NamePreview
-                  printing={props.cards[card.printingId]}
-                  name={card.name}
-                  className="truncate text-[11px]"
-                />
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" onClick={() => newHand()} variant="secondary" size="sm">
@@ -249,6 +323,15 @@ export function TestHandPanel(props: {
             </div>
           )}
         </>
+      )}
+      {activePreview !== null && (
+        <CardPreviewDialog
+          printing={activePreview.printing}
+          deckContext={activePreview.deckContext}
+          open={activePreview !== null}
+          onClose={() => setPreviewIndex(null)}
+          stepping={previewStepping}
+        />
       )}
     </Card>
   );

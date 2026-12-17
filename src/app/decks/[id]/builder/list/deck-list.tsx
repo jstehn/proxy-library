@@ -150,6 +150,7 @@ export function DeckList(props: {
                 <div key={line.oracleId} className="flex flex-col gap-1">
                   <CardWithPreview
                     printing={card}
+                    deckContext={{ note: line.note, role: line.role, tags: line.tags }}
                     onOpenPreview={() =>
                       props.readOnly ? props.onSelect(line) : preview.open(line)
                     }
@@ -208,28 +209,47 @@ export function DeckList(props: {
             </ul>
           ) : (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
-              {group.lines.map((line) => (
-                <li key={`${line.board}-${line.oracleId}`} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => props.onSelect(line)}
-                    aria-label={`${line.quantity} ${line.name}`}
-                    className="block w-full"
+              {group.lines.map((line) => {
+                const card = props.cards[line.printingId];
+                const highlightRing = props.problemsByName.has(line.name)
+                  ? "ring-2 ring-red-500 rounded-[4.5%]"
+                  : isHighlighted(line)
+                    ? "ring-2 ring-sky-500 rounded-[4.5%]"
+                    : "";
+                return (
+                  <li
+                    key={`${line.board}-${line.oracleId}`}
+                    className={`relative ${highlightRing}`}
                   >
-                    <CardImage
-                      src={`/api/images/${line.printingId}/small/front`}
-                      decorative
-                      loading="lazy"
-                      className={`bg-surface-raised aspect-[146/204] w-full rounded-[4.5%] ${props.problemsByName.has(line.name) ? "ring-2 ring-red-500" : isHighlighted(line) ? "ring-2 ring-sky-500" : ""}`}
-                    />
-                  </button>
-                  {line.quantity > 1 && (
-                    <span className="absolute top-1 left-1 rounded bg-black/75 px-1.5 text-xs font-semibold text-white">
-                      ×{line.quantity}
-                    </span>
-                  )}
-                </li>
-              ))}
+                    {card ? (
+                      <CardWithPreview
+                        printing={card}
+                        deckContext={{ note: line.note, role: line.role, tags: line.tags }}
+                        onOpenPreview={() => props.onSelect(line)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => props.onSelect(line)}
+                        aria-label={`${line.quantity} ${line.name}`}
+                        className="block w-full"
+                      >
+                        <CardImage
+                          src={`/api/images/${line.printingId}/small/front`}
+                          decorative
+                          loading="lazy"
+                          className="bg-surface-raised aspect-[146/204] w-full rounded-[4.5%]"
+                        />
+                      </button>
+                    )}
+                    {line.quantity > 1 && (
+                      <span className="pointer-events-none absolute top-1 left-1 z-10 rounded bg-black/75 px-1.5 text-xs text-white">
+                        ×{line.quantity}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           );
         // The maybeboard isn't part of the deck: it stays closed until you open it.
